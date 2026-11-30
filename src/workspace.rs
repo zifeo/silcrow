@@ -59,11 +59,19 @@ static OWN_REPO: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     std::fs::canonicalize(root_of(&cwd)).ok()
 });
 
+/// The id git names a blob of `bytes` by in a repository whose objects are named by SHA-1.
+pub fn blob_id(bytes: &[u8]) -> String {
+    let mut sha = sha1_smol::Sha1::new();
+    sha.update(format!("blob {}\0", bytes.len()).as_bytes());
+    sha.update(bytes);
+    sha.digest().to_string()
+}
+
 /// A `git` command run in `dir`. In another repository than the process's own, a submodule or
 /// a nested clone, it drops the variables that bind git to one repository, as git does for a
 /// submodule: a hook's `GIT_INDEX_FILE` names the index of its own repository.
 pub fn git(dir: &Path) -> std::process::Command {
-    // § gyhzk1qye.d@c2e6h
+    // § gyhzk1qye.d@ffaxs
     let mut cmd = std::process::Command::new("git");
     cmd.current_dir(dir);
     let repo = std::fs::canonicalize(root_of(dir)).ok();
@@ -222,7 +230,7 @@ fn collect_projects(
             continue;
         }
         let nested_repo = path.join(".git").exists();
-        // § r4dndth75.g@cycyr
+        // § r4dndth75.g@q94k5
         if nested_repo && !PROJECTPATH_RE.is_match(&relative_key(root, &path)?) {
             continue;
         }

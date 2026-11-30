@@ -20,6 +20,8 @@ One repository often holds several products, each with its own decisions, its ow
 
 - (g) The walk reads a nested checkout whose path a qualified reference can name, and skips one under a dot directory, as an agent worktree, since nothing could cite its laws.
 
+- (h) A file with no extension is code only when its name alone picks a tested grammar, as `Dockerfile` and `Containerfile` do, and the walk reads no other.
+
 A file is binary when it holds a NUL byte, as git reads it: encrypted, compiled and compressed content, which no editor writes a comment into, and UTF-16 text with it. Text in another encoding can hold no marker when its extension is no grammar Silcrow parses and no line of it, read as Latin-1 with a `§` written as Latin-1 or as UTF-8, opens with a comment shaped as a marker, an end or a `§ one`. A Latin-1 `.csv` that cites `§ 3` of a statute is skipped; a line shaped as a marker fails it, named, since soundness reads what may be a marker rather than skip it. Images, archives and compiled objects are not walked.
 
 One list says which Markdown files hold decisions, and another, `docs`, which files are the public documentation, so a folder of drafts, archives or ideas is neither unless a list names it.
@@ -97,6 +99,10 @@ A project that depends on a law of another project, and wants the duty to implem
 - (b) `check --all` fails when any project fails, and names the project of each finding.
 
 - (c) In a workspace with no project, a verb that acts on a project fails, with or without `--all`, with one message that Silcrow is not installed there, and names `silcrow install`, after `git init` outside git.
+
+- (d) When `fix --all` fails in one project, it still fixes every other, then fails naming each project that failed with its error.
+
+One project's unparsable pin is no reason to leave the minted ids and new pins of the others undone, and a run that stopped at the first failure would hide every later one until the next run.
 
 The published tree is one comparison point for the whole workspace, and a project's notes there are those its own list named at that point, so moving the notes or changing the list hides no published law.
 

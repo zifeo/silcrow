@@ -41,7 +41,12 @@ fn forms_that_render_the_same_stay() {
     stays(&MARKDOWN, &list("1.", "2."), &list("1.", "3."), 1);
     stays(&MARKDOWN, &list("1.", "2."), &list("01.", "1."), 1);
     moves(&MARKDOWN, &list("1.", "2."), &list("2.", "3."), 1);
-    moves(&MARKDOWN, &list("1)", "2)"), &list("1.", "2."), 1);
+    stays(&MARKDOWN, &list("1)", "2)"), &list("1.", "2."), 1);
+    moves(&MARKDOWN, &list("1.", "2."), &list("1.", "2)"), 1);
+    stays(&MARKDOWN, &list("*", "*"), &list("-", "-"), 1);
+    stays(&MARKDOWN, &list("+", "+"), &list("-", "-"), 1);
+    moves(&MARKDOWN, &list("-", "-"), &list("-", "*"), 1);
+    moves(&MARKDOWN, &list("-", "-"), &list("1.", "2."), 1);
     let link = |title: &str| {
         format!("# S\n\nThe [fee](https://e.com/f {title}) and ![c](c.png {title}).\n")
     };
@@ -54,6 +59,59 @@ fn forms_that_render_the_same_stay() {
     let def = |title: &str| format!("# S\n\nSee [rt].\n\n[rt]: https://e.com/r {title}\n");
     stays(&MARKDOWN, &def("\"Rates\""), &def("'Rates'"), 1);
     moves(&MARKDOWN, &def("\"Rates\""), &def("'Fees'"), 1);
+}
+
+/// What deno fmt and Prettier rewrite in a Markdown file renders the same, and a near edit
+/// that renders otherwise still moves.
+#[test]
+fn what_a_markdown_formatter_rewrites_stays() {
+    let doc = |h1: &str, h2: &str, body: &str| {
+        format!("{h1}\n\n<!-- pin -->\n\nIntro.\n\n{h2}\n\n{body}\n\nMore.\n")
+    };
+    let body = "Some *a* and __b__, a [link](https://e.com \"t\").";
+    let atx = doc("# Pay", "## Refunds", body);
+    stays(
+        &MARKDOWN,
+        &atx,
+        &doc("Pay\n===", "Refunds\n-------", body),
+        3,
+    );
+    moves(
+        &MARKDOWN,
+        &atx,
+        &doc("Pay\n===", "Refunds\n=======", body),
+        3,
+    );
+    moves(&MARKDOWN, &atx, &doc("# Pay", "### Refunds", body), 3);
+    moves(&MARKDOWN, &atx, &doc("# Pay", "Refunds", body), 3);
+    let formatted = "Some _a_ and **b**, a [link]( https://e.com \"t\" ).";
+    stays(&MARKDOWN, &atx, &doc("# Pay", "## Refunds", formatted), 3);
+    for other in [
+        "Some *a* and *b*, a [link](https://e.com \"t\").",
+        "Some **a** and __b__, a [link](https://e.com \"t\").",
+        "Some a and __b__, a [link](https://e.com \"t\").",
+        "Some *a* and __b__, a [link](https://e.org \"t\").",
+        "Some *a* and __b__, a [link] (https://e.com \"t\").",
+    ] {
+        moves(&MARKDOWN, &atx, &doc("# Pay", "## Refunds", other), 3);
+    }
+    // `*_a_*` nests two emphases, which `**a**` does not.
+    moves(
+        &MARKDOWN,
+        &doc("# Pay", "## R", "*_a_*"),
+        &doc("# Pay", "## R", "**a**"),
+        3,
+    );
+    // An underscore inside a word is no emphasis, a star is.
+    moves(
+        &MARKDOWN,
+        &doc("# Pay", "## R", "snake_case_name"),
+        &doc("# Pay", "## R", "snake*case*name"),
+        3,
+    );
+    let block = "# S\n\n<!-- pin -->\n\n[^n]: Note.\n\n    Code line.";
+    stays(&MARKDOWN, block, &format!("{block}\n"), 3);
+    moves(&MARKDOWN, block, &format!("{block}\n    Two."), 3);
 }
 
 #[test]

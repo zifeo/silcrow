@@ -18,7 +18,7 @@ pub struct Published {
 /// The branch every project in `projects` names in the `default-branch` attribute of its
 /// `AGENTS.md` block. One workspace publishes to one branch, so they must agree.
 pub fn branch(projects: &[&Path]) -> Result<String> {
-    // § f46qcnawn.b@wazj6
+    // § f46qcnawn.b@g6njq
     let mut named: Vec<(PathBuf, String)> = Vec::new();
     for dir in projects {
         let path = dir.join("AGENTS.md");
@@ -143,7 +143,7 @@ pub fn merge_target(env: impl Fn(&str) -> Option<String>) -> Option<MergeTarget>
 /// The merge-base of `HEAD` and `target` in the clone at `root`, which fails and names the
 /// fetch when the clone does not hold the target or the history that joins it to `HEAD`.
 pub fn merge_point(root: &Path, target: &MergeTarget) -> Result<String> {
-    // § j44p1s9z8.j@b5nhx
+    // § j44p1s9z8.j@733w7
     match target {
         MergeTarget::Commit { var, sha } => {
             git(root, &["rev-parse", "--verify", "--quiet", &format!("{sha}^{{commit}}")])
@@ -282,7 +282,7 @@ pub fn require_history(root: &Path) -> Result<()> {
 /// none, whose patch adds a line holding it. A merge combines two trees no digest was written
 /// for, so it never is.
 pub fn written_last(root: &Path, paths: &[PathBuf], pin: &str) -> Result<bool> {
-    // § jed5hb8sa.a@v5173
+    // § jed5hb8sa.a@syt3j
     let mut args = vec![
         "--literal-pathspecs".to_string(),
         "log".into(),
@@ -318,7 +318,31 @@ pub fn written_last(root: &Path, paths: &[PathBuf], pin: &str) -> Result<bool> {
         .any(|line| line.starts_with('+') && !line.starts_with("+++") && line.contains(pin)))
 }
 
-/// The default branch as a ref: local or `origin/<branch>`, whichever holds the other.
+/// The current branch when it is not shared: neither the default branch the blocks of
+/// `projects` name, nor the name of a remote-tracking ref of any remote.
+pub fn unshared(root: &Path, projects: &[&Path]) -> Result<Option<String>> {
+    // § pga7yfvm9.e@jjxdm
+    let Ok(current) = git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]) else {
+        return Ok(None);
+    };
+    let default = branch(projects)?;
+    if current == default {
+        return Ok(None);
+    }
+    // § pga7yfvm9.f@v67d7
+    let remotes = git(
+        root,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+    )?;
+    let tracked = remotes.lines().any(|name| {
+        name.strip_prefix("refs/remotes/")
+            .and_then(|rest| rest.split_once('/'))
+            .is_some_and(|(_, branch)| branch == current)
+    });
+    // § end pga7yfvm9.f
+    Ok((!tracked).then_some(current))
+}
+
 fn branch_ref(root: &Path, published: &str) -> Result<String> {
     match find_branch_ref(root, published)? {
         Some(target) => Ok(target),
@@ -360,7 +384,7 @@ pub fn frozen(
     dir: &Path,
     ids: &BTreeSet<String>,
 ) -> Result<BTreeSet<String>> {
-    // § cmx8g7zp2.b@yk4t9
+    // § cmx8g7zp2.b@8a9jr
     if ids.is_empty() {
         return Ok(BTreeSet::new());
     }
@@ -449,7 +473,7 @@ fn declared_at(dir: &Path, rev: &str) -> Result<BTreeSet<String>> {
 /// its `AGENTS.md` held, followed through renames from `tip` and from `HEAD` so a moved project
 /// still reads the notes it held, and per list each version held, so moved notes do too.
 fn note_lists(dir: &Path, tip: &str) -> Result<Vec<(PathBuf, walk::Notes)>> {
-    // § cmx8g7zp2.c@9fn3c
+    // § cmx8g7zp2.c@5h9cy
     let prefix = git(dir, &["rev-parse", "--show-prefix"])?;
     let mut versions = vec![(tip.to_string(), format!("{prefix}AGENTS.md"))];
     for rev in [tip, "HEAD"] {
@@ -489,7 +513,7 @@ fn note_lists(dir: &Path, tip: &str) -> Result<Vec<(PathBuf, walk::Notes)>> {
     let mut batch = Batch::start(dir)?;
     let mut out = Vec::new();
     for (rev, path) in versions {
-        // § r40mp2y8s.c@q412a
+        // § r40mp2y8s.c@rzfkd
         let agents = match batch.read(&format!("{rev}:{path}"))? {
             Some(object) if object.kind == "blob" => Some(String::from_utf8(object.body)?),
             _ => None,
@@ -573,7 +597,7 @@ pub fn tip(root: &Path, projects: &[&Path]) -> Result<String> {
 /// `root` is the project directory: a `<base>:./<path>` spec reads its paths relative to it,
 /// so a nested project reads the notes its own `notes` list names.
 pub fn at(root: &Path, base: &str) -> Result<Published> {
-    // § jysxdrpj5@269g8
+    // § jysxdrpj5@b8904
     let notes = notes_at(root, base)?;
     Ok(Published {
         laws: parse::scan_notes(&notes).laws,
@@ -588,7 +612,7 @@ pub fn notes_at(root: &Path, base: &str) -> Result<Vec<(PathBuf, String)>> {
     if git.read(&format!("{base}^{{tree}}"))?.is_none() {
         bail!("`{base}` names no tree: name a commit, a branch or a tag");
     }
-    // § jysxdrpj5@yzjbh
+    // § jysxdrpj5@fymvk
     let agents = match git.read(&format!("{base}:./AGENTS.md"))? {
         Some(object) if object.kind == "blob" => Some(String::from_utf8(object.body)?),
         Some(object) => bail!("{base}:AGENTS.md is not a blob: {}", object.kind),
@@ -748,7 +772,7 @@ fn collect_notes(
         rest = &rest[nul + 1 + id_len..];
         entries.push((mode, name, id));
     }
-    // § r4dndth75.b@b8mjn
+    // § r4dndth75.b@sw38f
     if !path.as_os_str().is_empty() {
         for (mode, name, id) in &entries {
             if name != "AGENTS.md" || mode == "160000" {
@@ -973,7 +997,7 @@ impl Published {
 
     /// The law of the base that `law` is, found by id or by one of its alias anchors.
     pub fn law_of(&self, law: &Law) -> Option<&Law> {
-        // § b73qzqyt9.e@67sr4
+        // § b73qzqyt9.e@16mv5
         let published = || self.laws.iter().filter(|b| !hash::is_provisional_id(&b.id));
         published()
             .find(|b| b.id == law.id)
@@ -1009,7 +1033,7 @@ pub fn block_changes(
     old: Option<&str>,
     new: Option<&str>,
 ) -> Vec<(&'static str, Option<String>, Option<String>)> {
-    // § n4fbh9vd4@4b33b
+    // § n4fbh9vd4@86tr1
     let (Some(old), Some(new)) = (
         old.filter(|t| crate::scheme::has_block(t)),
         new.filter(|t| crate::scheme::has_block(t)),

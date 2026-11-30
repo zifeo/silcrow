@@ -8,7 +8,7 @@ A check on a laptop holds the tree to its own laws. A check in CI and the review
 
 **§ <a id="f46qcnawn">f46qcnawn</a> A verb that compares reads the published tree at one comparison point: the fork point of `HEAD` with the default branch, `HEAD` itself on that branch, the tree `--base` names, or for `check` under `CI` the merge-base of the merge target the forge names. Outside git it fails.**
 
-- (a) `check` without `CI` and `--base` holds the tree to itself alone, reads no published tree and runs outside git.
+- (a) `check` without `CI` and `--base` holds the tree to itself alone and runs outside git: it reads the fork point only to order its findings and to place a structural drift, as [j7vy53sbp](cli/check.md#j7vy53sbp) says, never to pass or fail one.
 
 - (b) The default branch is the `default-branch` attribute of the block, the same in every project of the workspace. A block without it fails and names the repair, and no branch name is assumed.
 
@@ -48,6 +48,6 @@ A pin pairs with its published self inside its file and its named construct. In 
 
 - (j) A merge target the clone does not hold fails `check`, which names the fetch that brings it.
 
-- (k) It prints a summary of the changes it names, counted per law, then the `diff --md` packet of the comparison whenever that packet holds a law or a change of the block, and appends both to the file `GITHUB_STEP_SUMMARY` names. Its closing list groups the named changes per law.
+- (k) It prints a summary of the changes it names, counted per law, and of the shared causes of the packet with their `accept` commands, then the `diff --md` packet whenever it holds a law or a change of the block, and appends both to the file `GITHUB_STEP_SUMMARY` names. Its closing list groups the named changes per law.
 
 - (l) A law or a clause the point did not hold, a draft aside, is named, and so is a law whose head the tree makes a public promise or makes plain.

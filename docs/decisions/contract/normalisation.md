@@ -1,0 +1,21 @@
+# Normalisation
+
+A pin hashes its closure as the language reads it, not as its bytes are laid out, so a formatter rewrite moves no pin and a change of behaviour always does. Where the two cannot be told apart, the bytes win. Parentheses are the sharpest case: `() => ({ id })` returns an object and `() => { id }` runs a block with a label, and the host with the most JavaScript holds 761 arrow bodies of the first form, so parentheses fall only where a closed list of positions proves the grammar reads the same without them. Replaying the published hosts, the equal forms a formatter writes spared 52 of 3,786 drifts, each a change of comments or layout alone.
+
+**§ <a id="k6rfj5k37">k6rfj5k37</a> Two forms normalise alike only when the language reads them as one program, or under a listed erasure. When equality cannot be shown, the bytes are kept.**
+
+- (a) Equal forms: comments, whitespace between tokens and in Markdown or HTML prose, a CRLF line break, a trailing separator, and the alternate spellings the shape cases list, parentheses among them only in a closed list of positions where the grammar reads the same program without them.
+
+- (b) Erasures, which may hide a behaviour change: TypeScript type syntax, Rust lifetimes, and Rust attributes that only document, lint, hint or mark tests.
+
+- (c) Erasures too: the name and visibility of a followed declaration or of one around the span, and a followed call, written as the hashes of the cycles it denotes, with the member's name in a cycle of several.
+
+- (d) A local is written as its binding site when every site that binds it lies in the closure, or in a span nested in the span that reads it, and nothing reads it by its name. Bash keeps every name.
+
+- (e) With no tested grammar, comments are those of a table by extension, a line opening with `//`, `#` or `-- ` in an extension the table does not name opens no string, the text is composed to NFC, and whitespace runs collapse inside literals too.
+
+- (f) Law text outside a fence is read composed to NFC, with whitespace runs collapsed and its head, ids and anchor wraps stripped. A fence keeps its bytes.
+
+- (g) The shape cases under `src/shape_cases/` specify the tested grammars and the serialisation of each.
+
+- (h) A YAML file under a `templates` directory is a Helm template, and each Go template action `{{ }}` in it reads as its bytes: one alone on its line as a line of its own, one beside other text as text of the scalar that holds it.

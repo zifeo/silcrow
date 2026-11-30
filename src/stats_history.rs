@@ -53,10 +53,10 @@ impl Cause {
     }
 
     fn of(moved: Moved) -> Self {
-        // § bx4hdwv3s.a@146sd
+        // § bx4hdwv3s.a@t0jzs
         [
             (moved.span, Cause::Span),
-            (moved.prefix, Cause::Prefix),
+            (moved.prefix || moved.above, Cause::Prefix),
             (moved.callee, Cause::Callee),
             (moved.import, Cause::Import),
             (moved.text, Cause::Text),
@@ -161,25 +161,25 @@ struct History {
 }
 
 pub fn run(root: &Path, range: Option<&str>, since: Option<&str>, json: bool) -> Result<()> {
-    // § bx4hdwv3s@xd6ra
+    // § bx4hdwv3s@vp4mr
     crate::published::require_history(root)?;
     let rev = match range {
         Some(range) => range.to_string(),
         None => crate::published::tip(root, &[root])?,
     };
     let history = read(root, &rev, since)?;
-    // § qv1t5fv0e@190w4
-    if json || !crate::list_tty::is_tty_stdout() {
+    // § v0nc7pmm7@6ycy5
+    if json {
         println!("{}", serde_json::to_string_pretty(&history.json())?);
     } else {
         print!("{}", history.table());
     }
-    // § end qv1t5fv0e
+    // § end v0nc7pmm7
     Ok(())
 }
 
 fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
-    // § bx4hdwv3s@v1k4s
+    // § bx4hdwv3s@k8fcv
     let since_arg = since.map(|date| format!("--since={date}"));
     let mut args = vec![
         "--first-parent",
@@ -477,9 +477,9 @@ fn weigh(
                 continue;
             };
             let tests = code.cfg_test_rows();
-            // § one kwxna1ebv.c@xs0kd
+            // § one kwxna1ebv.c@q1k7a
             let in_tests = test_paths.holds(Path::new(path));
-            for row in span::marker_rows(&code.rel, &code.text, code.tree.as_ref()) {
+            for row in span::marker_rows(&code.rel, &code.text, code.tree()) {
                 if !file.patch.lines[side].contains(&(row.idx + 1)) {
                     continue;
                 }
@@ -506,7 +506,7 @@ fn weigh(
     let mut moved: Vec<(&String, &Pin)> = Vec::new();
     for (address, pins) in &added {
         let before = removed.get(address).map_or(0, Vec::len);
-        // § bx4hdwv3s.c@91mf3
+        // § bx4hdwv3s.c@fd154
         facts.markers_added += pins.len().saturating_sub(before);
         // § end bx4hdwv3s.c
         let old = digests(removed.get(address));
@@ -536,7 +536,7 @@ fn weigh(
     if repinned.is_empty() {
         return Ok(facts);
     }
-    // § bx4hdwv3s.a@jp1ea
+    // § bx4hdwv3s.a@z84g7
     let scheme = crate::log::scheme_changed(root, &commit.sha, &commit.op, &commit.scheme)?;
     let needs_trees = !scheme && repinned.iter().any(|(old, new)| old.addr.id == new.addr.id);
     let trees = match (needs_trees, &commit.parent) {
@@ -545,7 +545,8 @@ fn weigh(
                 Some((sha, tree)) if sha == *parent => tree,
                 _ => Tree::at(root, parent)?,
             };
-            Some((old, Tree::at(root, &commit.sha)?))
+            let new = Tree::at_reusing(root, &commit.sha, Some(&old))?;
+            Some((old, new))
         }
         _ => None,
     };
@@ -598,7 +599,7 @@ fn tested(
     removed: &BTreeMap<String, Vec<Pin>>,
     key: &dyn Fn(&MarkerAddr) -> String,
 ) -> bool {
-    // § bx4hdwv3s.b@ws4e2
+    // § bx4hdwv3s.b@drfye
     let law = |pin: &Pin| {
         key(&MarkerAddr {
             letter: None,
@@ -625,7 +626,7 @@ fn pin_at<'a>(pin: &'a Pin, text: &'a str) -> PinAt<'a> {
 
 /// Whether the commit changed a line inside the span of a marker, on either side of `file`.
 fn governs(file: &Touched) -> bool {
-    // § bx4hdwv3s.c@178r7
+    // § bx4hdwv3s.c@7d4pq
     (0..2).any(|side| {
         let Some(code) = &file.files[side] else {
             return false;
@@ -647,7 +648,7 @@ fn governs(file: &Touched) -> bool {
 /// The laws and clauses the notes a commit touched declare and strike, `renames` pairing each
 /// reminted id with its successor.
 fn note_facts(old: &[Law], new: &[Law], renames: &BTreeMap<&str, &str>, facts: &mut Facts) {
-    // § bx4hdwv3s.c@t247j
+    // § bx4hdwv3s.c@xk3kt
     let mut before: BTreeMap<&str, &Law> = BTreeMap::new();
     for law in old {
         before.insert(&law.id, law);
@@ -687,7 +688,7 @@ fn note_facts(old: &[Law], new: &[Law], renames: &BTreeMap<&str, &str>, facts: &
 /// The laws and clauses of the tree, drafts aside, that no re-pin of `touched` reached: a law
 /// with none of its own markers or of its clauses re-pinned, a clause with none of its own.
 fn never_repinned(laws: &[Law], touched: &BTreeSet<(String, Option<String>)>) -> Vec<String> {
-    // § bx4hdwv3s.d@j9180
+    // § bx4hdwv3s.d@3s0tq
     let hit = |id: &str, letter: Option<&String>| {
         touched
             .iter()
@@ -716,14 +717,14 @@ fn never_repinned(laws: &[Law], touched: &BTreeSet<(String, Option<String>)>) ->
 
 /// Per language, the code lines of the tree beside its marker and end lines.
 fn overhead(files: &[CodeFile]) -> BTreeMap<&'static str, Overhead> {
-    // § bx4hdwv3s.d@dnkgt
+    // § bx4hdwv3s.d@99fvn
     let mut out: BTreeMap<&'static str, Overhead> = BTreeMap::new();
     for file in files {
         let entry = out
             .entry(file.lang.map_or("other", |lang| lang.id))
             .or_default();
         entry.files += 1;
-        let rows = span::marker_rows(&file.rel, &file.text, file.tree.as_ref());
+        let rows = span::marker_rows(&file.rel, &file.text, file.tree());
         let markers = rows.iter().filter(|row| !row.markers.is_empty()).count();
         let ends = rows.iter().filter(|row| row.end.is_some()).count();
         let lines = file.text.lines().filter(|l| !l.trim().is_empty()).count();

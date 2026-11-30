@@ -20,22 +20,21 @@ mod ungoverned;
 /// How `diff` prints its review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
-    /// JSON, the default when stdout is no TTY.
+    /// JSON, under `--json`.
     Json,
     /// The markdown review packet, as is.
     Markdown,
-    /// The markdown review packet, through delta or the pager.
+    /// The patches alone, through delta or the pager on a TTY.
     Tty,
 }
 
 impl Form {
-    /// The form the flags name, else JSON off a TTY and the paged packet on one.
+    /// The form the flags name, else the patches alone.
     pub fn chosen(json: bool, markdown: bool) -> Self {
-        // § pzp9mfhph@6vw1h
+        // § t0jfkh0n1@az0xw
         match (json, markdown) {
             (true, _) => Form::Json,
             (_, true) => Form::Markdown,
-            _ if !list_tty::is_tty_stdout() => Form::Json,
             _ => Form::Tty,
         }
     }
@@ -68,17 +67,22 @@ pub fn run(
     }
 }
 
-/// The `diff --md` packet of every project of `projects` against `base`, and whether it holds a
-/// law or a change of the Silcrow block, as a comparing `check` prints it.
+/// The `diff --md` packet of every project of `projects` against `base`, whether it holds a
+/// law or a change of the Silcrow block, and the lines that name its shared causes for the
+/// summary above it, as a comparing `check` prints it.
 pub fn packet(
     ws: &crate::workspace::Workspace,
     projects: &[&crate::workspace::ProjectRef],
     base: &str,
-) -> Result<(String, bool)> {
-    // § j44p1s9z8.k@fc2k3
+) -> Result<(String, bool, String)> {
+    // § j44p1s9z8.k@1anp4
     let review = gather(ws, projects, true, Some(base.to_string()), &[], false)?;
     let holds = !review.rules.is_empty() || !review.block.is_empty();
-    Ok((review::review_markdown(&review), holds))
+    Ok((
+        review::review_markdown(&review),
+        holds,
+        review::shared_summary(&review),
+    ))
 }
 
 fn gather(
@@ -89,7 +93,7 @@ fn gather(
     laws: &[String],
     verbose: bool,
 ) -> Result<review::Review> {
-    // § cme63msgx.b@ahq9g
+    // § cme63msgx.b@6a17q
     let Some(first) = projects.first() else {
         bail!("silcrow diff found no project to read");
     };
@@ -246,7 +250,7 @@ fn project_piece(
     changes.sort();
     changes.dedup();
 
-    // § n4fbh9vd4.d@v9szw
+    // § n4fbh9vd4.d@h61x2
     let (folded, sides);
     (changes, folded, sides) = sort_markers(ws, root, base_ref, changes, &files, verbose)?;
     let marked: BTreeSet<String> = changes
@@ -361,7 +365,7 @@ fn qualify(key: &Option<String>, address: &str) -> String {
 
 /// What a path relative to `root` is prefixed with to read from the workspace root.
 fn shown_prefix(ws: &crate::workspace::Workspace, root: &Path) -> String {
-    // § pzp9mfhph@p38hx
+    // § t0jfkh0n1@cv1vm
     match root.strip_prefix(&ws.root) {
         Ok(rel) if !rel.as_os_str().is_empty() => format!("{}/", path_of(rel)),
         _ => String::new(),
@@ -375,7 +379,7 @@ pub fn folded_pins(
     root: &Path,
     base: &str,
 ) -> Result<BTreeMap<(PathBuf, usize), String>> {
-    // § n4fbh9vd4.d@x2176
+    // § n4fbh9vd4.d@3r582
     let paths = changed_paths(root, base)?;
     let (_, _, markers, files) = scan_sides(ws, root, base, &paths)?;
     let (_, folded, _) = sort_markers(ws, root, base, markers, &files, false)?;
@@ -401,7 +405,7 @@ fn remint_line(pinned: usize) -> String {
 }
 
 fn nest_changes(changes: &[Change]) -> BTreeMap<String, NestedLaw> {
-    // § yjrm4q97t@chk7j
+    // § yjrm4q97t@g12j1
     let mut laws: BTreeMap<String, NestedLaw> = BTreeMap::new();
     for change in changes {
         let (id, letter) = split_address(&change.address);
@@ -433,7 +437,7 @@ fn collect_stable_markers(
     new_rev: Option<&str>,
     changes: &[Change],
 ) -> Result<Vec<Change>> {
-    // § yjrm4q97t.a@34b9b
+    // § yjrm4q97t.a@9hz85
     // A recall is context: the law it names gains no unchanged pin from it.
     let addresses: BTreeSet<String> = changes
         .iter()
@@ -507,7 +511,7 @@ fn side_sources(
 /// The code files of the compared side, relative to `root`: those of the worktree, or those
 /// the right end of a range holds.
 fn new_side_paths(root: &Path, new_rev: Option<&str>) -> Result<Vec<PathBuf>> {
-    // § cme63msgx.b@822h5
+    // § cme63msgx.b@wnbeb
     let Some(rev) = new_rev else {
         return Ok(walk::code_files(root)?
             .iter()
@@ -555,7 +559,7 @@ fn marker_listed(changes: &[Change], address: &str, path: &str) -> bool {
 type Callers = BTreeMap<(String, usize), Vec<String>>;
 
 fn drift_callers(changes: &[Change], follow: &FollowIndex) -> Callers {
-    // § jncrstyg1.b@mvkrt
+    // § jncrstyg1.b@1g7fn
     changes
         .iter()
         .filter(|c| matches!(c.kind, Kind::Drift | Kind::Accepted))
@@ -642,7 +646,7 @@ pub fn revision(revs: &[String]) -> Result<Option<String>> {
 /// else with git's own message and the arguments `diff` takes. Outside git, `ensure_git` names
 /// the repository it needs.
 pub fn refuse_unresolved(root: &Path, rev: Option<&str>) -> Result<()> {
-    // § cme63msgx.a@bhhzb
+    // § cme63msgx.a@2fp6n
     if !git_ok(root, &["rev-parse", "--is-inside-work-tree"]) {
         return Ok(());
     }
@@ -711,8 +715,8 @@ struct Touched {
 }
 
 fn changed_paths(root: &Path, base: &str) -> Result<Vec<Touched>> {
-    // § cme63msgx.b@0zaa7
-    // § cme63msgx.c@ntbca
+    // § cme63msgx.b@9ft7g
+    // § cme63msgx.c@q7zr0
     // A project below the toplevel reads its own paths, relative to its own directory.
     let status = git_stdout(
         root,
@@ -856,7 +860,7 @@ impl Owners {
 /// the files the `notes` list of its own `AGENTS.md` matches on that side, outside every
 /// project nested in it, each with its text.
 fn side_notes(root: &Path, rev: Option<&str>, dir: &Path) -> Result<Vec<(PathBuf, String)>> {
-    // § n4fbh9vd4.f@b4k2g
+    // § n4fbh9vd4.f@t666x
     let read = |rels: &[PathBuf]| match rev {
         Some(rev) => git_show_all(root, rev, rels),
         None => rels.iter().map(|rel| read_worktree(root, rel)).collect(),
@@ -879,7 +883,7 @@ fn side_notes(root: &Path, rev: Option<&str>, dir: &Path) -> Result<Vec<(PathBuf
                 path_of(&dir)
             };
             let listed = git_lines(root, &["ls-tree", "-r", "--name-only", rev, "--", &spec])?;
-            // § r4dndth75.b@b655r
+            // § r4dndth75.b@c458v
             let own = dir.join("AGENTS.md");
             let agents: Vec<PathBuf> = listed
                 .iter()
@@ -949,7 +953,7 @@ fn scan_sides(
 ) -> Result<(Scan, Scan, Vec<Change>, FileMap)> {
     let ends = diff_ends(root, base)?;
     let owners = Owners::read(ws, root, &ends)?;
-    // § n4fbh9vd4.f@a7a7x
+    // § n4fbh9vd4.f@ed0kq
     let mut old = Scan::default();
     let mut new = Scan::default();
     let mut old_notes = BTreeSet::new();
@@ -1156,7 +1160,7 @@ impl Change {
 }
 
 fn collect_law_changes<'a>(old: &'a Scan, new: &'a Scan) -> Vec<Change> {
-    // § n4fbh9vd4@k37ap
+    // § n4fbh9vd4@3pm44
     let old_laws = index_laws(old);
     let new_laws = index_laws(new);
     let carried = carried_ids(new);
@@ -1166,7 +1170,7 @@ fn collect_law_changes<'a>(old: &'a Scan, new: &'a Scan) -> Vec<Change> {
     ids.extend(new_laws.keys().copied());
     let mut out = Vec::new();
     for id in ids {
-        // § n4fbh9vd4.a@js48s
+        // § n4fbh9vd4.a@4hjpv
         // A struck law is read as absent, so a strike is a retirement.
         let live =
             |laws: &BTreeMap<&str, &'a parse::Law>| laws.get(id).copied().filter(|l| !l.struck);
@@ -1200,7 +1204,7 @@ fn collect_law_changes<'a>(old: &'a Scan, new: &'a Scan) -> Vec<Change> {
             (None, Some(n), None) => {
                 let mut law = whole_law(id, n, None);
                 if let Some(struck) = old_laws.get(id) {
-                    // § zrj8yeg6g.d@nxv9y
+                    // § zrj8yeg6g.d@1ssem
                     law[0] = Change {
                         kind: Kind::Reused,
                         old_path: Some(path_of(&struck.loc.path)),
@@ -1253,7 +1257,7 @@ fn collect_law_changes<'a>(old: &'a Scan, new: &'a Scan) -> Vec<Change> {
                         why: None,
                     });
                 } else if o.name != n.name || attached_moved(&o.body, &n.body) {
-                    // § n4fbh9vd4.c@a90gd
+                    // § n4fbh9vd4.c@6zdmr
                     let shown = |law: &parse::Law| match attached_moved(&o.body, &n.body) {
                         true => law.pin_text(),
                         false => law.name.clone(),
@@ -1362,7 +1366,7 @@ fn context_change(
     new: &parse::Law,
     recall: bool,
 ) -> Vec<Change> {
-    // § n4fbh9vd4.i@59x1j
+    // § n4fbh9vd4.i@0agbk
     let was = old.map_or("", |law| law.context.as_str());
     if !attached_moved(was, &new.context) {
         return Vec::new();
@@ -1417,7 +1421,7 @@ pub(crate) const REMINTED_FROM: &str = "Reminted from § ";
 /// as an alias anchor of a head the point did not hold, with that head's id: a remint. A head
 /// that keeps two such ids merged two laws, and reads as no remint.
 fn reminted(old: &Scan, new: &Scan) -> BTreeMap<String, String> {
-    // § n4fbh9vd4.a@pj7tt
+    // § n4fbh9vd4.a@2wzfj
     let old_ids: BTreeSet<&str> = old.laws.iter().map(|law| law.id.as_str()).collect();
     let old_live: BTreeSet<&str> = old
         .laws
@@ -1447,7 +1451,7 @@ fn reminted(old: &Scan, new: &Scan) -> BTreeMap<String, String> {
 /// that replaced it, so the comparison point reads the pins of a remint under the address the
 /// compared side carries and weighs each as one pin, not as one lost beside one added.
 fn as_reminted(rel: &Path, text: String, remint: &BTreeMap<String, String>) -> String {
-    // § n4fbh9vd4.a@3v5s9
+    // § n4fbh9vd4.a@1v57e
     let rows: BTreeSet<usize> = span::marker_rows(rel, &text, None)
         .into_iter()
         .filter(|row| {
@@ -1573,7 +1577,7 @@ fn clause_last_text(clause: &parse::Clause) -> String {
 /// clause, and an alias anchor no law carries any more. What the comparison point held struck
 /// is removed, with its full last text, and an alias anchor of an active law is deleted.
 fn collect_deleted(old: &Scan, new: &Scan) -> Vec<Change> {
-    // § n4fbh9vd4.b@f4d2f
+    // § n4fbh9vd4.b@ywhht
     let new_laws = index_laws(new);
     let carried = carried_ids(new);
     let remint = reminted(old, new);
@@ -1658,7 +1662,7 @@ fn clause_changes<'a>(id: &str, old: &'a parse::Law, new: &'a parse::Law) -> Vec
     let mut out = Vec::new();
     for letter in letters {
         let address = format!("{id}.{letter}");
-        // § n4fbh9vd4.a@psxzt
+        // § n4fbh9vd4.a@30kvy
         let live = |clauses: &BTreeMap<&str, &'a parse::Clause>| {
             clauses.get(letter).copied().filter(|c| !c.struck)
         };
@@ -1688,7 +1692,7 @@ fn clause_changes<'a>(id: &str, old: &'a parse::Law, new: &'a parse::Law) -> Vec
                 lines: [None, None],
                 why: None,
             }),
-            // § n4fbh9vd4.b@ranp5
+            // § n4fbh9vd4.b@njnd3
             (Some(o), None) if !new_map.contains_key(letter) => out.push(Change {
                 address,
                 kind: Kind::Deleted,
@@ -1715,7 +1719,7 @@ fn clause_changes<'a>(id: &str, old: &'a parse::Law, new: &'a parse::Law) -> Vec
             (Some(o), Some(n))
                 if o.text != n.text || attached_moved(&o.pin_body(), &n.pin_body()) =>
             {
-                // § n4fbh9vd4.c@br2b6
+                // § n4fbh9vd4.c@kcgk3
                 // A row clause reads under its header with its letter cell, so it aligns with it.
                 let shown = |clause: &parse::Clause| {
                     match attached_moved(&o.pin_body(), &n.pin_body()) {
@@ -1850,7 +1854,7 @@ fn marker_diff(
     [old, new]: [Option<&str>; 2],
     [old_key, new_key]: [Option<&str>; 2],
 ) -> Vec<Change> {
-    // § n4fbh9vd4@57wvg
+    // § n4fbh9vd4@mtbvf
     let old_map = marker_pins(path, old.unwrap_or(""), old_key);
     let new_map = marker_pins(path, new.unwrap_or(""), new_key);
     let rel = path_of(path);
@@ -1894,7 +1898,7 @@ fn marker_diff(
             }
         });
         for (old_line, new_line, text) in shared {
-            // § n4fbh9vd4.c@ga1m7
+            // § n4fbh9vd4.c@h0dd4
             // A pin that kept its token is weighed by `sort_markers`, callees included.
             if is_pinned(&text) || span_moved(path, old, new, old_line, new_line) {
                 out.push(change(
@@ -2144,7 +2148,7 @@ fn pin_lines(rel: &Path, text: &str, address: &str) -> Vec<usize> {
 }
 
 fn extract_punched(path: &Path, text: &str, marker_line: usize) -> Option<String> {
-    // § pzp9mfhph@hern7
+    // § t0jfkh0n1@5rsdr
     let keep = punched_lines(path, text, marker_line)?;
     let mut out = String::new();
     for (idx, line) in text.lines().enumerate() {
@@ -2157,7 +2161,7 @@ fn extract_punched(path: &Path, text: &str, marker_line: usize) -> Option<String
 }
 
 fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet<usize>> {
-    // § yjrm4q97t.a@sctt3
+    // § yjrm4q97t.a@19e4h
     let (start, end) = line_span(path, text, marker_line)?;
     let outer = nest_extent(path, text, marker_line)?;
     let mut keep: BTreeSet<usize> = (start..=end).collect();
@@ -2171,7 +2175,7 @@ fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet
         ) else {
             continue;
         };
-        // § rr512n5e2.c@1397z
+        // § rr512n5e2.c@5dpg2
         if span::nests_in(inner, outer) {
             for line in inner_start..=inner_end {
                 keep.remove(&line);
@@ -2225,7 +2229,7 @@ fn byte_line(source: &str, byte: usize) -> usize {
 /// `old` against `new` as one line each, ` ` for context, `-` and `+` for the rest. Each
 /// side is aligned on its own text: a run is context only where both sides read it.
 fn aligned_lines(old_lines: &[String], new_lines: &[String]) -> Vec<String> {
-    // § pzp9mfhph@gmhvm
+    // § t0jfkh0n1@xqjqq
     let mut out = Vec::new();
     let mut i = 0;
     let mut j = 0;
@@ -2276,7 +2280,7 @@ fn delta_available() -> bool {
 }
 
 fn emit_diff_stream(diff: &str) -> Result<()> {
-    // § pzp9mfhph@7v7qy
+    // § t0jfkh0n1@qsd6e
     if diff.is_empty() {
         return Ok(());
     }
@@ -2291,7 +2295,7 @@ fn emit_diff_stream(diff: &str) -> Result<()> {
 }
 
 fn emit_delta(diff: &str) -> Result<()> {
-    // § pzp9mfhph@gxw2g
+    // § t0jfkh0n1@xdngg
     match Command::new("delta")
         .arg("--side-by-side")
         .stdin(Stdio::piped())
@@ -2397,7 +2401,7 @@ fn git_ok(root: &Path, args: &[&str]) -> bool {
 }
 
 fn git_stdout(root: &Path, args: &[&str]) -> Result<String> {
-    // § cme63msgx.a@r364z
+    // § cme63msgx.a@991cf
     let out = crate::workspace::git(root)
         .args(args)
         .output()
@@ -2438,7 +2442,7 @@ fn sort_markers(
     files: &FileMap,
     verbose: bool,
 ) -> Result<Sorted> {
-    // § n4fbh9vd4.d@rfbsj
+    // § n4fbh9vd4.d@2a7jp
     // A pin in a file the comparison did not touch drifts only through a followed callee, which
     // a touched file holds, or through the law or clause text it is pinned to.
     let reworded = changes
@@ -2455,8 +2459,9 @@ fn sort_markers(
             read_new_sides(root, ends.new_rev.as_deref(), rels)
         }),
         &tests,
+        None,
     );
-    // § cme63msgx.c@3zqje
+    // § cme63msgx.c@zmpn5
     // The comparison point reads a file it held at the path it held it: one moved away that
     // holds no pin, weighed in place only when it has one, and one deleted since.
     let moved_away: BTreeMap<PathBuf, PathBuf> = changed_paths(root, base_ref)?
@@ -2493,7 +2498,7 @@ fn sort_markers(
             old_sources.push((rel, text));
         }
     }
-    let old = Side::of(old_sources, &tests);
+    let old = Side::of(old_sources, &tests, Some(&new));
     let texts = AddressTexts::new(root, &ends);
     let scheme = SchemeReads::new(ws, root, &ends)?;
     let mut kept = Vec::new();
@@ -2507,7 +2512,7 @@ fn sort_markers(
         // current scheme reads the same on both sides, is a scheme remint. One whose clause or
         // carrying sentence moved was accepted against new text.
         let digest_moved = change.old_text != change.new_text;
-        // § n4fbh9vd4.c@aswmx
+        // § n4fbh9vd4.c@0f9ev
         // A pin that kept its digest over a text that moved no longer holds, and is a drift.
         let text_moved = match digest_moved {
             true => !texts.unchanged(&change.address)?,
@@ -2668,7 +2673,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@rxpe3
+        // § n4fbh9vd4.d@wcyfs
         let (
             Some(old_path),
             Some(new_path),
@@ -2696,7 +2701,7 @@ impl<'a> SchemeReads<'a> {
     /// implements reads it from that side's own code. A comparison point that records another
     /// scheme wrote digests this binary cannot read, so its pins are taken as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@05xvv
+        // § n4fbh9vd4.d@fs1zg
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -2755,7 +2760,7 @@ impl<'a> AddressTexts<'a> {
 
     /// Whether `address`, `[<projectpath>:]<id>[.<letter>]`, reads the same text on both sides.
     fn unchanged(&self, address: &str) -> Result<bool> {
-        // § n4fbh9vd4.d@mbk83
+        // § n4fbh9vd4.d@x945h
         let (project, local) = match address.rsplit_once(':') {
             Some((project, local)) => (project, local),
             None => ("", address),
@@ -2812,11 +2817,15 @@ struct Side {
 }
 
 impl Side {
-    fn of(sources: Vec<(PathBuf, String)>, tests: &TestPaths) -> Self {
+    /// `reuse` holds files a run already parsed: one whose text is the same is not parsed again.
+    fn of(sources: Vec<(PathBuf, String)>, tests: &TestPaths, reuse: Option<&Side>) -> Self {
         let parsed = crate::par::map(
             sources,
             |(_, text)| text.len(),
-            |(rel, text)| span::CodeFile::new(rel, text),
+            |(rel, text)| match reuse.and_then(|side| side.files.get(&rel)) {
+                Some(file) if file.text == text => file.clone(),
+                _ => span::CodeFile::new(rel, text),
+            },
         );
         let follow = FollowIndex::from_files(&parsed, tests);
         let markers = parsed
@@ -2842,14 +2851,55 @@ pub struct Tree {
 impl Tree {
     /// The tree `rev` holds under the project at `root`, read as a side of `diff` reads it.
     pub fn at(root: &Path, rev: &str) -> Result<Self> {
+        Self::at_reusing(root, rev, None)
+    }
+
+    /// The tree `rev` holds, as `at` reads it, reusing the parse of each file `now` holds with
+    /// the same text.
+    pub fn at_reusing(root: &Path, rev: &str, now: Option<&Tree>) -> Result<Self> {
         let project = walk::Project::at(root)?;
-        let listed = git_lines(root, &["ls-tree", "-r", "--name-only", rev, "--", "."])?;
+        // Each entry as `<mode> <type> <blob>\t<path>`, the path as `--name-only` writes it.
+        let entries: Vec<(String, PathBuf)> = git_lines(root, &["ls-tree", "-r", rev, "--", "."])?
+            .into_iter()
+            .filter_map(|line| {
+                let text = line.to_string_lossy().into_owned();
+                let (meta, path) = text.split_once('\t')?;
+                let mut fields = meta.split(' ');
+                let (mode, blob) = (fields.next()?, fields.nth(1)?);
+                let blob = matches!(mode, "100644" | "100755").then(|| blob.to_string());
+                Some((blob.unwrap_or_default(), PathBuf::from(path)))
+            })
+            .collect();
+        let blobs: BTreeMap<&Path, &str> = entries
+            .iter()
+            .map(|(blob, rel)| (rel.as_path(), blob.as_str()))
+            .collect();
+        let listed: Vec<PathBuf> = entries.iter().map(|(_, rel)| rel.clone()).collect();
         let code: Vec<PathBuf> = listed
             .iter()
             .filter(|rel| walk::walks_to(&project, rel))
             .cloned()
             .collect();
-        let sources = side_sources(&code, |rels| git_show_all(root, rev, rels));
+        // A file `now` holds with the very bytes of the blob `rev` lists is not read from git.
+        let held = |rel: &Path| {
+            let text = now?.side.files.get(rel)?.text.as_str();
+            let blob = blobs.get(rel).filter(|blob| !blob.is_empty())?;
+            (crate::workspace::blob_id(text.as_bytes()) == *blob).then(|| text.to_string())
+        };
+        let sources = side_sources(&code, |rels| {
+            let mut texts: Vec<Option<String>> = rels.iter().map(|rel| held(rel)).collect();
+            let missing: Vec<PathBuf> = rels
+                .iter()
+                .zip(&texts)
+                .filter(|(_, text)| text.is_none())
+                .map(|(rel, _)| rel.clone())
+                .collect();
+            let mut read = git_show_all(root, rev, &missing).into_iter();
+            for text in texts.iter_mut().filter(|text| text.is_none()) {
+                *text = read.next().flatten();
+            }
+            texts
+        });
         let notes: Vec<PathBuf> = listed
             .into_iter()
             .filter(|rel| project.is_note(rel))
@@ -2861,7 +2911,7 @@ impl Tree {
             .filter_map(|(rel, text)| Some((rel, text?)))
             .collect();
         Ok(Self {
-            side: Side::of(sources, &TestPaths::at(root)?),
+            side: Side::of(sources, &TestPaths::at(root)?, now.map(|tree| &tree.side)),
             texts: AddressTexts::texts(&parse::scan_notes(&notes).laws),
         })
     }
@@ -2943,6 +2993,8 @@ pub struct PinAt<'a> {
 pub struct Moved {
     pub span: bool,
     pub prefix: bool,
+    /// The YAML keys and entries above the span.
+    pub above: bool,
     pub callee: bool,
     pub import: bool,
     pub text: bool,
@@ -2973,7 +3025,7 @@ pub fn fallback_moved(
 
 /// What moved under the pin of `address` from `old` to `new`.
 pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<Moved> {
-    // § bx4hdwv3s.a@sbbbr
+    // § bx4hdwv3s.a@2kdy0
     let side = |(tree, pin): &(&Tree, PinAt)| {
         span_side(pin.path, pin.text, (Some(pin.line), pin.bit), &tree.side)
     };
@@ -2990,12 +3042,20 @@ pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<
         callee_diffs(&then, &now, new.1.path, &new.0.side.follow)
             .into_iter()
             .partition(|c| c.new.is_none() && now.left.contains_key(&c.name));
+    let reads = read_diffs(new.1.path, &then.reads, &now.reads).0;
+    let is_above = |d: &CalleeDiff| d.read == Some(span_lang::Read::Above);
+    let span = strip_digests(&then.span) != strip_digests(&now.span);
+    let prefix = reads.iter().any(|d| !is_above(d));
+    let above = reads.iter().any(is_above);
+    let import = imports(&then) != imports(&now);
+    let text = text(old.0) != text(new.0);
     Ok(Moved {
-        span: strip_digests(&then.span) != strip_digests(&now.span),
-        prefix: !read_diffs(new.1.path, &then.reads, &now.reads).0.is_empty(),
+        span,
+        prefix,
+        above,
         callee: !callees.is_empty() || !left.is_empty(),
-        import: imports(&then) != imports(&now),
-        text: text(old.0) != text(new.0),
+        import,
+        text,
         callees: callees.into_iter().map(|c| (c.name, c.path)).collect(),
         left: left
             .into_iter()
@@ -3013,7 +3073,7 @@ fn drift_of(
     new: &Side,
     text_moved: bool,
 ) -> Result<Option<Change>> {
-    // § n4fbh9vd4.d@gd8bc
+    // § n4fbh9vd4.d@tx91h
     let (Some(old_path), Some(new_path), Some(old_bit), Some(new_bit)) = (
         change.old_path.as_deref(),
         change.new_path.as_deref(),
@@ -3022,7 +3082,7 @@ fn drift_of(
     ) else {
         bail!("§ {} cannot be weighed: a side has no pin", change.address);
     };
-    // § yjrm4q97t.a@bxcm3
+    // § yjrm4q97t.a@shgy3
     let old_span = span_side(
         old_path,
         side_text(files, old, old_path, true)?,
@@ -3039,7 +3099,7 @@ fn drift_of(
     let callees = callee_diffs(&old_span, &new_span, new_path, &new.follow);
     // § end yjrm4q97t.a
     let same_span = strip_digests(&old_span.span) == strip_digests(&new_span.span);
-    // § n4fbh9vd4.c@d1p7x
+    // § n4fbh9vd4.c@1v66k
     // A followed body or constant edited moves the hash its call writes in `names` too, so
     // only names that move while every body shown reads alike are a rebinding.
     let renamed = if !callees.is_empty() {
@@ -3097,7 +3157,7 @@ fn callee_drifts(
     new: &Side,
     texts: &AddressTexts,
 ) -> Result<Vec<Change>> {
-    // § n4fbh9vd4.c@g8w3c
+    // § n4fbh9vd4.c@wjkd7
     let mut out = Vec::new();
     for (rel, file) in &new.files {
         let path = path_of(rel);
@@ -3195,8 +3255,21 @@ fn read_stretches(
     start: usize,
     end: usize,
 ) -> Vec<(span_lang::Read, String, String)> {
-    // § n4fbh9vd4.c@tqee7
-    let (Some(lang), Some(tree)) = (file.lang, file.tree.as_ref()) else {
+    if !file.parsed() {
+        return Vec::new();
+    }
+    file.memo(&("read stretches", start, end), || {
+        read_stretches_of(file, start, end)
+    })
+}
+
+fn read_stretches_of(
+    file: &span::CodeFile,
+    start: usize,
+    end: usize,
+) -> Vec<(span_lang::Read, String, String)> {
+    // § n4fbh9vd4.c@hd75q
+    let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
         return Vec::new();
     };
     let text = file.text.as_str();
@@ -3280,6 +3353,7 @@ fn read_key(read: span_lang::Read) -> &'static str {
     match read {
         Read::Prefix => "prefix",
         Read::Attribute => "attribute",
+        Read::Above => "above",
     }
 }
 
@@ -3289,6 +3363,7 @@ fn read_label(read: span_lang::Read) -> &'static str {
     match read {
         Read::Prefix => "code before the span in its function",
         Read::Attribute => "attributes that govern the span",
+        Read::Above => "keys and entries above the span",
     }
 }
 
@@ -3300,7 +3375,7 @@ fn span_side(
     (at, bit): (Option<usize>, &str),
     side: &Side,
 ) -> Result<SpanSide> {
-    // § n4fbh9vd4.e@rn2t3
+    // § n4fbh9vd4.e@8zfa8
     let rel = Path::new(path);
     let written = |idx: usize| text.lines().nth(idx).is_some_and(|line| line.trim() == bit);
     let line = match at {
@@ -3384,7 +3459,7 @@ fn punched_in(
     let outer = markers.iter().find(|l| l.line == marker_line)?;
     let (start, end) = lines((outer.start, outer.end))?;
     let mut keep: BTreeSet<usize> = (start..=end).collect();
-    // § rr512n5e2.c@4xhwh
+    // § rr512n5e2.c@8bxxz
     let punch = span::punch_of(markers, marker_line);
     for &inner in &punch {
         if let Some((inner_start, inner_end)) = lines(inner) {
@@ -3394,7 +3469,7 @@ fn punched_in(
         }
     }
     // § end rr512n5e2.c
-    // § yjrm4q97t.a@sf32k
+    // § yjrm4q97t.a@600zd
     keep.insert(marker_line);
     let mut span = String::new();
     for (idx, line) in text.lines().enumerate() {
@@ -3489,7 +3564,7 @@ fn left_cone(name: &str, decl: &str, caller: &str) -> String {
 
 /// Why the compared side, whose follow index is `follow`, follows no function `name` any more.
 fn unfollowed(name: &str, follow: &FollowIndex) -> String {
-    // § n4fbh9vd4.c@1p6b1
+    // § n4fbh9vd4.c@mx962
     let mut paths: Vec<String> = follow
         .declarations_of(name)
         .iter()
@@ -3536,7 +3611,7 @@ fn recalls(scan: &Scan, marked: &BTreeSet<String>, changes: &[Change]) -> Vec<Ch
                 });
             }
         };
-        // § n4fbh9vd4.c@mz470
+        // § n4fbh9vd4.c@k0dvt
         recall(law.id.clone(), &law.loc.path, &law.pin_text());
         for al in &law.clauses {
             if let Some(letter) = &al.letter {
@@ -4666,6 +4741,7 @@ fn lade() {{
                     })
                     .collect(),
                 &TestPaths::conventions(),
+                None,
             )
         };
         (side(true), side(false))

@@ -21,7 +21,7 @@ pub struct Sandbox {
 
 impl Sandbox {
     pub fn of(ws: &Workspace) -> anyhow::Result<Self> {
-        // § z50y8eyxx.e@xt3at
+        // § z50y8eyxx.e@re7tt
         let dir = tempfile::tempdir()?;
         let mut files = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
@@ -79,7 +79,7 @@ impl Sandbox {
 }
 
 pub fn apply(plan: &WritePlan, root: &Path, dry_run: bool) -> std::io::Result<()> {
-    // § z50y8eyxx.c@fmb8s
+    // § z50y8eyxx.c@7atxf
     for (rel, new_body) in &plan.writes {
         let path = root.join(rel);
         let old = std::fs::read_to_string(&path).unwrap_or_default();
@@ -87,10 +87,11 @@ pub fn apply(plan: &WritePlan, root: &Path, dry_run: bool) -> std::io::Result<()
         if old == new_body {
             continue;
         }
-        // § z50y8eyxx.d@f5m8k
+        // § z50y8eyxx.d@z3tz7
         if dry_run {
             print_diff(rel, &old, &new_body);
         } else {
+            crate::walk::forget();
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -105,7 +106,7 @@ pub fn apply(plan: &WritePlan, root: &Path, dry_run: bool) -> std::io::Result<()
 /// added takes the ending of the old line where it lands. Writers rebuild a file from its
 /// lines with LF, which would rewrite every line of a CRLF file.
 pub fn keep_line_endings(old: &str, new: &str) -> String {
-    // § k6rfj5k37.a@06maq
+    // § k6rfj5k37.a@6y9aq
     if !old.contains("\r\n") {
         return new.to_string();
     }
@@ -150,12 +151,13 @@ pub fn keep_line_endings(old: &str, new: &str) -> String {
 
 /// Deletes each file, or in a dry run shows it against an empty result.
 pub fn remove(paths: &[PathBuf], root: &Path, dry_run: bool) -> std::io::Result<()> {
-    // § z50y8eyxx.a@m8cq0
+    // § z50y8eyxx.a@ebb05
     for rel in paths {
         let path = root.join(rel);
         if dry_run {
             print_diff(rel, &std::fs::read_to_string(&path)?, "");
         } else {
+            crate::walk::forget();
             std::fs::remove_file(&path)?;
         }
     }
@@ -163,10 +165,10 @@ pub fn remove(paths: &[PathBuf], root: &Path, dry_run: bool) -> std::io::Result<
 }
 
 pub fn print_diff(rel: &Path, old: &str, new: &str) {
-    // § z50y8eyxx.b@c0g3h
-    println!("--- a/{}", rel.display());
-    println!("+++ b/{}", rel.display());
-    // § z50y8eyxx.a@5h4zc
+    // § z50y8eyxx.b@191cw
+    crate::say!("--- a/{}", rel.display());
+    crate::say!("+++ b/{}", rel.display());
+    // § z50y8eyxx.a@zcwhn
     let old_lines: Vec<&str> = if old.is_empty() {
         vec![]
     } else {
@@ -179,9 +181,9 @@ pub fn print_diff(rel: &Path, old: &str, new: &str) {
     };
     // § end z50y8eyxx.a
     for line in hunks(&simple_diff(&old_lines, &new_lines)) {
-        println!("{line}");
+        crate::say!("{line}");
     }
-    println!();
+    crate::say!();
 }
 
 /// The changed lines of `diff`, each run with up to three unchanged lines around it, under the
@@ -221,7 +223,7 @@ fn hunks(diff: &[String]) -> Vec<String> {
 /// Every line of both sides, aligned on a longest common subsequence, so a line inserted or
 /// removed shifts nothing after it into a change.
 fn simple_diff(old: &[&str], new: &[&str]) -> Vec<String> {
-    // § z50y8eyxx.f@5gfb1
+    // § z50y8eyxx.f@znbwp
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..]
         .iter()

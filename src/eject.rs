@@ -36,7 +36,7 @@ impl Plan {
 }
 
 pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()> {
-    // § qeka6zh48.i@kgg2v
+    // § qeka6zh48.i@eqevz
     refuse_dangling(ws, projects)?;
     let mut plan = Plan::default();
     for project in projects {
@@ -74,7 +74,7 @@ pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()
 
 /// A project left in place must not point into a project that is ejected.
 fn refuse_dangling(ws: &Workspace, projects: &[&ProjectRef]) -> Result<()> {
-    // § qeka6zh48.h@erxqn
+    // § qeka6zh48.h@8ncyw
     let ejected: BTreeSet<&str> = projects
         .iter()
         .map(|project| project.key.as_str())
@@ -136,7 +136,7 @@ fn plan_project(ws: &Workspace, project: &ProjectRef, plan: &mut Plan) -> Result
 }
 
 fn plan_agents(ws: &Workspace, project: &ProjectRef, plan: &mut Plan) -> Result<()> {
-    // § qeka6zh48.f@bzyw8
+    // § qeka6zh48.f@6p456
     let rel = in_workspace(&project.key, Path::new("AGENTS.md"));
     let text = plan.current(&ws.root, &rel)?;
     let next = harness::strip_block(&text)
@@ -151,7 +151,7 @@ fn plan_agents(ws: &Workspace, project: &ProjectRef, plan: &mut Plan) -> Result<
 
 /// The skill pointer and the hooks belong to the workspace, so they go with its last project.
 fn plan_workspace(root: &Path, plan: &mut Plan) -> Result<()> {
-    // § qeka6zh48.g@vs2wf
+    // § qeka6zh48.g@cb2e8
     for path in harness::skill_copies(root)? {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         plan.prune.push(rel.clone());
@@ -179,7 +179,7 @@ fn prune_empty(root: &Path, rel: &Path) -> Result<()> {
 }
 
 fn strip_marks(rel: &Path, text: &str) -> String {
-    // § qeka6zh48.b@bmvjs
+    // § qeka6zh48.b@7kkq1
     // A follow mark holds no `§`, so the lines that open in a string are read from the
     // literals themselves, not from `span::unmarked_lines`.
     let unmarked = marker::unmarked_lines(marker::Dialect::of(rel), text);
@@ -204,7 +204,7 @@ fn is_mark(line: &str) -> bool {
 /// The note as plain prose: the lines the parser places in a removed clause go, a live head
 /// loses its marker, and a cite keeps only its text.
 fn demark_note(rel: &Path, text: &str) -> String {
-    // § qeka6zh48.d@pwzv7
+    // § qeka6zh48.d@fx4nj
     let scan = parse::scan_text(rel, text);
     let mut cut = Cut::default();
     let mut heads = BTreeSet::new();
@@ -235,14 +235,14 @@ fn demark_note(rel: &Path, text: &str) -> String {
             out.push(line.to_string());
             continue;
         }
-        // § qeka6zh48.c@tw7yz
+        // § qeka6zh48.c@h055x
         let head = if heads.contains(&n) {
             parse::demark_head(line)
         } else {
             line.to_string()
         };
         // § end qeka6zh48.c
-        // § qeka6zh48.e@h3x7c
+        // § qeka6zh48.e@dmzw7
         let next = parse::uncite(&head);
         if next == head {
             out.push(head);

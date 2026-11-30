@@ -1,6 +1,6 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::hash;
 use crate::marker::MarkerAddr;
@@ -12,12 +12,157 @@ use crate::span;
 use crate::workspace::{ProjectRef, Workspace};
 use crate::write;
 
-/// Accept a clause as it now stands. For a law whose sentence moved, remint the id,
-/// rewrite every pointer, and keep the published id as an alias anchor in the head.
-/// Then re-pin every marker of the clause.
-pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> Result<()> {
-    // § xnsbksxv6.b@143jw
-    let root = project.dir.as_path();
+/// Accept each address as it now stands, an address given twice once.
+pub fn run(ws: &Workspace, project: &ProjectRef, addrs: &[String], dry_run: bool) -> Result<()> {
+    // § xnsbksxv6.g@376hy
+    let mut seen = BTreeSet::new();
+    let addrs: Vec<&str> = addrs
+        .iter()
+        .map(String::as_str)
+        .filter(|addr| seen.insert(*addr))
+        .collect();
+    match addrs[..] {
+        [addr] => run_one(ws, project, addr, dry_run),
+        _ => run_many(ws, project, &addrs, dry_run),
+    }
+}
+
+/// Re-pin several addresses in one reading of the tree, after every one of them resolved to a
+/// re-pin, so a failing address writes nothing for any.
+fn run_many(ws: &Workspace, project: &ProjectRef, addrs: &[&str], dry_run: bool) -> Result<()> {
+    // § xnsbksxv6.g@0rpah
+    let scan = parse::scan_root(&project.dir)?;
+    let mut repins = Vec::new();
+    for addr in addrs {
+        match step(ws, project, &scan, addr) {
+            Ok(Step::Repin(at)) => repins.push(at),
+            Ok(Step::Law(law)) if hash::mint_id(&law.name) == law.id => repins.push(law.id.clone()),
+            Ok(_) => bail!(
+                "§ {addr} would remint or remove a law, which is accepted alone: run `silcrow accept {addr}` on its own. Nothing was written."
+            ),
+            Err(e) => return Err(e.context(format!("§ {addr} fails, so nothing was written"))),
+        }
+    }
+    let mode = if dry_run { Mode::DryRun } else { Mode::Write };
+    repin_in(ws, project, &repins, mode)
+}
+
+/// Re-pin every address with a drifted pin in each of `projects`, after every address of every
+/// project resolved to a re-pin and every pin of them hashes, so a failing one writes nothing.
+/// With `paths`, absolute, only the drifted pins that sit in or read one of them, and no other
+/// pin of their addresses: `label` names those flags.
+pub fn run_drifted(
+    ws: &Workspace,
+    projects: &[&ProjectRef],
+    paths: &[PathBuf],
+    label: Option<&str>,
+    dry_run: bool,
+) -> Result<()> {
+    // § xnsbksxv6.h@sgach
+    let tagged = projects.len() > 1;
+    let mut plans = Vec::new();
+    for project in projects {
+        let mut addrs = BTreeSet::new();
+        let mut lines = BTreeSet::new();
+        for (drift, reads) in crate::check::drifted_pins(ws, project)? {
+            // § xnsbksxv6.i@b4vfh
+            if !paths.is_empty() && !reads.iter().any(|read| paths.contains(read)) {
+                continue;
+            }
+            lines.insert((drift.path.clone(), drift.line - 1));
+            // § end xnsbksxv6.i
+            let addr = MarkerAddr {
+                digest: None,
+                ..drift.pin
+            }
+            .display();
+            println!(
+                "  DRIFTED {}{}:{} § {addr}",
+                tag(tagged, project),
+                drift.path.display(),
+                drift.line,
+            );
+            addrs.insert(addr);
+        }
+        let scan = parse::scan_root(&project.dir)?;
+        for addr in &addrs {
+            match step(ws, project, &scan, addr) {
+                Ok(Step::Repin(_)) => {}
+                Ok(Step::Law(law)) if hash::mint_id(&law.name) == law.id => {}
+                Ok(_) => bail!(
+                    "{}§ {addr} would remint or remove a law, which is accepted alone: run `silcrow accept {addr}` on its own. Nothing was written.",
+                    tag(tagged, project)
+                ),
+                Err(e) => {
+                    return Err(e.context(format!(
+                        "{}§ {addr} fails, so nothing was written",
+                        tag(tagged, project)
+                    )))
+                }
+            }
+        }
+        let addrs: Vec<String> = addrs.into_iter().collect();
+        refuse_unhashable(&project.dir, &addrs)?;
+        plans.push((project, addrs, lines));
+    }
+    let mode = if dry_run { Mode::DryRun } else { Mode::Write };
+    let again = match (tagged, label) {
+        (true, None) => "--drifted --all".to_string(),
+        (false, None) => "--drifted".to_string(),
+        (true, Some(label)) => format!("--drifted --all {label}"),
+        (false, Some(label)) => format!("--drifted {label}"),
+    };
+    // § xnsbksxv6.j@mhw51
+    let mut planned = Vec::new();
+    for (project, addrs, lines) in plans {
+        let repins = match (addrs.is_empty(), paths.is_empty()) {
+            (true, _) => None,
+            (false, true) => Some(plan_as(ws, project, &addrs, mode)?),
+            (false, false) => Some(plan_lines(ws, project, &addrs, &lines, mode)?),
+        };
+        planned.push((project, addrs, repins));
+    }
+    // § end xnsbksxv6.j
+    let done = match paths.is_empty() {
+        true => None,
+        false => Some("✓ Re-pinned each pin named above, and no other pin of its address."),
+    };
+    for (project, addrs, repins) in planned {
+        if tagged {
+            println!("[{}]", project.key);
+        }
+        let Some(repins) = repins else {
+            println!("✓ No pin drifts.");
+            continue;
+        };
+        let done = done.map_or_else(|| format!("✓ Re-pinned {}.", shown(&addrs)), str::to_string);
+        write_repins(project, &repins, &addrs, mode, &again, &done)?;
+    }
+    Ok(())
+}
+
+/// The `[project] ` a line names when several projects are accepted at once.
+fn tag(tagged: bool, project: &ProjectRef) -> String {
+    match tagged {
+        true => format!("[{}] ", project.key),
+        false => String::new(),
+    }
+}
+
+/// What accepting `addr` takes: a re-pin of the address it resolves to, a law to remint or
+/// re-pin, or a removal.
+enum Step<'a> {
+    Repin(String),
+    Law(&'a parse::Law),
+    Remove(&'a parse::Law, Option<String>),
+}
+
+fn step<'a>(
+    ws: &Workspace,
+    project: &ProjectRef,
+    scan: &'a parse::Scan,
+    addr: &str,
+) -> Result<Step<'a>> {
     let (origin, local) = match addr.rsplit_once(':') {
         Some((origin, local)) if origin != project.key => (Some(origin), local),
         Some((_, local)) => (None, local),
@@ -33,16 +178,15 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
         );
     }
     if let Some(origin) = origin {
-        return repin_qualified(ws, project, origin, id, letter, dry_run);
+        return repin_qualified(ws, project, origin, id, letter).map(Step::Repin);
     }
-    let scan = parse::scan_root(root)?;
     let Some(law) = scan.laws.iter().find(|law| law.id == id) else {
         if let Some(keeper) = scan
             .laws
             .iter()
             .find(|law| law.aliases.iter().any(|a| a == id))
         {
-            return accept_alias(ws, project, keeper, local, letter, dry_run);
+            return accept_alias(keeper, local, letter).map(Step::Repin);
         }
         bail!("no declared law carries § {id}");
     };
@@ -55,15 +199,33 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
             bail!("§ {id} has no clause ({letter})");
         };
         if law.struck || clause.struck {
-            return remove::run(ws, project, &scan, law, Some(letter), dry_run);
+            return Ok(Step::Remove(law, Some(letter.to_string())));
         }
-        return repin(ws, project, local, dry_run);
+        return Ok(Step::Repin(local.to_string()));
     }
-    // § vw7bmw3s3.e@xxnw6
+    // § vw7bmw3s3.e@p2d2x
     if law.struck {
-        return remove::run(ws, project, &scan, law, None, dry_run);
+        return Ok(Step::Remove(law, None));
     }
     // § end vw7bmw3s3.e
+    Ok(Step::Law(law))
+}
+
+/// Accept a clause as it now stands. For a law whose sentence moved, remint the id,
+/// rewrite every pointer, and keep the published id as an alias anchor in the head.
+/// Then re-pin every marker of the clause.
+fn run_one(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> Result<()> {
+    // § xnsbksxv6.b@wkp59
+    let root = project.dir.as_path();
+    let scan = parse::scan_root(root)?;
+    let law = match step(ws, project, &scan, addr)? {
+        Step::Repin(at) => return repin(ws, project, &at, dry_run),
+        Step::Remove(law, letter) => {
+            return remove::run(ws, project, &scan, law, letter.as_deref(), dry_run)
+        }
+        Step::Law(law) => law,
+    };
+    let id = law.id.as_str();
     let new_id = hash::mint_id(&law.name);
     let old_sentences = head_sentences(root, std::iter::once(law))?;
     let names = |q: &ProjectRef, of_id: &str, p: &MarkerAddr| {
@@ -102,14 +264,14 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
         }
         write::apply(&plan, &here.dir, false)?;
         let mode = if dry_run { Mode::Sandbox } else { Mode::Write };
-        let result = repin_in(target, &here, id, mode);
+        let result = repin_in(target, &here, &[id.to_string()], mode);
         if let Some(sandbox) = &sandbox {
             sandbox.show(ws)?;
             nothing_written(id);
         }
         return result;
     }
-    // § cmx8g7zp2.a@zexbv
+    // § cmx8g7zp2.a@sh84p
     if let Some(other) = scan.laws.iter().find(|other| other.id == new_id) {
         bail!(
             "§ {id} would remint to {new_id}, which the law at {}:{} already carries: a duplicate id is refused. Reword one of the two carrying sentences.",
@@ -118,7 +280,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
         );
     }
     // § end cmx8g7zp2.a
-    // § cmx8g7zp2.d@1gnz2
+    // § cmx8g7zp2.d@yfpzp
     if let Some(keeper) = scan
         .laws
         .iter()
@@ -133,7 +295,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
     }
     // § end cmx8g7zp2.d
     if !law.aliases.contains(&new_id) {
-        // § cmx8g7zp2.b@hde40
+        // § cmx8g7zp2.b@htd42
         let frozen = ws.frozen(root, &BTreeSet::from([new_id.clone()]))?;
         if frozen.contains(&new_id) {
             bail!(
@@ -141,11 +303,11 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
             );
         }
     }
-    refuse_unhashable(root, id)?;
+    refuse_unhashable(root, &[id.to_string()])?;
     let mut remap = BTreeMap::new();
     remap.insert(id.to_string(), new_id.clone());
     let mut own = resolve::plan_remap(root, remap.clone())?;
-    // § z75jh6fxe@c8g6g
+    // § z75jh6fxe@mzjgw
     let mut others = Vec::new();
     for other in ws
         .local()
@@ -158,7 +320,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
     }
     // § end z75jh6fxe
     if law.aliases.contains(&new_id) {
-        // § b73qzqyt9.d@27db9
+        // § b73qzqyt9.d@9kh8v
         let Some((_, text)) = own
             .plan
             .writes
@@ -176,7 +338,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
     // A cite left in another law's carrying sentence resolves through the alias anchor.
     let alias = is_published(ws, root, id)? || own.kept.contains(id);
     if alias {
-        // § b73qzqyt9@kjdtr
+        // § b73qzqyt9@9mgfy
         let Some((_, text)) = own
             .plan
             .writes
@@ -193,7 +355,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
     }
     // A clause pin of the law hashes its address: the ones that held before the remint
     // re-pin with it, since nothing they bind but the id moved.
-    // § xnsbksxv6.e@t8rtp
+    // § xnsbksxv6.e@9kybd
     let citing = citing_addresses(ws, project, &scan, id)?;
     let cites = |q: &ProjectRef, p: &MarkerAddr| {
         let key = p.project.as_deref().unwrap_or(&q.key);
@@ -216,7 +378,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
     if alias {
         println!("  ALIAS {} keeps #{id}", law.loc.path.display());
     }
-    // § z50y8eyxx.e@vygsf
+    // § z50y8eyxx.e@dj7ve
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
@@ -261,14 +423,14 @@ pub fn run(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
         write::apply(&plan, &q.dir, false)?;
     }
     let mode = if dry_run { Mode::Sandbox } else { Mode::Write };
-    let result = repin_in(target, &at(project)?, &new_id, mode);
+    let result = repin_in(target, &at(project)?, std::slice::from_ref(&new_id), mode);
     if let Some(sandbox) = &sandbox {
         sandbox.show(ws)?;
         nothing_written(id);
     }
     // § end z50y8eyxx.e
     // § end xnsbksxv6.e
-    // § xnsbksxv6.f@39pjs
+    // § xnsbksxv6.f@ybb0g
     match (dry_run, result) {
         (false, Ok(())) => {
             println!("✓ {id} -> {new_id}");
@@ -356,7 +518,7 @@ pub(crate) fn sentence_held(
     old: &BTreeMap<String, String>,
     of: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<BTreeSet<(std::path::PathBuf, usize)>> {
-    // § xnsbksxv6.e@yfzrv
+    // § xnsbksxv6.e@bm62e
     let mut held = span::held_pins(&q.dir, resolve::project_pin_texts(ws, q)?, of)?;
     if !old.is_empty() {
         let texts = span::PinTexts::with_sentences(
@@ -370,11 +532,11 @@ pub(crate) fn sentence_held(
     Ok(held)
 }
 
-/// Fails, naming each parse error, when a pin of `addr` cannot be hashed: a re-pin would
+/// Fails, naming each parse error, when a pin of `addrs` cannot be hashed: a re-pin would
 /// otherwise leave its old digest and report it as matching.
-fn refuse_unhashable(root: &Path, addr: &str) -> Result<()> {
-    // § d1bc2zca5.c@2r1nc
-    let errors = span::unhashable(root, &|p| p.display() == addr)?;
+fn refuse_unhashable(root: &Path, addrs: &[String]) -> Result<()> {
+    // § d1bc2zca5.c@p4hwx
+    let errors = span::unhashable(root, &|p| addrs.contains(&p.display()))?;
     if errors.is_empty() {
         return Ok(());
     }
@@ -382,9 +544,20 @@ fn refuse_unhashable(root: &Path, addr: &str) -> Result<()> {
         println!("  {err}");
     }
     bail!(
-        "{} pin(s) of § {addr} cannot be hashed: write the code each line above names so the grammar parses it, then run `silcrow accept {addr}` again",
-        errors.len()
+        "{} pin(s) of {} cannot be hashed: write the code each line above names so the grammar parses it, then run `silcrow accept {}` again",
+        errors.len(),
+        shown(addrs),
+        addrs.join(" ")
     )
+}
+
+/// The addresses as a line names them: `§ a, § b`.
+fn shown(addrs: &[String]) -> String {
+    addrs
+        .iter()
+        .map(|addr| format!("§ {addr}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A marker of another project's clause is re-pinned here; the law itself is that project's.
@@ -394,9 +567,8 @@ fn repin_qualified(
     origin: &str,
     id: &str,
     letter: Option<&str>,
-    dry_run: bool,
-) -> Result<()> {
-    // § xnsbksxv6.d@axfen
+) -> Result<String> {
+    // § xnsbksxv6.d@gcpn9
     let Some(declaring) = ws.get(origin) else {
         bail!("`{origin}` names no project. Projects: {}", ws.list());
     };
@@ -408,7 +580,7 @@ fn repin_qualified(
     else {
         bail!("project `{origin}` declares no § {id}");
     };
-    let addr = match letter {
+    Ok(match letter {
         Some(letter) => {
             if !law
                 .clauses
@@ -420,13 +592,12 @@ fn repin_qualified(
             format!("{origin}:{id}.{letter}")
         }
         None => format!("{origin}:{id}"),
-    };
-    repin(ws, project, &addr, dry_run)
+    })
 }
 
 /// An id the base does not hold is provisional, so its remint keeps no alias anchor.
 fn is_published(ws: &Workspace, root: &Path, id: &str) -> Result<bool> {
-    // § b73qzqyt9.a@fet4y
+    // § b73qzqyt9.a@3paga
     let Some(base) = ws.base_ref("HEAD")? else {
         return Ok(false);
     };
@@ -477,15 +648,8 @@ enum Mode {
 /// An address spelled with an alias anchor of `keeper` resolves to it: its markers are re-pinned
 /// under the spelling they carry, which `fix` rewrites, never `accept`. A remint or a removal
 /// is the current id's to take.
-fn accept_alias(
-    ws: &Workspace,
-    project: &ProjectRef,
-    keeper: &parse::Law,
-    addr: &str,
-    letter: Option<&str>,
-    dry_run: bool,
-) -> Result<()> {
-    // § b73qzqyt9.b@8amnf
+fn accept_alias(keeper: &parse::Law, addr: &str, letter: Option<&str>) -> Result<String> {
+    // § b73qzqyt9.b@j6hv9
     let current = match letter {
         Some(letter) => format!("{}.{letter}", keeper.id),
         None => keeper.id.clone(),
@@ -512,27 +676,64 @@ fn accept_alias(
             keeper.id
         );
     }
-    repin(ws, project, addr, dry_run)
+    Ok(addr.to_string())
 }
 
 fn repin(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> Result<()> {
     let mode = if dry_run { Mode::DryRun } else { Mode::Write };
-    repin_in(ws, project, addr, mode)
+    repin_in(ws, project, &[addr.to_string()], mode)
 }
 
-fn repin_in(ws: &Workspace, project: &ProjectRef, addr: &str, mode: Mode) -> Result<()> {
-    // § xnsbksxv6.d@5jbad
+fn repin_in(ws: &Workspace, project: &ProjectRef, addrs: &[String], mode: Mode) -> Result<()> {
+    repin_as(ws, project, addrs, mode, &addrs.join(" "))
+}
+
+/// Re-pins `addrs`, a dry run naming `silcrow accept <again> --write` as the write.
+fn repin_as(
+    ws: &Workspace,
+    project: &ProjectRef,
+    addrs: &[String],
+    mode: Mode,
+    again: &str,
+) -> Result<()> {
+    let repins = plan_as(ws, project, addrs, mode)?;
+    let done = format!("✓ Re-pinned {}.", shown(addrs));
+    write_repins(project, &repins, addrs, mode, again, &done)
+}
+
+/// The re-pins of one project, planned before any file is written, with the line that names
+/// each.
+struct Repins {
+    plan: write::WritePlan,
+    named: Vec<String>,
+}
+
+/// The re-pins of every marker of `addrs` in the project, a law taking each of its clauses.
+fn plan_as(ws: &Workspace, project: &ProjectRef, addrs: &[String], mode: Mode) -> Result<Repins> {
+    // § xnsbksxv6.d@t40cx
     let root = project.dir.as_path();
-    refuse_unhashable(root, addr)?;
+    refuse_unhashable(root, addrs)?;
     let texts = resolve::project_pin_texts(ws, project)?;
     // A law takes every pin of it, its clause markers included.
-    let local = addr.rsplit_once(':').map_or(addr, |(_, local)| local);
-    let law_grain = !local.contains('.');
+    let laws: BTreeSet<&str> = addrs
+        .iter()
+        .map(String::as_str)
+        .filter(|addr| {
+            !addr
+                .rsplit_once(':')
+                .map_or(*addr, |(_, local)| local)
+                .contains('.')
+        })
+        .collect();
     let of = |p: &crate::marker::MarkerAddr| {
         let shown = p.display();
-        shown == addr || (law_grain && shown.rsplit_once('.').map(|(law, _)| law) == Some(addr))
+        addrs.contains(&shown)
+            || shown
+                .rsplit_once('.')
+                .is_some_and(|(law, _)| laws.contains(law))
     };
     let plan = span::repin_where(root, &texts, &of)?;
+    let mut named = Vec::new();
     for (rel, next) in &plan.writes {
         let text = std::fs::read_to_string(root.join(rel))?;
         let moved: BTreeSet<String> = repinned(&text, next)
@@ -541,26 +742,91 @@ fn repin_in(ws: &Workspace, project: &ProjectRef, addr: &str, mode: Mode) -> Res
             .map(|p| MarkerAddr { digest: None, ..p }.display())
             .collect();
         for pin in moved {
-            println!(
+            named.push(format!(
                 "  {} {} § {pin}",
                 repin_word(mode != Mode::Write),
                 rel.display()
-            );
+            ));
         }
     }
     // § end xnsbksxv6.d
-    // § xnsbksxv6.f@tjn1m
-    if plan.writes.is_empty() {
-        println!("✓ Every pin of § {addr} already matches.");
+    Ok(Repins { plan, named })
+}
+
+/// Names each re-pin of `repins` and writes them, a dry run naming `silcrow accept <again>
+/// --write` as the write, and a write ending on `done`.
+fn write_repins(
+    project: &ProjectRef,
+    repins: &Repins,
+    addrs: &[String],
+    mode: Mode,
+    again: &str,
+    done: &str,
+) -> Result<()> {
+    for line in &repins.named {
+        println!("{line}");
+    }
+    // § xnsbksxv6.f@0qsc2
+    if repins.plan.writes.is_empty() {
+        println!("✓ Every pin of {} already matches.", shown(addrs));
         return Ok(());
     }
-    write::apply(&plan, root, mode == Mode::DryRun)?;
+    // § xnsbksxv6.j@p1sxy
+    write::apply(&repins.plan, &project.dir, mode == Mode::DryRun).with_context(|| {
+        format!(
+            "[{}] a write failed: each file written before it holds its new pins, every other file is as it was. Run `silcrow check` for the drift left.",
+            project.key
+        )
+    })?;
+    // § end xnsbksxv6.j
     match mode {
-        Mode::DryRun => nothing_written(addr),
-        Mode::Write => println!("✓ Re-pinned § {addr}."),
+        Mode::DryRun => nothing_written(again),
+        Mode::Write => println!("{done}"),
         Mode::Sandbox => {}
     }
     Ok(())
+}
+
+/// The re-pins of the markers of `addrs` on `lines`, each a file and 0-based line, and of no
+/// other pin of them.
+fn plan_lines(
+    ws: &Workspace,
+    project: &ProjectRef,
+    addrs: &[String],
+    lines: &BTreeSet<(PathBuf, usize)>,
+    mode: Mode,
+) -> Result<Repins> {
+    // § xnsbksxv6.i@tfnh2
+    let root = project.dir.as_path();
+    let texts = resolve::project_pin_texts(ws, project)?;
+    let of = |p: &MarkerAddr| addrs.contains(&p.display());
+    let plan = span::repin_at(root, texts, lines, &of)?;
+    let mut named = Vec::new();
+    for (rel, next) in &plan.writes {
+        let text = std::fs::read_to_string(root.join(rel))?;
+        for (idx, (was, now)) in text.lines().zip(next.lines()).enumerate() {
+            if was == now {
+                continue;
+            }
+            for pin in crate::marker::markers_in_line(was)
+                .into_iter()
+                .filter(|p| of(p))
+            {
+                named.push(format!(
+                    "  {} {}:{} § {}",
+                    repin_word(mode != Mode::Write),
+                    rel.display(),
+                    idx + 1,
+                    MarkerAddr {
+                        digest: None,
+                        ..pin
+                    }
+                    .display()
+                ));
+            }
+        }
+    }
+    Ok(Repins { plan, named })
 }
 
 /// The word of a re-pin line: what a dry run would do, or what the write did.

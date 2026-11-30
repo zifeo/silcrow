@@ -308,7 +308,7 @@ fn scripted_history(root: &std::path::Path) {
 fn history(root: &std::path::Path, args: &[&str]) -> Value {
     let out = com()
         .current_dir(root)
-        .args(["stats", "--history"])
+        .args(["stats", "--history", "--json"])
         .args(args)
         .assert()
         .success()

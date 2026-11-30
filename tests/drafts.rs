@@ -375,15 +375,19 @@ fn check_stats_and_list_path_show_each_draft_with_its_age() {
             && out.contains(&format!("ago) § {id}.c Retry with backoff.")),
         "{out}"
     );
-    let stats: serde_json::Value = serde_json::from_str(&stdout(root, &["stats"])).unwrap();
+    let stats: serde_json::Value =
+        serde_json::from_str(&stdout(root, &["stats", "--json"])).unwrap();
     assert_eq!(stats["laws"]["total"]["drafts"], 1);
     assert_eq!(stats["laws"]["oldest_draft"]["address"], format!("{id}.c"));
     assert_eq!(stats["laws"]["oldest_draft"]["since"], today.trim());
     let listed: serde_json::Value =
-        serde_json::from_str(&stdout(root, &["list", "--path", "src/lib.rs:3"])).unwrap();
+        serde_json::from_str(&stdout(root, &["list", "--json", "--path", "src/lib.rs:3"])).unwrap();
     assert_eq!(listed["drafts"][0]["address"], format!("{id}.c"));
     assert_eq!(listed["drafts"][0]["text"], "Retry with backoff.");
-    let unrelated: serde_json::Value =
-        serde_json::from_str(&stdout(root, &["list", "--path", "src/lib.rs:12"])).unwrap();
+    let unrelated: serde_json::Value = serde_json::from_str(&stdout(
+        root,
+        &["list", "--json", "--path", "src/lib.rs:12"],
+    ))
+    .unwrap();
     assert_eq!(unrelated["drafts"], serde_json::json!([]));
 }

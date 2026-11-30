@@ -31,9 +31,9 @@ pub struct Notice {
 
 /// `None` when nothing may be printed. The fetch, if due, runs while the command does.
 pub fn begin_release_check(allowed: bool) -> Option<Notice> {
-    // § nfzrg1qsg@4tj71
+    // § nfzrg1qsg@9vd23
     let ci = std::env::var("CI").ok();
-    // § one nfzrg1qsg.b@a89ab
+    // § one nfzrg1qsg.b@wmyaf
     if !(allowed && eligible(std::io::stderr().is_terminal(), ci.as_deref())) {
         return None;
     }
@@ -60,7 +60,7 @@ impl Notice {
         now: u64,
         fetch: impl FnOnce() -> Result<String> + Send + 'static,
     ) -> Option<Self> {
-        // § nfzrg1qsg.b@smvbd
+        // § nfzrg1qsg.b@4cgpz
         let mut ledger = read_ledger(&path);
         let mut handle = None;
         if fetch_due(&ledger, now) {
@@ -122,7 +122,7 @@ fn fetch_due(ledger: &Ledger, now: u64) -> bool {
 }
 
 fn notice_line(ledger: &Ledger, current: &str, now: u64) -> Option<String> {
-    // § nfzrg1qsg@nhtd2
+    // § nfzrg1qsg@y122k
     let latest = ledger.latest.as_deref()?;
     let newer = matches!(
         (Version::parse(latest), Version::parse(current)),

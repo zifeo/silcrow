@@ -65,3 +65,27 @@ fn a_line_continuation_stays() {
         1,
     );
 }
+
+#[test]
+fn an_arithmetic_base_before_a_plain_expansion_parses() {
+    let src =
+        "f() {\n  # pin\n  y=$((10#$x + 1))\n  echo $((16#$hex)) 10#$w\n  (( n = 2#$1 ))\n}\n";
+    assert!(!parse(&BASH, src).unwrap().root_node().has_error());
+    for (from, to) in [
+        ("10#$x", "8#$x"),
+        ("10#$x", "10#$z"),
+        ("10#$x", "10+$x"),
+        ("16#$hex", "16#${hex}"),
+        ("10#$w", "10#$v"),
+        ("2#$1", "2#$2"),
+    ] {
+        moves(&BASH, src, &src.replace(from, to), 2);
+    }
+    stays(
+        &BASH,
+        src,
+        &src.replace("$((10#$x + 1))", "$(( 10#$x  +  1 ))"),
+        2,
+    );
+    every_byte_reaches_the_walk(&BASH, src, 2);
+}

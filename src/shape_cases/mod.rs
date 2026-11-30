@@ -9,15 +9,21 @@ fn pair(lang: &LangSpec, src: &str, line: usize) -> SpanDigests {
 }
 
 mod bash;
+mod cedar;
 mod css;
+mod dockerfile;
+mod formatters;
 mod hcl;
 mod html;
 mod javascript;
+mod jsonc;
 mod markdown;
+mod prisma;
 mod python;
 mod rust;
 mod tsx;
 mod typescript;
+mod yaml;
 
 fn moves(lang: &LangSpec, a: &str, b: &str, line: usize) {
     assert_ne!(
@@ -38,7 +44,7 @@ fn stays(lang: &LangSpec, a: &str, b: &str, line: usize) {
 /// Every byte of the span that is not whitespace or a comment reaches the complete walk: a
 /// change to it that still parses moves the complete digest.
 fn every_byte_reaches_the_walk(lang: &LangSpec, src: &str, line: usize) {
-    // § k6rfj5k37.a@jty6j
+    // § k6rfj5k37.a@ah5gb
     let tree = parse(lang, src).expect("parse");
     let (start, end) = span_range(lang, src, &tree, line).expect("span");
     let base = pair(lang, src, line).complete;
@@ -82,7 +88,7 @@ fn every_byte_reaches_the_walk(lang: &LangSpec, src: &str, line: usize) {
 
 #[test]
 fn a_crlf_file_hashes_as_its_lf_form() {
-    let cases: [(&LangSpec, &str, usize); 10] = [
+    let cases: [(&LangSpec, &str, usize); 15] = [
         (&RUST, "fn f() -> String {\n    // pin\n    let s = \"a\nb\";\n    let r = r#\"c\nd\"#;\n    go(s, r)\n}\n", 2),
         (&PYTHON, "def f(x):\n    # pin\n    s = \"\"\"a\nb\"\"\"\n    t = f\"\"\"c\n{x}\nd\"\"\"\n    return 'e\\\nf' + s + t\n", 2),
         (&JAVASCRIPT, "function f(x) {\n  // pin\n  const s = `a\nb${x}\nc`;\n  const t = 'd\\\ne';\n  return <p>\n    g\n  </p>;\n}\n", 2),
@@ -93,6 +99,11 @@ fn a_crlf_file_hashes_as_its_lf_form() {
         (&MARKDOWN, "# T\n\n<!-- pin -->\n\n```\na\nb\n```\n\n    c\n    d\n\n<pre>\ne\nf\n</pre>\n\ng `h\ni` j\n", 3),
         (&BASH, "f() {\n  # pin\n  cat <<EOF\na\nEOF\n  echo \"b\nc\" 'd\ne' $'f\ng'\n}\n", 2),
         (&HCL, "resource \"a\" \"b\" {\n  # pin\n  x = <<EOT\nc\nd\nEOT\n  y = \"e\"\n}\n", 2),
+        (&YAML, "m:\n  # pin\n  a:\n    b: |\n      c\n      d\n    e: \"f\n      g\"\n    h: i\n      j\n", 2),
+        (&CEDAR, "permit (principal, action, resource)\nwhen {\n  // pin\n  context.a == \"b\"\n};\n", 3),
+        (&DOCKERFILE, "FROM a\n# pin\nRUN b && \\\n    c <<EOF\nd\nEOF\n", 2),
+        (&PRISMA, "model A {\n  // pin\n  b String @default(\"c\")\n}\n", 2),
+        (&JSONC, "{\n  // pin\n  \"a\": [\"b\",\n    \"c\",],\n}\n", 2),
     ];
     for (lang, src, line) in cases {
         let crlf = src.replace('\n', "\r\n");
@@ -120,6 +131,7 @@ fn every_byte_of_a_span_reaches_the_walk() {
         (&RUST, "fn f(v: &[&str]) -> String {\n    let r = r#\"x y\"#;\n    v.join(\", \") + \"a\\n b\" + r\n}\n"),
         (&BASH, "f() {\n  curl -X POST \"a b $(c d)\" <<EOF\n  hi there $x\nEOF\n}\n"),
         (&HCL, "resource \"a\" \"b\" {\n  x = \"p ${var.q} r\"\n  y = 10\n}\n"),
+        (&YAML, "# pin\nm:\n  a: \"x y\"\n  b: 'p q'\n  c: |\n    r s\n  d: [t, 2]\n  e: &u v\n  f: *u\n"),
         (&HTML, "<div title=\"a b\">\n  <pre>x y</pre>\n  <p>t u</p>\n</div>\n"),
         (&MARKDOWN, "# S\n\nSome prose.\n\n```js\npay(10)\n```\n\n    indented(1)\n\n<p>Price is 10</p>\n"),
     ] {
@@ -236,5 +248,55 @@ fn a_nested_function_reads_the_outermost_function_before_it() {
         moves(lang, src, &swap(src), line);
         stays(lang, src, &src.replacen("make(", "build(", 1), line);
         stays(lang, src, &src.replacen(after.0, after.1, 1), line);
+    }
+}
+
+/// A local bound in a span nested in the outer span, so cut out of it, keeps its number in the
+/// outer span: renaming it everywhere moves no pin, and reading another local of the nested
+/// span, or swapping two, still does.
+#[test]
+fn a_local_bound_in_a_nested_span_keeps_its_number_in_the_outer_span() {
+    // § k6rfj5k37.d@6nwej
+    let ts = "function pay(r: R) {\n  // pin\n  const approvers = load(r);\n  const others = load(r);\n  if (approvers.length < 2) {\n    go(approvers, others);\n  }\n}\n";
+    let py = "def pay(r):\n    # pin\n    approvers = load(r)\n    others = load(r)\n    if len(approvers) < 2:\n        go(approvers, others)\n";
+    let rs = "fn pay(r: R) {\n    // pin\n    let approvers = load(r);\n    let others = load(r);\n    if approvers.len() < 2 {\n        go(approvers, others);\n    }\n}\n";
+    // The nested span is the two bindings, as a clause marker over them would cut it.
+    let shape = |lang: &LangSpec, src: &str| {
+        let line_at = |n: usize| {
+            src.split_inclusive('\n')
+                .take(n)
+                .map(str::len)
+                .sum::<usize>()
+        };
+        let (from, to) = (line_at(2), line_at(4));
+        mint_span_digests(lang, src, 2, &[(from, to)])
+            .expect("span")
+            .shape
+    };
+    for (lang, src) in [(&TYPESCRIPT, ts), (&PYTHON, py), (&RUST, rs)] {
+        let base = shape(lang, src);
+        let renamed = src.replace("approvers", "reviewers");
+        assert_eq!(base, shape(lang, &renamed), "{}: rename", lang.id);
+        let rebound = src
+            .replacen("approvers.length", "others.length", 1)
+            .replacen("len(approvers)", "len(others)", 1);
+        let rebound = rebound.replacen("approvers.len()", "others.len()", 1);
+        assert_ne!(base, shape(lang, &rebound), "{}: rebind", lang.id);
+        let swapped = src.replace("go(approvers, others)", "go(others, approvers)");
+        assert_ne!(base, shape(lang, &swapped), "{}: swap", lang.id);
+        // The outer span reads one local of the nested span alone, then the other alone.
+        let one = |name: &str| {
+            let reads = src
+                .replace("approvers.length < 2", "r.ok")
+                .replace("len(approvers) < 2", "r.ok")
+                .replace("approvers.len() < 2", "r.ok");
+            reads.replace("go(approvers, others)", &format!("go({name})"))
+        };
+        assert_ne!(
+            shape(lang, &one("approvers")),
+            shape(lang, &one("others")),
+            "{}: lone rebind",
+            lang.id
+        );
     }
 }

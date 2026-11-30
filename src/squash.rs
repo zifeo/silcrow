@@ -15,7 +15,7 @@ pub struct SquashPlan {
 }
 
 pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
-    // § n5tk6t1rx.a@n3j1w
+    // § n5tk6t1rx.a@hzmqd
     let base = match ws.base_ref("HEAD^1")? {
         Some(base) => Some(published::at(root, &base)?),
         None => None,
@@ -45,7 +45,7 @@ type Base<'a> = &'a dyn Fn(&Law) -> Option<BTreeSet<String>>;
 
 /// The line edits `squash` makes in each note, or the refusal when a pointer would dangle.
 fn removals(scan: &parse::Scan, published: Base) -> Result<Edits> {
-    // § mstqr8xqs.a@fn80z
+    // § mstqr8xqs.a@gqjzj
     let mut edits: Edits = BTreeMap::new();
     let mut dropped_laws = BTreeSet::new();
     let mut dropped_keys = BTreeSet::new();
@@ -115,7 +115,7 @@ enum Edit {
 }
 
 pub fn run(ws: &Workspace, root: &Path, dry_run: bool) -> Result<()> {
-    // § mstqr8xqs.d@gk2qk
+    // § mstqr8xqs.d@cr8pk
     let plan = plan(ws, root)?;
     for action in &plan.actions {
         println!("  {action}");
@@ -136,7 +136,7 @@ pub fn run(ws: &Workspace, root: &Path, dry_run: bool) -> Result<()> {
 /// The note cut as `accept` cuts a removed law: a run of deleted lines also takes the blank line
 /// above it, which is the separator every law and clause carries.
 fn squash_text(original: &str, edits: &BTreeMap<usize, Edit>) -> String {
-    // § mstqr8xqs.b@m7gc9
+    // § mstqr8xqs.b@mf1n0
     let lines: Vec<&str> = original.lines().collect();
     let mut cut = Cut::default();
     for (&line, edit) in edits {

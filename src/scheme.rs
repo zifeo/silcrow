@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-pub const BINARY_VERSION: u32 = 24;
+pub const BINARY_VERSION: u32 = 25;
 pub const SERIALIZATION: &str = "tree-ts-v23";
 
 pub fn has_block(text: &str) -> bool {
@@ -38,7 +38,7 @@ const RENAMED: [(&str, &str); 2] = [("decisions", "notes"), ("published", "defau
 /// binary reads: a renamed attribute under its new name, unless the block writes that one too,
 /// and `test-markers="true"` as `allow`. The block held its commit to the names of its time.
 pub fn at_commit(text: &str) -> Cow<'_, str> {
-    // § yymjgaqr0.g@96b2y
+    // § yymjgaqr0.g@89vda
     let (Some(open), Some(start)) = (opening_tag(text), text.find("<silcrow")) else {
         return Cow::Borrowed(text);
     };

@@ -176,7 +176,7 @@ pub fn run(
             .or_default()
             .push((rel.clone(), text, next));
     }
-    // § z50y8eyxx.e@b3z5n
+    // § z50y8eyxx.e@je05p
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
@@ -188,7 +188,7 @@ pub fn run(
             Some(s) => s.project(projects[key])?,
             None => projects[key],
         };
-        // § vw7bmw3s3.d@f3qxw
+        // § vw7bmw3s3.d@rwbpz
         let red_before = red(target, project)?;
         let writes = files
             .iter()
@@ -236,7 +236,7 @@ fn unmark(
     cuts: &mut Cuts,
     actions: &mut Vec<String>,
 ) -> Result<()> {
-    // § vw7bmw3s3.a@4zke9
+    // § vw7bmw3s3.a@9j6tw
     let mut files: BTreeSet<PathBuf> = walk::code_files(&project.dir)?.into_iter().collect();
     files.extend(walk::doc_files(&project.dir)?);
     for path in files {
@@ -316,7 +316,7 @@ fn drop_references(
     actions: &mut Vec<String>,
     refused: &mut Vec<String>,
 ) -> Result<()> {
-    // § vw7bmw3s3.a@ym21t
+    // § vw7bmw3s3.a@126gv
     let key = project.key.as_str();
     let refs: Vec<_> = scan
         .pointers
@@ -338,7 +338,7 @@ fn drop_references(
             continue;
         }
         let at = format!("[{key}] {}:{line}", path.display());
-        // § vw7bmw3s3.b@je3sm
+        // § vw7bmw3s3.b@kc7q4
         if let Some(holder) = law_text_at(scan, removed, key == gone.project, path, line) {
             refused.push(format!("{at}: § {holder} names it in its text, and its id or its pins would move. Rewrite it first."));
             continue;

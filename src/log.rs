@@ -30,11 +30,11 @@ struct Step {
 }
 
 pub fn run(root: &Path, id: &str, verbose: bool) -> Result<()> {
-    // § s4rc762ft.a@h87zp
+    // § s4rc762ft.a@xnnbm
     if id.len() != 9 {
         bail!("log expects a 9-character law id");
     }
-    // § n71fgy5xw.a@3rte8
+    // § n71fgy5xw.a@95dnq
     let id = &crate::hash::normalise_id(id);
     // § end n71fgy5xw.a
     ensure_git(root)?;
@@ -58,7 +58,7 @@ pub fn run(root: &Path, id: &str, verbose: bool) -> Result<()> {
         .unwrap_or("(unknown law)");
     println!("[{id}] {current}");
     if let Some(law) = current_law {
-        // § pxmeee9ra.e@8hrgt
+        // § pxmeee9ra.e@0x441
         let drafts: Vec<String> =
             std::iter::once((law.draft, law.id.clone()))
                 .chain(law.clauses.iter().filter(|c| !c.struck).filter_map(|c| {
@@ -158,7 +158,7 @@ pub fn rewrite_counts(root: &Path, id: &str) -> Result<Rewrites> {
 }
 
 fn rewrites_in(git: &History<'_>, id: &str) -> Result<Rewrites> {
-    // § s4rc762ft.a@ceb8s
+    // § s4rc762ft.a@c1d25
     let family = expand_family(git, id)?;
     let (steps, digests) = std::thread::scope(|s| {
         let digests = crate::par::spawn(s, || digest_changes(git.root, &family));
@@ -200,7 +200,7 @@ pub struct Repin {
 /// grain: the re-pins, oldest first, and the full hashes of those where the scheme changed,
 /// which are remints.
 fn digest_changes(root: &Path, family: &BTreeSet<String>) -> Result<(Vec<Repin>, Vec<String>)> {
-    // § s4rc762ft.b@yges2
+    // § s4rc762ft.b@m6r1f
     let mut repins: BTreeMap<String, (i64, Repin)> = BTreeMap::new();
     let mut remints = BTreeSet::new();
     for id in family {
@@ -442,7 +442,7 @@ pub fn scheme_changed(root: &Path, commit: &str, op: &str, scheme: &str) -> Resu
 /// Whether `commit` changes nothing against its first parent but digests, ids and alias
 /// anchors, as a scheme remint does. A trailer can be written by hand, the patch cannot lie.
 fn moves_only_tokens(root: &Path, commit: &str) -> Result<bool> {
-    // § s4rc762ft.b@sayx7
+    // § s4rc762ft.b@v6qp2
     let parent = format!("{commit}^1");
     let born = crate::workspace::git(root)
         .args(["rev-parse", "--verify", "--quiet", &parent])
@@ -508,7 +508,7 @@ pub fn genealogy_check(
 }
 
 fn expand_family(git: &History<'_>, start: &str) -> Result<BTreeSet<String>> {
-    // § s4rc762ft.a@by4yw
+    // § s4rc762ft.a@j02ay
     let mut family = BTreeSet::from([start.to_string()]);
     let mut changed = true;
     while changed {
@@ -598,7 +598,7 @@ fn remint_step_from_diff(
 }
 
 fn step_from_diff(diff: &str, family: &BTreeSet<String>, author: &str, date: &str) -> Option<Step> {
-    // § s4rc762ft@kr557
+    // § s4rc762ft@gqm9g
     for id in family {
         if struck_in(diff, '+', id) && !struck_in(diff, '-', id) {
             return Some(Step {
@@ -807,7 +807,7 @@ struct PickaxeHit {
 /// The commits that change the count of `id` in the project, and those that edit a line of
 /// its decision notes holding it, which a strike does without changing the count.
 fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<PickaxeHit>> {
-    // § s4rc762ft@cj75h
+    // § s4rc762ft@fgxe5
     let decisions = decisions_paths(git.root)?.join("\n");
     let mut entries = Vec::new();
     for (pickaxe, paths) in [("-S", "."), ("-G", decisions.as_str())] {
@@ -840,7 +840,7 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
                 continue;
             }
             let op = parts.get(5).copied().unwrap_or("");
-            // § d1bc2zca5.f@pqab6
+            // § d1bc2zca5.f@qy3s4
             // § s4rc762ft.c@bfqx9
             let remint = is_scheme_remint(git.root, parts[0], op)?;
             if !verbose && remint {

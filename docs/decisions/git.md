@@ -20,6 +20,26 @@ A harness that drifts from the binary gives an agent stale instructions, or a ho
 
 - (f) `check` reads the git hooks of a workspace whose git root is a project, since a git root that holds none keeps hooks for code Silcrow does not own.
 
+## Conflicts
+
+A merge, a rebase or a cherry-pick that stops on a conflict leaves marker lines in the files, `<<<<<<<`, `=======` and `>>>>>>>`, that no grammar parses. A verb that read that tree would bury the one cause under an error for every span the conflict breaks, and a fix written on top of it would be lost in the resolution. So the verbs that read the graph look at git first, and stop at the conflict.
+
+Two branches that each re-pin one marker can merge cleanly in the code and still conflict on the line of the marker, since each side wrote its own digest. Either digest may hash code the merge no longer holds, and picking one would approve a drift nobody read. Writing the marker bare hands its pin to `accept`, as a lost pin is, so `fix` resolves that conflict, and only that one, before it stops.
+
+What the refusal does not catch, a tree outside git or a stray marker line that forms no full block, reaches the graph. One file that does not parse there sits in the closure of hundreds of pins, so `check` names its markers once. A merge left half done opens its marker lines at the left margin, where a declaration would start, so read as code they made one conflict inside a function body fail every pin of its file. No declaration starts on a marker line, so a pin that reads only the clean items of that file keeps its digest, and one that reads the conflicted item still fails.
+
+**§ <a id="fcknw57x1">fcknw57x1</a> While a conflict is unresolved, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the operation in progress and each conflicted file with its first conflict line, and `fix` first resolves each conflict that only marker digests make.**
+
+- (a) A conflict is a path git holds unmerged, or a file of a project that git tracks or does not ignore holding a conflict block: a line opening with `<<<<<<<`, then one with `=======`, then one with `>>>>>>>`.
+
+- (b) The message names the rebase, cherry-pick or merge that `REBASE_HEAD`, `CHERRY_PICK_HEAD` or `MERGE_HEAD` records, or says that none is, and says to resolve the conflicts, then run `silcrow check`.
+
+- (c) `fix` resolves a conflict block whose two sides are equal once every marker digest is removed by writing their common text, each marker whose digest differs bare, and names each such address to read and `accept`. It leaves every other block as it is, and fails on every conflict left, a path git still holds unmerged included.
+
+- (d) Where the refusal does not stop the run, outside git or at a stray marker line that forms no full block, `check` names the conflict markers of a file whose parse error keeps pins from being hashed, and says to resolve them first.
+
+- (e) Where the refusal does not stop the run, a parse error swallows code after it only through a line that is no conflict marker: `<<<<<<<`, `|||||||` or `>>>>>>>` followed by a space or the line end, or `=======` alone.
+
 ## Hooks
 
 Git runs a hook as a script in a directory it chooses. The script stays a few lines and every rule lives in the binary, so an upgrade changes what a hook does without rewriting the file, and a hook does nothing a person could not do by hand.
@@ -36,11 +56,13 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 
 - (e) A hook that runs after git acted, `post-merge` or `post-rewrite`, reports and exits non-zero on failure, and never undoes what git did.
 
-Git runs `pre-commit` only for `git commit`, and `commit-msg` for `git commit` and `git merge`. A `cherry-pick` or a `revert` that applies without a conflict, and `git am`, land a commit through none of the four hooks, so `check --all` in CI is the gate for them. A `cherry-pick` resumed with `--continue` after a conflict commits through `git commit`, which runs both.
+Git runs `pre-commit` only for `git commit`, `commit-msg` for `git commit` and `git merge`, `pre-merge-commit` for a merge that makes a merge commit, and `pre-push` for a push. A `cherry-pick` or a `revert` that applies without a conflict, and `git am`, land a commit through none of the commit hooks, so `pre-push` and `check --all` in CI are the gate for them. A `cherry-pick` resumed with `--continue` after a conflict commits through `git commit`, which runs both.
 
-A provisional reference must not reach the default branch, and a commit must record the tree that was checked. A commit that `check` refuses must not leave behind ids that no commit records, so a `+name` waits for the commit that passes.
+A provisional reference must not reach the default branch, and a commit on a shared branch must record the tree that was checked. A commit that `check` refuses must not leave behind ids that no commit records, so a `+name` waits for the commit that passes.
 
-**§ <a id="gx7m90jhm">gx7m90jhm</a> `pre-commit` mints the provisional references and pins the new markers of the staged change, then checks it, so the commit records the tree that was checked.**
+A branch nobody else has seen is a draft. A hook that blocks its work-in-progress commits teaches a writer `--no-verify`, which skips every hook, the trailers included, and the history of a local branch is rewritten before it lands anyway. The graph matters once the branch is shared: then the hook blocks, and CI and the comparing check hold the change to the graph whatever the hook did. A rule that read which commits a remote holds called a branch unshared again once the default branch had merged it, so later commits on a pushed branch only warned. A remote-tracking ref of the branch's name says it is shared, in one read a person can check with `git branch -r`. Shared is not published: a published law or tree is the one the default branch holds at the comparison point of [f46qcnawn](compare.md#f46qcnawn), and a shared branch is any branch a remote holds.
+
+**§ <a id="pga7yfvm9">pga7yfvm9</a><a id="gx7m90jhm"></a> `pre-commit` mints the provisional references and pins the new markers of the staged change, then checks it, so a commit on a shared branch records a tree that passed the check.**
 
 - (a) A refused commit writes nothing: what `fix` rewrote reaches the worktree and the index only when `check` passes.
 
@@ -49,6 +71,20 @@ A provisional reference must not reach the default branch, and a commit must rec
 - (c) When the worktree holds a project whose `AGENTS.md` the index does not hold as one, the commit fails and names it, so a commit is never checked under other projects than the worktree's.
 
 - (d) `check` run by hand warns on an untracked file that changes what a pin reads, and names it, since a hook and a CI checkout do not read it.
+
+- (e) While the current branch is not shared, `pre-commit` prints each finding as a warning, says the branch is not shared, and lets the commit through, writing nothing `fix` rewrote. Once the branch is shared, it blocks as (a) to (c) say.
+
+- (f) A branch is shared when it is the default branch, or when a remote-tracking ref of its name exists for any remote.
+
+The warning on a branch nobody shares must not become a way to share what it let through. A merge into the default branch runs no `pre-commit`, and a push shares what it carries whatever branch it was committed on. So the gate sits where the change becomes shared: at a merge commit into a shared branch and at a push that updates a branch a remote already holds or the default branch. A new branch pushed for review shares nothing yet, and CI checks it anyway.
+
+**§ <a id="kehczgymw">kehczgymw</a> `pre-merge-commit` and `pre-push` run `check` on the tree that a merge commit or a push lands on a shared branch, and block it when the check fails.**
+
+- (a) `pre-merge-commit` checks the merge as the index holds it, and on a branch that is not shared prints each finding as a warning and lets it through, as `pre-commit` does.
+
+- (b) `pre-push` checks the commit of each ref it pushes to the default branch or to a branch the remote already holds, and lets a new branch and a deleted ref through unchecked.
+
+A fast-forward merge runs no hook, so what it lands is checked by the push that shares it.
 
 A rebase or an amend lands code that was checked in another history: a nested span may break, and a law genealogy may stop walking.
 
@@ -71,3 +107,17 @@ A merge can be clean for git and still broken for the graph. One parent changes 
 - (c) A trailer goes only on a staged change that names a law the workspace declares.
 
 The hook cannot read the scheme it replaces, so it cannot tell a remint from an accept that moves only digests, such as a re-pin after a clause of an external project changed. While the scheme differs, both are marked `Silcrow-Op: remint`.
+
+A binary of another scheme reads every pin of a project as drifted at once. A person who meets hundreds of drifts with no word of why accepts them all unread, or one by one for days, and a remint mixed into a change hides the drift that change caused. The trailer already tells which scheme the project was pinned with, so the binary can name the order that keeps the remint a commit of its own and leaves every real drift to be read.
+
+**§ <a id="dfkjbzska">dfkjbzska</a> When the last hashing scheme the history of `HEAD` records differs from this binary's, `check` prints once, before its findings, the steps that move the project to this binary's scheme.**
+
+- (a) The steps are `silcrow fix --remint`, with `--all` when the workspace holds several projects, a commit of that remint alone, then each drift left read with `silcrow diff --law <address>` and accepted with `silcrow accept <address>...`, or with `silcrow accept --drifted` once every drift is read.
+
+- (b) The steps hide, reorder and reword no finding, and change no count and no exit status. With `--json` they go to stderr, so stdout holds the object alone.
+
+- (c) `silcrow upgrade`, run inside a project, prints the same steps after it replaced the binary, when the scheme of the new binary differs from the one the history records. When the project cannot be read, it says so on stderr and names `silcrow check`, and its exit status stays that of the upgrade.
+
+- (d) `silcrow --version` names the hashing scheme of the binary beside its version.
+
+- (e) When no commit of the history records a scheme and more pins drift than hold, as a scheme change leaves them, `check` prints the same steps once, before its findings, saying that the history records no scheme.

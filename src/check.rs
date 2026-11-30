@@ -8,7 +8,7 @@ use crate::graph::Graph;
 use crate::hash;
 use crate::model::{Law, Location, Target};
 use crate::parse::{scan_root, PointerKind, Scan};
-use crate::policy::{ProjectPolicy, TestMarkers};
+use crate::policy::{ProjectPolicy, Verdict};
 use crate::scheme;
 use crate::span;
 use crate::walk;
@@ -41,6 +41,28 @@ pub struct CheckReport {
     pub named: Vec<String>,
     /// Documentation markers whose pin matched.
     pub doc_verified: usize,
+    /// The files each drift of `drifts`, by its text, reads, as absolute paths: its own, each
+    /// body it follows and the note of its law.
+    pub reads: BTreeMap<String, Vec<PathBuf>>,
+    /// The pin of each drift of `drifts`, by its text.
+    pub pins: BTreeMap<String, DriftPin>,
+    /// How many pins held, fewer than drift once a scheme change moved most of them.
+    pub held: usize,
+    /// The drifts that held at the fork point and read no file the change edited: a file it
+    /// added, deleted or renamed, or a block it edited, moved them.
+    pub structural: BTreeSet<String>,
+    /// The files added, deleted or renamed and the `AGENTS.md` edited since the fork point,
+    /// which a structural drift counts as read.
+    pub structure_paths: Vec<PathBuf>,
+}
+
+/// Where a drifted pin sits: its project's directory, its file there, its address and digest.
+#[derive(Clone, Debug)]
+pub struct DriftPin {
+    pub dir: PathBuf,
+    pub rel: PathBuf,
+    pub addr: String,
+    pub digest: String,
 }
 
 impl CheckReport {
@@ -55,6 +77,11 @@ impl CheckReport {
             drafts: Vec::new(),
             named: Vec::new(),
             doc_verified: 0,
+            reads: BTreeMap::new(),
+            pins: BTreeMap::new(),
+            held: 0,
+            structural: BTreeSet::new(),
+            structure_paths: Vec::new(),
         }
     }
 
@@ -105,10 +132,18 @@ impl Others {
 /// Check each project on its own and merge the reports. With `prefix`, every finding names its
 /// project path.
 pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Result<CheckReport> {
-    // § egfcsmhyg.b@q638e
+    // § egfcsmhyg.b@et2qh
     let mut report = CheckReport::empty();
-    for project in projects {
-        let one = validate_project(ws, project)?;
+    // Projects share no code, so each is checked beside the others and merged in order.
+    let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
+        let runs: Vec<_> = projects
+            .iter()
+            .map(|project| crate::par::spawn(s, || validate_project(ws, project)))
+            .collect();
+        runs.into_iter().map(joined).collect()
+    });
+    for (project, one) in projects.iter().zip(reports) {
+        let one = one?;
         let tag = |text: String| {
             if prefix {
                 format!("[{}] {text}", project.key)
@@ -118,6 +153,7 @@ pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Resul
         };
         report.files += one.files;
         report.doc_verified += one.doc_verified;
+        report.held += one.held;
         for (name, count) in one.ok {
             *report.ok.entry(tag(name)).or_default() += count;
         }
@@ -126,6 +162,12 @@ pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Resul
         report.harness.extend(one.harness.into_iter().map(tag));
         report.warnings.extend(one.warnings.into_iter().map(tag));
         report.drafts.extend(one.drafts.into_iter().map(tag));
+        report
+            .reads
+            .extend(one.reads.into_iter().map(|(text, read)| (tag(text), read)));
+        report
+            .pins
+            .extend(one.pins.into_iter().map(|(text, pin)| (tag(text), pin)));
     }
     for d in crate::harness::probe_drift(&ws.root)? {
         push_drift(d, &mut report);
@@ -145,7 +187,7 @@ pub fn accepted_pins(
     base: &str,
     prefix: bool,
 ) -> Result<Vec<String>> {
-    // § j44p1s9z8@1xf8v
+    // § j44p1s9z8@j3dps
     use crate::marker::MarkerAddr;
     let short = crate::published::short(base);
     let mut out = Vec::new();
@@ -153,7 +195,7 @@ pub fn accepted_pins(
         let root = project.dir.as_path();
         let scan = scan_root(root)?;
         let mut found = Vec::new();
-        // § j44p1s9z8.d@762m2
+        // § j44p1s9z8.d@56pyj
         let agents = std::fs::read_to_string(root.join("AGENTS.md")).ok();
         let then = crate::published::agents_at(root, base)?;
         for (attr, was, is) in crate::published::block_changes(then.as_deref(), agents.as_deref()) {
@@ -169,7 +211,7 @@ pub fn accepted_pins(
             .iter()
             .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
             .collect();
-        // § j44p1s9z8.a@066j7
+        // § j44p1s9z8.a@665h0
         let touched = crate::diff::touched(root, base)?;
         let changed_now: BTreeSet<&PathBuf> = touched.values().collect();
         let mut bound_then = bindings_at(root, base, &touched)?;
@@ -194,7 +236,7 @@ pub fn accepted_pins(
             }
         }
         // § end j44p1s9z8.a
-        // § j44p1s9z8.e@dfjqd
+        // § j44p1s9z8.e@b3pmb
         let folded = crate::diff::folded_pins(ws, root, base)?;
         let mut now: BTreeMap<MarkerAddr, PinsByFile> = BTreeMap::new();
         // Each pin nested in a pin of another address: where it sits, its address, and the outer
@@ -240,7 +282,7 @@ pub fn accepted_pins(
             let Some(markers) = markers else {
                 continue;
             };
-            // § j44p1s9z8.b@83ynq
+            // § j44p1s9z8.b@7mjw7
             let pinned: Vec<_> = markers
                 .iter()
                 .filter(|m| m.addr.digest.is_some())
@@ -263,7 +305,7 @@ pub fn accepted_pins(
             }
         }
         // § end j44p1s9z8.e
-        // § j44p1s9z8.a@pbthc
+        // § j44p1s9z8.a@50jmm
         let active = active_addresses(&scan.laws);
         let base_files = crate::published::files_at(root, base)?;
         // The pins no published pin of their address in their file pairs with, while every
@@ -396,7 +438,7 @@ pub fn accepted_pins(
             }
         }
         let mut named_nested = BTreeSet::new();
-        // § j44p1s9z8.b@y8e6d
+        // § j44p1s9z8.b@8c0zv
         for (rel, line, addr, around, held) in nested {
             let published = was
                 .get(&around)
@@ -427,7 +469,7 @@ pub fn accepted_pins(
         }
         found.extend(vanished_pins(project, base)?);
         // § end j44p1s9z8.a
-        // § j44p1s9z8.c@qatb1
+        // § j44p1s9z8.c@k028h
         let published = &point;
         let keys = published.keys();
         for law in &scan.laws {
@@ -494,7 +536,7 @@ pub fn accepted_pins(
 /// there that the tree revives is named when its head or a clause it held reads otherwise. A
 /// law reminted to another id is named by (e) instead.
 fn reworded_laws(now: &[Law], published: &[Law], short: &str) -> Vec<String> {
-    // § j44p1s9z8.c@q6f8y
+    // § j44p1s9z8.c@1fstb
     let mut out = Vec::new();
     for then in published
         .iter()
@@ -591,7 +633,7 @@ fn reworded_laws(now: &[Law], published: &[Law], short: &str) -> Vec<String> {
 /// published tree that the tree makes a draft, since the `?` waives its duty, and a draft law or
 /// clause the published tree did not hold, a promise the tree keeps without code.
 fn drafted_laws(now: &[Law], published: &[Law], short: &str) -> Vec<String> {
-    // § j44p1s9z8.g@sabb5
+    // § j44p1s9z8.g@an4ep
     let mut out = Vec::new();
     for law in now
         .iter()
@@ -647,7 +689,7 @@ fn drafted_laws(now: &[Law], published: &[Law], short: &str) -> Vec<String> {
 /// draft aside since (g) names it, and each law whose head the tree makes a public promise or
 /// makes plain: a promise added or a documentation duty taken up or dropped.
 fn added_laws(now: &[Law], published: &[Law], short: &str) -> Vec<String> {
-    // § j44p1s9z8.l@666yx
+    // § j44p1s9z8.l@xzs89
     let mut out = Vec::new();
     for law in now
         .iter()
@@ -704,7 +746,7 @@ fn added_laws(now: &[Law], published: &[Law], short: &str) -> Vec<String> {
 /// Every address the published tree declares unstruck, a draft included, under the id the tree
 /// carries it by now when a remint keeps the published id as an alias anchor.
 fn held_addresses(now: &[Law], published: &[Law]) -> BTreeSet<String> {
-    // § j44p1s9z8.a@61kdc
+    // § j44p1s9z8.a@1f5zc
     let mut out = BTreeSet::new();
     for then in published.iter().filter(|law| !law.struck) {
         let id = now
@@ -807,7 +849,7 @@ fn bindings_at(
 /// project: its laws left with it, so no marker carries those pins now. A vanished project
 /// inside one that still exists is that one's to name.
 fn vanished_pins(project: &ProjectRef, base: &str) -> Result<Vec<String>> {
-    // § j44p1s9z8.a@795qw
+    // § j44p1s9z8.a@77b23
     let root = project.dir.as_path();
     let short = crate::published::short(base);
     let mut out = Vec::new();
@@ -836,7 +878,7 @@ fn vanished_pins(project: &ProjectRef, base: &str) -> Result<Vec<String>> {
                 ));
             }
         }
-        // § j44p1s9z8.c@6gd5w
+        // § j44p1s9z8.c@4173m
         for law in crate::published::at(&root.join(&nested), base)?.laws() {
             if hash::is_provisional_id(&law.id) {
                 continue;
@@ -856,7 +898,7 @@ fn vanished_pins(project: &ProjectRef, base: &str) -> Result<Vec<String>> {
 /// removed law carried, and a letter `base` wrote for a law the tree still declares and no
 /// longer writes, which only the tree's own tombstone could keep from being written again.
 pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Result<Vec<String>> {
-    // § cmx8g7zp2.b@7re7s
+    // § cmx8g7zp2.b@95a1r
     let short = crate::published::short(base);
     let mut out = Vec::new();
     for project in projects {
@@ -881,7 +923,7 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
         let published = crate::published::at(root, base)?;
         let history = crate::published::held_letters(root, base)?;
         for law in &scan.laws {
-            // § s6aqqwvmc.c@d2q1w
+            // § s6aqqwvmc.c@yfxrp
             let base_law = published.law_of(law);
             let burned = |letter: &String| {
                 let Some(b) = base_law else {
@@ -949,7 +991,7 @@ fn active_addresses(laws: &[Law]) -> BTreeSet<String> {
 
 fn push_drift(d: crate::harness::Drift, report: &mut CheckReport) {
     let text = crate::harness::drift_text(&d);
-    // § fgbh1bkcj.b@eesat
+    // § fgbh1bkcj.b@xcjqt
     let ci = crate::notice::ci_job(std::env::var("CI").ok().as_deref());
     if d.versioned && !ci {
         report.harness.push(text);
@@ -960,7 +1002,7 @@ fn push_drift(d: crate::harness::Drift, report: &mut CheckReport) {
 
 /// One project, held to its own policy and its own markers.
 fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport> {
-    // § xs2e8kj86.d@gj9et
+    // § xs2e8kj86.d@7cdzw
     let root = project.dir.as_path();
     let policy = match ProjectPolicy::explicit_at(root) {
         Ok(policy) => policy,
@@ -1002,7 +1044,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
         }
         report.errors.extend(follow.mark_errors().iter().cloned());
         let texts = span::PinTexts::for_project(&scan, &scans);
-        // § jed5hb8sa.b@7e2zf
+        // § jed5hb8sa.b@mp7gr
         let bare: Vec<PathBuf> = code
             .iter()
             .filter(|file| {
@@ -1027,6 +1069,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             |f| f.text.len(),
             |file| span::verify_file_follow(file, scheme::SERIALIZATION, &follow, &texts),
         );
+        let mut blocked = Vec::new();
         for (file, checked) in code.iter().zip(checks) {
             // Its spans cannot be delimited: the one error names why.
             if let Some(err) = file.too_deep() {
@@ -1034,7 +1077,9 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
                 continue;
             }
             report.errors.extend(checked.errors);
+            blocked.extend(checked.blocked);
             drifts.extend(checked.drifts);
+            report.held += checked.verified;
             report.warnings.extend(checked.warnings);
             if marker_surface(&file.rel, &paths.notes, &policy) == Some(MarkerSurface::Doc) {
                 report.doc_verified += checked.verified;
@@ -1047,17 +1092,47 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
                 &mut report,
             );
         }
+        report.errors.extend(blocked_errors(&code, blocked));
         test_code_markers(&code, &policy, &paths.notes, &mut report);
-        for file in &code {
-            check_duplicate_markers(file, &mut report.errors);
-            check_one_lists(file, &mut report.errors);
-            check_marker_form(file, &mut report);
+        let forms = crate::par::map(
+            code.iter().collect(),
+            |f| f.text.len(),
+            |file| {
+                let mut part = CheckReport::empty();
+                check_duplicate_markers(file, &mut part.errors);
+                check_one_lists(file, &mut part.errors);
+                check_marker_form(file, &mut part);
+                part
+            },
+        );
+        for part in forms {
+            report.errors.extend(part.errors);
+            report.warnings.extend(part.warnings);
         }
         report
             .warnings
             .extend(untracked_reads(root, &code, &follow)?);
-        report.drifts = drift_messages(root, &scan, code, follow, &drifts)?;
-        // § r4dndth75.f@zhf75
+        let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
+        let messages = drift_messages(root, &scan, code, follow, &drifts)?;
+        report.pins = messages
+            .iter()
+            .cloned()
+            .zip(drifts.iter().map(|d| {
+                DriftPin {
+                    dir: root.to_path_buf(),
+                    rel: d.path.clone(),
+                    addr: crate::marker::MarkerAddr {
+                        digest: None,
+                        ..d.pin.clone()
+                    }
+                    .display(),
+                    digest: d.pin.digest.clone().unwrap_or_default(),
+                }
+            }))
+            .collect();
+        report.drifts = messages;
+        report.reads = report.drifts.iter().cloned().zip(reads).collect();
+        // § r4dndth75.f@mj59s
         report
             .warnings
             .extend(walk::skipped_files(root)?.iter().map(|path| {
@@ -1070,10 +1145,100 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
     })
 }
 
+/// Each pin of the project whose digest differs from what its inputs hash to now, as `check`
+/// reads it, with the files it reads as `drift_reads` names them.
+pub fn drifted_pins(
+    ws: &Workspace,
+    project: &ProjectRef,
+) -> Result<Vec<(span::Drift, Vec<PathBuf>)>> {
+    // § xnsbksxv6.h@jsgg1
+    let root = project.dir.as_path();
+    let policy = ProjectPolicy::from_root(root).map_err(anyhow::Error::msg)?;
+    let code = span::CodeFile::read_all(root)?;
+    let follow = crate::follow::FollowIndex::from_files(&code, &policy.tests);
+    let scan = scan_root(root)?;
+    let scans = ws.law_scans(&project.key)?;
+    let texts = span::PinTexts::for_project(&scan, &scans);
+    let checks = crate::par::map(
+        code.iter()
+            .filter(|file| file.too_deep().is_none())
+            .collect(),
+        |f| f.text.len(),
+        |file| span::verify_file_follow(file, scheme::SERIALIZATION, &follow, &texts),
+    );
+    let drifts: Vec<span::Drift> = checks
+        .into_iter()
+        .flat_map(|checked| checked.drifts)
+        .collect();
+    let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
+    Ok(drifts.into_iter().zip(reads).collect())
+}
+
+/// The files each drift reads, as absolute paths, in the order of `drifts`: the file of its
+/// marker, each body its pin follows, and the note that declares its law, in whatever project.
+fn drift_reads(
+    ws: &Workspace,
+    root: &Path,
+    code: &[span::CodeFile],
+    follow: &crate::follow::FollowIndex,
+    scan: &Scan,
+    scans: &LawScans,
+    drifts: &[span::Drift],
+) -> Vec<Vec<PathBuf>> {
+    // § kv22y3ap6.k@wzzx9
+    let mut markers: BTreeMap<&Path, (&span::CodeFile, Vec<span::SpanMarker>)> = BTreeMap::new();
+    drifts
+        .iter()
+        .map(|d| {
+            let mut read = vec![root.join(&d.path)];
+            if let Some(file) = code.iter().find(|file| file.rel == d.path) {
+                let (file, all) = markers
+                    .entry(file.rel.as_path())
+                    .or_insert_with(|| (file, file.span_markers()));
+                let found = all.iter().find(|m| {
+                    m.line == d.line
+                        && m.addr.project == d.pin.project
+                        && m.addr.id == d.pin.id
+                        && m.addr.letter == d.pin.letter
+                });
+                if let Some(m) = found {
+                    let punch = span::punch_of(all, m.line);
+                    let prefix = file.prefix(m.start, m.end);
+                    read.extend(
+                        follow
+                            .followed_callees(&file.rel, m.start, m.end, &punch, &prefix)
+                            .into_iter()
+                            .map(|callee| root.join(callee.path)),
+                    );
+                }
+            }
+            let declared = match &d.pin.project {
+                None => Some((root, &scan.laws)),
+                Some(key) => ws
+                    .get(key)
+                    .zip(scans.scans.get(key))
+                    .map(|(project, scan)| (project.dir.as_path(), &scan.laws)),
+            };
+            if let Some((dir, laws)) = declared {
+                read.extend(
+                    laws.iter()
+                        .filter(|law| law.id == d.pin.id || law.aliases.contains(&d.pin.id))
+                        .map(|law| dir.join(&law.loc.path)),
+                );
+            }
+            read.sort();
+            read.dedup();
+            read
+        })
+        .collect()
+}
+
 /// The error of each drift, naming what moved since the last commit that holds its pin as it
 /// stands, read as `diff` reads a drift: its span first, then the code before it, a followed
 /// callee, an import line, its law or clause text, and a scheme the binary moved. A drift that
-/// commit does not hold, or under which nothing it reads moved, names every input instead.
+/// commit does not hold, or under which nothing it reads moved, is read since the commit that
+/// wrote its digest when the history last records this binary's scheme, and names every input
+/// when that commit holds nothing either.
 fn drift_messages(
     root: &Path,
     scan: &Scan,
@@ -1081,7 +1246,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<String>> {
-    // § z0xqn70bp.a@f0fmh
+    // § z0xqn70bp.a@3ythm
     let fallback = || drifts.iter().map(|d| d.message(None)).collect();
     if drifts.is_empty() {
         return Ok(Vec::new());
@@ -1092,26 +1257,166 @@ fn drift_messages(
     if !head.status.success() {
         return Ok(fallback());
     }
-    let then = crate::diff::Tree::at(root, "HEAD")?;
     let now = crate::diff::Tree::of(code, follow, &scan.laws);
-    let scheme = crate::hook::recorded_scheme_at(root, "HEAD")?
-        .filter(|&recorded| recorded != scheme::BINARY_VERSION);
-    let mut out = Vec::new();
-    for d in drifts {
-        let cause = match crate::span_lang::lang_for_path(&d.path) {
-            None => fallback_cause(root, (&then, &now), d)?,
-            Some(_) => {
-                let aliases = scan
-                    .laws
-                    .iter()
-                    .find(|law| d.pin.project.is_none() && law.id == d.pin.id)
-                    .map_or(&[][..], |law| law.aliases.as_slice());
-                drift_cause(&then, &now, d, aliases, scheme)
-            }
+    let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
+    let recorded = crate::hook::recorded_scheme_at(root, "HEAD")?;
+    let scheme = recorded.filter(|&recorded| recorded != scheme::BINARY_VERSION);
+    // One git read for the old text of every file with no tested grammar, not one per pin.
+    let untested: Vec<PathBuf> = drifts
+        .iter()
+        .filter(|d| crate::span_lang::lang_for_path(&d.path).is_none())
+        .map(|d| d.path.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let held: BTreeMap<PathBuf, Option<String>> = untested
+        .iter()
+        .cloned()
+        .zip(crate::published::blobs_at(root, "HEAD", &untested)?)
+        .collect();
+    let aliases_of = |d: &span::Drift| {
+        scan.laws
+            .iter()
+            .find(|law| d.pin.project.is_none() && law.id == d.pin.id)
+            .map_or(&[][..], |law| law.aliases.as_slice())
+    };
+    let with_scheme = |cause: String, scheme: Option<u32>| match scheme {
+        Some(recorded) => format!(
+            "{cause}, and the hashing scheme moved from {recorded} to {}",
+            scheme::BINARY_VERSION
+        ),
+        None => cause,
+    };
+    let causes = crate::par::map_many(drifts.iter().collect(), |d| {
+        let found = match crate::span_lang::lang_for_path(&d.path) {
+            None => fallback_cause(root, (&then, &now), d, held[&d.path].as_deref())?,
+            Some(_) => drift_cause(&then, &now, d, aliases_of(d), None),
         };
-        out.push(d.message(cause.as_deref()));
+        anyhow::Ok(found.map(|cause| with_scheme(cause, scheme)))
+    });
+    // A pin under which nothing moved since HEAD drifted before it: a commit that skipped the
+    // hooks, or one that reminted the other pins around it. Its cause is what moved since the
+    // commit that wrote its digest, read once per such commit. While the history records
+    // another scheme every pin drifts, so each reads that scheme as its cause instead.
+    let current = recorded == Some(scheme::BINARY_VERSION);
+    let mut earlier: BTreeMap<String, crate::diff::Tree> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (d, found) in drifts.iter().zip(causes) {
+        let tested = crate::span_lang::lang_for_path(&d.path).is_some();
+        let message = match found? {
+            Some(cause) => d.message(Some(&cause)),
+            None if scheme.is_some() => d.message(Some(&format!(
+                "the hashing scheme moved from {} to {}",
+                scheme.unwrap_or_default(),
+                scheme::BINARY_VERSION
+            ))),
+            // § one z0xqn70bp.e@9ata7
+            None if tested && current => match digest_writer(root, d)? {
+                Some(rev) => {
+                    if !earlier.contains_key(&rev) {
+                        let tree = crate::diff::Tree::at_reusing(root, &rev, Some(&now))?;
+                        earlier.insert(rev.clone(), tree);
+                    }
+                    let written = crate::hook::recorded_scheme_at(root, &rev)?;
+                    let then_scheme = written.filter(|&n| n != scheme::BINARY_VERSION);
+                    let since = format!(
+                        "{}, the commit that wrote its digest",
+                        crate::published::short(&rev)
+                    );
+                    let block = Path::new("AGENTS.md");
+                    let tag = |text: Option<String>| {
+                        text.and_then(|text| {
+                            let start = text.find("<silcrow")?;
+                            let end = text[start..].find('>')?;
+                            Some(text[start..start + end].to_string())
+                        })
+                    };
+                    let block_moved = tag(crate::published::blobs_at(root, &rev, &[block.into()])?
+                        .pop()
+                        .flatten())
+                        != tag(std::fs::read_to_string(root.join(block)).ok());
+                    match drift_cause(&earlier[&rev], &now, d, aliases_of(d), then_scheme) {
+                        Some(cause) => d.message_since(Some(&cause), &since),
+                        None if block_moved => d.message_since(
+                            Some("the `<silcrow>` block of `AGENTS.md` reads otherwise"),
+                            &since,
+                        ),
+                        None => d.message(None),
+                    }
+                }
+                None => d.message(None),
+            },
+            None => d.message(None),
+        };
+        out.push(message);
     }
     Ok(out)
+}
+
+/// The last commit in the history of `HEAD` that wrote the pin of `d` as it stands, `None`
+/// outside git or when no commit holds it.
+fn digest_writer(root: &Path, d: &span::Drift) -> Result<Option<String>> {
+    let Some(digest) = &d.pin.digest else {
+        return Ok(None);
+    };
+    let needle = format!("{}@{digest}", d.pin.display());
+    let out = crate::workspace::git(root)
+        .args(["log", "-1", "--format=%H", "-S", &needle, "HEAD", "--"])
+        .arg(&d.path)
+        .output()?;
+    let rev = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok((out.status.success() && !rev.is_empty()).then_some(rev))
+}
+
+/// One error per parse error that keeps pins from being hashed, at its file and line, naming
+/// merge conflict markers in that file, then the count of those pins and each pin on a line.
+fn blocked_errors(code: &[span::CodeFile], blocked: Vec<span::Blocked>) -> Vec<String> {
+    // § cd5y5pa34.c@z4brf
+    let mut by_cause: BTreeMap<(String, usize), Vec<span::Blocked>> = BTreeMap::new();
+    for b in blocked {
+        let key = (b.at.to_string_lossy().replace('\\', "/"), b.line);
+        by_cause.entry(key).or_default().push(b);
+    }
+    by_cause
+        .into_iter()
+        .map(|((at, line), pins)| {
+            // § fcknw57x1.d@s7rnf
+            let conflict = code
+                .iter()
+                .find(|f| f.rel.to_string_lossy().replace('\\', "/") == at)
+                .and_then(|f| conflict_line(&f.text));
+            let cause = match conflict {
+                Some(first) => format!(
+                    "{at}:{line}: holds merge conflict markers at line {first}: resolve them first. It does not parse with the tree-sitter grammar at line {line}"
+                ),
+                None => format!(
+                    "{at}:{line}: does not parse with the tree-sitter grammar at line {line} (a syntax error, or syntax the grammar does not know), which can hide a declaration"
+                ),
+            };
+            // § end fcknw57x1.d
+            let mut out = format!(
+                "{cause}, so {} pin(s) that read it cannot be hashed:",
+                pins.len()
+            );
+            for b in pins {
+                out.push_str("\n      ");
+                out.push_str(&b.pin);
+                if let Some(name) = &b.name {
+                    out.push_str(&format!(
+                        ", which reads `{name}`, a name that denotes no declaration"
+                    ));
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// The 1-based line of the first git merge conflict marker of `text`.
+fn conflict_line(text: &str) -> Option<usize> {
+    text.lines()
+        .position(crate::span_lang::is_conflict_marker)
+        .map(|idx| idx + 1)
 }
 
 /// What moved under the pin of `d`, in a file with no tested grammar, from `HEAD` to the tree:
@@ -1120,11 +1425,10 @@ fn fallback_cause(
     root: &Path,
     (then, now): (&crate::diff::Tree, &crate::diff::Tree),
     d: &span::Drift,
+    old: Option<&str>,
 ) -> Result<Option<String>> {
-    // § z0xqn70bp.a@8bz42
-    let Some(Some(old)) =
-        crate::published::blobs_at(root, "HEAD", std::slice::from_ref(&d.path))?.pop()
-    else {
+    // § z0xqn70bp.a@45bpm
+    let Some(old) = old else {
         return Ok(None);
     };
     let text = std::fs::read_to_string(root.join(&d.path))?;
@@ -1141,7 +1445,7 @@ fn fallback_cause(
         bit: &d.bit,
     };
     Ok(
-        match crate::diff::fallback_moved(&address, (then, &old), (now, new)) {
+        match crate::diff::fallback_moved(&address, (then, old), (now, new)) {
             Some((true, true)) => {
                 Some("its stretch and its law or clause text read otherwise".into())
             }
@@ -1205,6 +1509,9 @@ fn drift_cause(
     if moved.prefix {
         parts.push("the code before it".to_string());
     }
+    if moved.above {
+        parts.push("a key or an entry above it".to_string());
+    }
     for (name, path) in &moved.callees {
         parts.push(format!("the followed callee `{name}` in {path}"));
     }
@@ -1225,7 +1532,7 @@ fn drift_cause(
         [one] => Some(format!("{one} reads otherwise")),
         [rest @ .., last] => Some(format!("{} and {last} read otherwise", rest.join(", "))),
     };
-    // § z0xqn70bp.c@0qrya
+    // § z0xqn70bp.c@ga6th
     for (name, decl) in &moved.left {
         let left = format!(
             "the callee `{name}`, declared in {decl} alone, lies outside the directory of {new_rel} and its subdirectories, where an unmarked call follows, so it is followed no more"
@@ -1248,26 +1555,15 @@ fn drift_cause(
     cause
 }
 
-/// Each marker in test code, outside Markdown and documentation, as an error under
-/// `test-markers="error"` and as a warning under `test-markers="warn"`.
+/// Each marker in test code, outside Markdown and documentation, as an error where
+/// `test-markers` reads `error` for its file and as a warning where it reads `warn`.
 fn test_code_markers(
     code: &[span::CodeFile],
     policy: &ProjectPolicy,
     notes: &walk::Notes,
     report: &mut CheckReport,
 ) {
-    // § xs2e8kj86.k@tfm14
-    let (out, verdict) = match policy.test_markers {
-        TestMarkers::Allow => return,
-        TestMarkers::Warn => (
-            &mut report.warnings,
-            "the `AGENTS.md` block admits it with a warning under `test-markers=\"warn\"`",
-        ),
-        TestMarkers::Error => (
-            &mut report.errors,
-            "a marker there fails `check` under `test-markers=\"error\"`, the default",
-        ),
-    };
+    // § xs2e8kj86.k@8zdc7
     let rows = span::test_rows(code);
     for file in code {
         if crate::marker::is_markdown(&file.rel)
@@ -1275,6 +1571,29 @@ fn test_code_markers(
         {
             continue;
         }
+        // § xs2e8kj86.l@4774z
+        let (out, verdict) = match policy.test_markers.at(&file.rel) {
+            (Verdict::Allow, _) => continue,
+            (Verdict::Warn, None) => (
+                &mut report.warnings,
+                "the `AGENTS.md` block admits it with a warning under `test-markers=\"warn\"`"
+                    .to_string(),
+            ),
+            (Verdict::Warn, Some(rule)) => (
+                &mut report.warnings,
+                format!("the `AGENTS.md` block admits it with a warning under the `test-markers` rule `{rule}`"),
+            ),
+            (Verdict::Error, None) => (
+                &mut report.errors,
+                "a marker there fails `check` under `test-markers=\"error\"`, the default"
+                    .to_string(),
+            ),
+            (Verdict::Error, Some(rule)) => (
+                &mut report.errors,
+                format!("a marker there fails `check` under the `test-markers` rule `{rule}`"),
+            ),
+        };
+        // § end xs2e8kj86.l
         let whole = policy.tests.holds(&file.rel);
         let gated = rows.get(&file.rel).map(Vec::as_slice).unwrap_or_default();
         for (idx, line) in file.marker_lines() {
@@ -1285,7 +1604,7 @@ fn test_code_markers(
                 let project = addr.project.map(|p| format!("{p}:")).unwrap_or_default();
                 let letter = addr.letter.map(|l| format!(".{l}")).unwrap_or_default();
                 out.push(format!(
-                    "{}:{}: § {project}{}{letter} sits in test code, and {verdict}. Move it onto the code that decides its law, or set `test-markers=\"allow\"` where a test carries a law no code of this tree decides.",
+                    "{}:{}: § {project}{}{letter} sits in test code, and {verdict}. Move it onto the code that decides its law, or set `test-markers=\"allow\"`, or a rule `<glob>:allow` for its path, where a test carries a law no code of this tree decides.",
                     file.rel.display(),
                     idx + 1,
                     addr.id
@@ -1298,7 +1617,7 @@ fn test_code_markers(
 /// Each decision note of the project that holds more words than its `note-words` limit, as an
 /// error or as a warning as the limit says.
 fn note_sizes(root: &Path, policy: &ProjectPolicy, report: &mut CheckReport) -> Result<()> {
-    // § ht00zbbhg@at082
+    // § ht00zbbhg@fvhsc
     let out = if policy.note_words.warn {
         &mut report.warnings
     } else {
@@ -1331,7 +1650,7 @@ fn untracked_reads(
     code: &[span::CodeFile],
     follow: &crate::follow::FollowIndex,
 ) -> Result<Vec<String>> {
-    // § gx7m90jhm.d@wwmav
+    // § pga7yfvm9.d@9xpd0
     let untracked: BTreeSet<PathBuf> = walk::untracked_files(root)?
         .into_iter()
         .filter_map(|path| path.strip_prefix(root).ok().map(Path::to_path_buf))
@@ -1376,7 +1695,7 @@ fn joined<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> T {
 }
 
 fn check_duplicate_markers(file: &span::CodeFile, errors: &mut Vec<String>) {
-    // § rr512n5e2.d@ffwer
+    // § rr512n5e2.d@t7940
     let line_start: Vec<usize> = std::iter::once(0)
         .chain(file.text.match_indices('\n').map(|(i, _)| i + 1))
         .collect();
@@ -1387,7 +1706,7 @@ fn check_duplicate_markers(file: &span::CodeFile, errors: &mut Vec<String>) {
     for (i, first) in markers.iter().enumerate() {
         // The addresses of one `§ one` list count as one marker.
         for second in markers[i + 1..].iter().filter(|m| m.line != first.line) {
-            // § rr512n5e2.f@9jvnk
+            // § rr512n5e2.f@mjaye
             if (first.start, first.end) == (second.start, second.end) {
                 errors.push(format!(
                     "{}:{}: § {} and § {} at line {} share one span, so one pin guards nothing the other does not. Give each the code that carries it, with its own construct or a `§ end` line, or nest one strictly inside the other.",
@@ -1432,7 +1751,7 @@ fn check_duplicate_markers(file: &span::CodeFile, errors: &mut Vec<String>) {
 /// A `§ one` list names each address once and never a law beside its own clause, needs a tested
 /// grammar and a statement or member below it, and takes no `§ end`.
 fn check_one_lists(file: &span::CodeFile, errors: &mut Vec<String>) {
-    // § xs2e8kj86.h@ew66w
+    // § xs2e8kj86.h@ax05h
     use crate::marker;
     let path = file.rel.display();
     for (idx, line) in file.marker_lines() {
@@ -1466,20 +1785,20 @@ fn check_one_lists(file: &span::CodeFile, errors: &mut Vec<String>) {
                 ));
             }
         }
-        // § rr512n5e2.h@xcfz5
+        // § rr512n5e2.h@31ara
         if file.lang.is_none() {
             let ext = file.rel.extension().and_then(|e| e.to_str()).unwrap_or("?");
             errors.push(format!(
                 "{path}:{at}: `§ one` needs a tested grammar to find the statement below it, and `.{ext}` has none. Use a marker with a `§ end` line."
             ));
-        } else if file.tree.is_some() && !file.has_span(idx) {
+        } else if file.parsed() && !file.has_span(idx) {
             errors.push(format!(
                 "{path}:{at}: `§ one` has no statement or member after it in its construct. Place it on the line above the statement or member it pins."
             ));
         }
         // § end rr512n5e2.h
     }
-    // § rr512n5e2.j@8ys7d
+    // § rr512n5e2.j@39548
     for (idx, addr) in file.ends_on_one() {
         errors.push(format!(
             "{path}:{}: `§ end {addr}` closes a `§ one` marker, whose span is the statement below it. Delete the end, or make the marker a plain one.",
@@ -1494,8 +1813,11 @@ fn check_one_lists(file: &span::CodeFile, errors: &mut Vec<String>) {
 fn check_marker_form(file: &span::CodeFile, report: &mut CheckReport) {
     use crate::marker;
     let markdown = marker::is_markdown(&file.rel);
-    // § xs2e8kj86.b@ptcyd
-    for line in marker::malformed_lines(marker::Dialect::of(&file.rel), &file.text) {
+    // § xs2e8kj86.b@s3wmr
+    let malformed = file.memo(&"malformed lines", || {
+        marker::malformed_lines(marker::Dialect::of(&file.rel), &file.text)
+    });
+    for line in malformed {
         report.errors.push(format!(
             "{}:{line}: this comment opens like a marker but is none: an address, and a digest after `@`, end at whitespace or at the close of the comment.",
             file.rel.display()
@@ -1512,35 +1834,15 @@ fn check_marker_form(file: &span::CodeFile, report: &mut CheckReport) {
         }
     }
     for line in trailing_markers(file) {
-        // § rr512n5e2.k@1cpne
-        let jsx = matches!(file.lang.map(|l| l.id), Some("tsx" | "javascript"))
-            && file
-                .text
-                .lines()
-                .nth(line - 1)
-                .is_some_and(|l| l.trim_start().starts_with("{/*"));
-        report.errors.push(match jsx {
-            true => format!(
-                "{}:{line}: a marker inside a JSX expression, `{{/* § ... */}}`, spans no construct, since Silcrow reads a marker as a comment of the code around JSX. Put it on a line of its own above the statement that returns the JSX, or move this child into a component of its own and mark that.",
-                file.rel.display()
-            ),
-            false => format!(
-                "{}:{line}: this comment opens like a marker after other text on its line, and a marker opens its own line: move it to a line of its own above what it names.",
-                file.rel.display()
-            ),
-        });
-        // § end rr512n5e2.k
-    }
-    for line in macro_markers(file) {
-        // § rr512n5e2.k@emg2e
         report.errors.push(format!(
-            "{}:{line}: a marker inside the token tree of a Rust macro spans no construct, since Silcrow parses no macro arms. Close it with a `§ end` line, or move it above the macro.",
+            "{}:{line}: this comment opens like a marker after other text on its line, and a marker opens its own line: move it to a line of its own above what it names.",
             file.rel.display()
         ));
-        // § end rr512n5e2.k
     }
-    // § n71fgy5xw.b@aw5md
-    let canonical = crate::parse::canonical_pointers(markdown, &file.text);
+    // § n71fgy5xw.b@5q3t8
+    let canonical = file.memo(&"canonical pointers", || {
+        crate::parse::canonical_pointers(markdown, &file.text)
+    });
     for (idx, (was, now)) in file.text.lines().zip(canonical.lines()).enumerate() {
         if was != now {
             report.warnings.push(format!(
@@ -1556,39 +1858,13 @@ fn check_marker_form(file: &span::CodeFile, report: &mut CheckReport) {
 
 /// The 1-based lines of `file` where a comment that opens like a marker follows code. A parsed
 /// file reads its comments from the grammar, so a string that holds `// §` is not one.
-/// The 1-based lines of each Rust marker with no `§ end` that opens inside a macro's token tree.
-fn macro_markers(file: &span::CodeFile) -> Vec<usize> {
-    // § rr512n5e2.k@7rm2c
-    let (Some(tree), Some("rust")) = (&file.tree, file.lang.map(|l| l.id)) else {
-        return Vec::new();
-    };
-    let line_start: Vec<usize> = std::iter::once(0)
-        .chain(file.text.match_indices('\n').map(|(i, _)| i + 1))
-        .collect();
-    let mut out: Vec<usize> = file
-        .span_markers()
-        .into_iter()
-        .filter(|m| !m.explicit)
-        .filter(|m| {
-            let at = line_start[m.line - 1];
-            let mut node = tree.root_node().descendant_for_byte_range(at, at);
-            while let Some(n) = node {
-                if n.kind() == "token_tree" {
-                    return true;
-                }
-                node = n.parent();
-            }
-            false
-        })
-        .map(|m| m.line)
-        .collect();
-    out.dedup();
-    out
+fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
+    file.memo(&"trailing markers", || trailing_markers_of(file))
 }
 
-fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
-    // § xs2e8kj86.b@e44ef
-    let tree = match &file.tree {
+fn trailing_markers_of(file: &span::CodeFile) -> Vec<usize> {
+    // § xs2e8kj86.b@gtmm6
+    let tree = match file.tree() {
         Some(tree) if !crate::marker::is_markdown(&file.rel) => tree,
         _ => {
             // A wrapper inside a string the fallback reads is a value, as in a parsed file.
@@ -1612,10 +1888,16 @@ fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
         let opens = node
             .utf8_text(file.text.as_bytes())
             .is_ok_and(crate::marker::opens_like_a_marker);
-        let after_code = lines
+        let before = lines
             .get(start.row)
             .and_then(|line| line.get(..start.column))
-            .is_some_and(|before| !before.trim_start_matches('\u{feff}').trim().is_empty());
+            .map(|before| before.trim_start_matches('\u{feff}').trim());
+        // § xs2e8kj86.m@amrqm
+        let jsx_container = before == Some("{")
+            && crate::marker::Dialect::of(&file.rel) == crate::marker::Dialect::Jsx
+            && node.parent().is_some_and(|p| p.kind() == "jsx_expression");
+        // § end xs2e8kj86.m
+        let after_code = before.is_some_and(|before| !before.is_empty()) && !jsx_container;
         if opens && after_code {
             out.push(start.row + 1);
         }
@@ -1628,7 +1910,7 @@ fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
 /// a law, so a list that misses its notes names itself rather than only the markers it orphans.
 /// A project with no marker and no note is new, and reads 0 notes.
 fn no_notes_matched(root: &Path, notes: usize, scan: &Scan) -> Option<String> {
-    // § r40mp2y8s.d@zzrrt
+    // § r40mp2y8s.d@kgbhp
     let markers = scan
         .pointers
         .iter()
@@ -1655,7 +1937,7 @@ fn check_span_pins(
     drifted: &BTreeMap<(PathBuf, usize), String>,
     report: &mut CheckReport,
 ) {
-    // § d1bc2zca5.e@0m1cc
+    // § d1bc2zca5.e@4x79m
     use crate::marker;
     let path = file.rel.as_path();
     for (idx, line) in file.marker_lines() {
@@ -1695,7 +1977,7 @@ fn check_span_pins(
                 });
                 continue;
             }
-            // § rr512n5e2.e@dphvn
+            // § rr512n5e2.e@va3j3
             let repair = match file.construct_below(idx) {
                 Some((at, None)) => {
                     format!("It sits above the construct at line {at}: move it into the body of that construct")
@@ -1724,7 +2006,7 @@ pub fn evaluate(
     notes: &walk::Notes,
     others: &Others,
 ) -> CheckReport {
-    // § xs2e8kj86.d@ttq22
+    // § xs2e8kj86.d@ee8g1
     let mut ok: BTreeMap<String, usize> = BTreeMap::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -1751,7 +2033,7 @@ pub fn evaluate(
         if hash::is_provisional_id(&law.id) {
             continue;
         }
-        // § h36xkjqaa.a@0w1tp
+        // § h36xkjqaa.a@2nwer
         if !hash::verify_id(&law.name, &law.id) {
             errors.push(format!(
                 "{}:{}: § {id} content-hash does not match its carrying sentence. For a change of form run `silcrow accept {id}`. For a change of sense restore it, strike it, and declare a successor.",
@@ -1767,9 +2049,9 @@ pub fn evaluate(
     let mentions = scan.mentions.iter().map(|ptr| (ptr, true));
     for (ptr, mention) in scan.pointers.iter().map(|ptr| (ptr, false)).chain(mentions) {
         let at = format!("{}:{}", ptr.loc.path.display(), ptr.loc.line);
-        // § szrkbrw70.a@q0vda
+        // § szrkbrw70.a@jmzw3
         let in_graph = match ptr.project.as_deref() {
-            // § szrkbrw70.b@ftb9j
+            // § szrkbrw70.b@8k8pe
             None => graph,
             Some(project) if project == others.own => {
                 errors.push(format!(
@@ -1781,7 +2063,7 @@ pub fn evaluate(
             Some(project) => match others.graphs.get(project) {
                 Some(found) => found,
                 None => {
-                    // § z0xqn70bp@045fw
+                    // § z0xqn70bp@1qxfg
                     let relocate = match &ptr.target {
                         crate::parse::Target::Stable { id, .. } => {
                             others.declaring(id).len() + usize::from(graph.by_id.contains_key(id))
@@ -1807,7 +2089,7 @@ pub fn evaluate(
         let found = in_graph
             .lookup(&ptr.name, &ptr.target)
             .or_else(|| {
-                // § b73qzqyt9.b@ddccp
+                // § b73qzqyt9.b@ec0te
                 let crate::parse::Target::Stable { id, letter } = &ptr.target else {
                     return None;
                 };
@@ -1827,7 +2109,7 @@ pub fn evaluate(
             });
         match found {
             None => {
-                // § mwneg21bd.a@arw3h
+                // § mwneg21bd.a@jpe7z
                 let hint = match (&ptr.project, &ptr.target) {
                     (None, crate::parse::Target::Stable { id, .. }) => {
                         match others.declaring(id)[..] {
@@ -1858,7 +2140,7 @@ pub fn evaluate(
                     true,
                 ) = (&ptr.target, law_declared)
                 {
-                    // § nth5nbchz@ek72a
+                    // § nth5nbchz@hvgad
                     errors.push(format!(
                         "{at}: `{}` points at clause ({letter}), which § {id} never authored.{hint}",
                         render_ptr(ptr)
@@ -1871,14 +2153,14 @@ pub fn evaluate(
                 }
             }
             Some(node) if !in_graph.is_live(node) && mention => {
-                // § mwneg21bd.b@vy6c8
+                // § mwneg21bd.b@1pegf
                 warnings.push(format!(
                     "{at}: `§ {}` names a retired or struck clause. Point it at the live successor or drop it.",
                     render_ptr(ptr)
                 ));
             }
             Some(node) if !in_graph.is_live(node) && ptr.kind == PointerKind::Implements => {
-                // § zrj8yeg6g.c@sqqry
+                // § zrj8yeg6g.c@w6wxb
                 let what = match &ptr.target {
                     crate::parse::Target::Stable {
                         letter: Some(_), ..
@@ -1891,7 +2173,7 @@ pub fn evaluate(
                 ));
             }
             Some(node) if node.draft && ptr.kind == PointerKind::Implements => {
-                // § wy8jqnvbm.a@ptpnj
+                // § wy8jqnvbm.a@7vpba
                 let repair = match &ptr.project {
                     Some(project) => {
                         format!("in project `{project}`, where `silcrow fix` drops it")
@@ -1906,7 +2188,7 @@ pub fn evaluate(
                 ));
             }
             Some(_) => {
-                // § nth5nbchz.b@n1mpd
+                // § nth5nbchz.b@9xv7x
                 *ok.entry(render_ptr(ptr)).or_default() += 1;
             }
         }
@@ -1930,7 +2212,7 @@ pub fn evaluate(
 /// Each draft address of the tree, with its text and, when `root` reads a history, its age: the
 /// draft laws and the active clauses that are drafts, their own or their law's.
 fn draft_lines(scan: &Scan, root: Option<&Path>) -> Vec<String> {
-    // § cd5y5pa34.b@ma95m
+    // § cd5y5pa34.b@a53zn
     let drafts = crate::list::drafts(&scan.laws);
     let ages = root.and_then(|root| crate::meta::draft_ages(root, &drafts));
     drafts
@@ -1966,7 +2248,7 @@ enum MarkerSurface {
 }
 
 fn scan_provisional_references(root: &Path) -> Result<Vec<String>> {
-    // § fxas3vhge.e@h5dd8
+    // § fxas3vhge.e@vnk7q
     let mut errors = Vec::new();
     for path in walk::decision_files(root)? {
         let text = std::fs::read_to_string(&path)?;
@@ -2019,14 +2301,11 @@ fn scan_provisional_references(root: &Path) -> Result<Vec<String>> {
 }
 
 fn is_law_live(law: &Law, graph: &Graph) -> bool {
-    if hash::is_provisional_id(&law.id) || graph.retired.contains(&law.id) {
-        return false;
-    }
-    true
+    !hash::is_provisional_id(&law.id) && !graph.retired.contains(&law.id)
 }
 
 fn check_duplicate_declaration_ids(scan: &Scan, graph: &Graph, errors: &mut Vec<String>) {
-    // § cmx8g7zp2.a@xfv39
+    // § cmx8g7zp2.a@j7zdn
     let mut by_id: BTreeMap<String, Vec<&Law>> = BTreeMap::new();
     for law in &scan.laws {
         if hash::is_provisional_id(&law.id) {
@@ -2102,7 +2381,7 @@ fn carrying_prefix(name: &str) -> String {
 }
 
 fn check_similar_carrying_sentences(scan: &Scan, graph: &Graph, warnings: &mut Vec<String>) {
-    // § jnxf0eakp.b@mhd7q
+    // § jnxf0eakp.b@gfc7g
     let mut by_file: BTreeMap<String, Vec<&Law>> = BTreeMap::new();
     for law in &scan.laws {
         if !is_law_live(law, graph) {
@@ -2148,7 +2427,7 @@ fn check_marker_coverage(
         project: None,
     };
     // § end p9e62dtvr.c
-    // § xs2e8kj86.d@grfq1
+    // § xs2e8kj86.d@1zwms
     for law in &scan.laws {
         if hash::is_provisional_id(&law.id) || graph.retired.contains(&law.id) || law.struck {
             continue;
@@ -2202,7 +2481,7 @@ fn check_adoptions(
     policy: &ProjectPolicy,
     errors: &mut Vec<String>,
 ) {
-    // § v8b14v6pn.b@gtmpa
+    // § v8b14v6pn.b@tbhm5
     for adoption in &scan.adoptions {
         let at = format!("{}:{}", adoption.loc.path.display(), adoption.loc.line);
         let addr = match &adoption.letter {
@@ -2313,7 +2592,7 @@ impl Owed<'_> {
             return;
         }
         let label = self.label(id, letter);
-        // § z0xqn70bp@m1wjg
+        // § z0xqn70bp@bah7x
         let law = MarkerKey {
             letter: None,
             ..key
@@ -2367,7 +2646,7 @@ impl Owed<'_> {
 /// The marker forms the files the `docs` list matches take, each named with the extensions that
 /// take it when they differ, or those of its patterns while it matches no file.
 fn doc_marker_forms(doc_files: &[PathBuf], docs: &str, label: &str) -> String {
-    // § z0xqn70bp@n0ttb
+    // § z0xqn70bp@n88g6
     let patterns: Vec<PathBuf> = docs
         .split_whitespace()
         .filter(|glob| !glob.starts_with('!'))
@@ -2383,10 +2662,12 @@ fn doc_marker_forms(doc_files: &[PathBuf], docs: &str, label: &str) -> String {
         let form = match crate::marker::Dialect::of(path) {
             crate::marker::Dialect::Mdx => format!("{{/* § {label} */}}"),
             crate::marker::Dialect::Markdown => format!("<!-- § {label} -->"),
-            crate::marker::Dialect::Code => match crate::marker::wrapper_for(path) {
-                Some((open, close)) => format!("{open} § {label}{close}"),
-                None => continue,
-            },
+            crate::marker::Dialect::Code | crate::marker::Dialect::Jsx => {
+                match crate::marker::wrapper_for(path) {
+                    Some((open, close)) => format!("{open} § {label}{close}"),
+                    None => continue,
+                }
+            }
         };
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         forms
@@ -2432,7 +2713,7 @@ fn collect_marker_markers(
     others: &Others,
     errors: &mut Vec<String>,
 ) -> Markers {
-    // § xs2e8kj86.c@5thph
+    // § xs2e8kj86.c@0kwdb
     let mut markers = Markers {
         code: HashSet::new(),
         doc: HashSet::new(),
@@ -2505,7 +2786,7 @@ fn marker_surface(
     notes: &walk::Notes,
     policy: &ProjectPolicy,
 ) -> Option<MarkerSurface> {
-    // § xs2e8kj86.f@fyvbp
+    // § xs2e8kj86.f@pw45w
     if notes.holds(path) {
         return None;
     }
@@ -2555,7 +2836,7 @@ fn render_target(ptr: &crate::parse::Pointer) -> String {
 /// kept and its letter dropped, in the order the laws first appear. A change that names no law
 /// is one of the block.
 pub fn named_by_law(named: &[String]) -> Vec<(String, Vec<&String>)> {
-    // § j44p1s9z8.k@hpnzm
+    // § j44p1s9z8.k@331vd
     let mut out: Vec<(String, Vec<&String>)> = Vec::new();
     for text in named {
         let tag = text
@@ -2585,10 +2866,40 @@ pub fn named_by_law(named: &[String]) -> Vec<(String, Vec<&String>)> {
     out
 }
 
+/// The steps that move a workspace from the scheme its history records to `binary`, or `None`
+/// when it records none or this one. `several` adds `--all` where a workspace holds more than one
+/// project.
+pub fn scheme_steps(recorded: Option<u32>, binary: u32, several: bool) -> Option<String> {
+    // § dfkjbzska.a@r6rxx
+    let recorded = recorded.filter(|&recorded| recorded != binary)?;
+    let all = if several { " --all" } else { "" };
+    Some(format!(
+        "The history of HEAD records hashing scheme {recorded}, and this binary hashes with scheme {binary}, so a pin that held reads as drifted. Move to scheme {binary} in this order:\n  1. `silcrow fix --remint{all}` rewrites each pin that held under scheme {recorded} and names every other.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept it with `silcrow accept <address>...`, or with `silcrow accept --drifted{all}` once every drift is read.\n\n"
+    ))
+}
+
+/// The steps for a workspace whose history records no scheme while more pins drift than hold,
+/// as a scheme change leaves them.
+pub fn unrecorded_scheme_steps(several: bool) -> String {
+    // § dfkjbzska.e@n6e8q
+    let all = if several { " --all" } else { "" };
+    format!(
+        "No commit in the history of HEAD records a hashing scheme, as the hooks do with `Silcrow-Scheme`, and more pins drift than hold, as a scheme change leaves them, so another release may have pinned this project. To move it to this binary's scheme:\n  1. `silcrow fix --remint{all}` rewrites each pin nothing it reads moved since the commit that wrote its digest, and names every other.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept it with `silcrow accept <address>...`.\n\n"
+    )
+}
+
+/// Whether the repository at `root` has a commit.
+pub fn has_history(root: &Path) -> bool {
+    crate::workspace::git(root)
+        .args(["rev-parse", "--verify", "-q", "HEAD"])
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
 /// The summary a comparing check prints above its packet: how many changes it names, counted per
 /// law.
 pub fn named_summary(named: &[String]) -> String {
-    // § j44p1s9z8.k@88syv
+    // § j44p1s9z8.k@g3861
     let laws: Vec<String> = named_by_law(named)
         .into_iter()
         .map(|(law, list)| format!("- {law}: {}\n", list.len()))
@@ -2602,26 +2913,69 @@ pub fn named_summary(named: &[String]) -> String {
 
 /// Prints the report and answers whether the graph is closed. `verbose` adds the scan count,
 /// every resolved reference, and every absent optional marker.
-pub fn print_report(report: &CheckReport, verbose: bool) -> bool {
-    // § cd5y5pa34.a@q167x
+pub fn print_report(
+    report: &CheckReport,
+    verbose: bool,
+    filter: Option<&str>,
+    warned: bool,
+    owned: &Owned,
+) -> bool {
+    // § cd5y5pa34.a@cyyw2
     if verbose {
         println!("Scanning {} files...\n", report.files);
         for (name, count) in &report.ok {
             println!("  OK  {name:<18} {count} pointer(s) resolved");
         }
     }
-    for err in report
+    // § pga7yfvm9.e@j8sfq
+    let (err_tag, err_count) = match warned {
+        true => ("WRN", 0),
+        false => (
+            "ERR",
+            report.errors.len() + report.harness.len() + report.drifts.len(),
+        ),
+    };
+    // § end pga7yfvm9.e
+    let findings: Vec<(&str, &String)> = report
         .errors
         .iter()
         .chain(&report.harness)
         .chain(&report.drifts)
-    {
-        println!("  ERR {err}");
+        .map(|err| (err_tag, err))
+        .chain(report.warnings.iter().map(|warn| ("WRN", warn)))
+        .collect();
+    // § j7vy53sbp@798gp
+    match owned {
+        Owned::By { point, own } => {
+            let (mine, before): (Vec<_>, Vec<_>) =
+                findings.iter().partition(|(_, text)| own.contains(*text));
+            for (tag, text) in &mine {
+                println!("  {tag} {text}");
+            }
+            if !before.is_empty() {
+                if !mine.is_empty() {
+                    println!();
+                }
+                println!("Already there at {point}, in files this change left as they were:");
+                for (tag, text) in &before {
+                    println!("  {tag} {text}");
+                }
+            }
+        }
+        Owned::Unread(why) if !findings.is_empty() => {
+            println!("Findings not grouped by change: {why}.");
+            for (tag, text) in &findings {
+                println!("  {tag} {text}");
+            }
+        }
+        _ => {
+            for (tag, text) in &findings {
+                println!("  {tag} {text}");
+            }
+        }
     }
-    for warn in &report.warnings {
-        println!("  WRN {warn}");
-    }
-    // § cd5y5pa34.b@eps8n
+    // § end j7vy53sbp
+    // § cd5y5pa34.b@znvab
     if !report.drafts.is_empty() {
         if !report.warnings.is_empty() || !report.errors.is_empty() || !report.drifts.is_empty() {
             println!();
@@ -2636,7 +2990,7 @@ pub fn print_report(report: &CheckReport, verbose: bool) -> bool {
         n => format!(", {n} draft(s)"),
     };
     // § end cd5y5pa34.b
-    // § j44p1s9z8@66a3w
+    // § j44p1s9z8@mm7x2
     if !report.named.is_empty() {
         let above = !report.warnings.is_empty()
             || !report.errors.is_empty()
@@ -2663,10 +3017,10 @@ pub fn print_report(report: &CheckReport, verbose: bool) -> bool {
         n => format!(", doc {n} verified"),
     };
     let counts = format!(
-        "{} reference(s) resolved, {} error(s), {} warning(s){drafts}{named}{verified}.",
+        "{} reference(s) resolved, {err_count} error(s), {} warning(s){drafts}{named}{verified}.",
         report.ok.len(),
-        report.errors.len() + report.harness.len() + report.drifts.len(),
-        report.warnings.len(),
+        report.errors.len() + report.harness.len() + report.drifts.len() + report.warnings.len()
+            - err_count,
     );
     let listed = verbose
         || !report.errors.is_empty()
@@ -2679,12 +3033,434 @@ pub fn print_report(report: &CheckReport, verbose: bool) -> bool {
         println!();
     }
     let closed = report.is_closed();
-    if closed {
-        println!("✓ Graph is closed. {counts}");
-    } else {
-        println!("✗ Graph is broken. {counts}");
+    // § awnw08yp4.b@r1bcc
+    let filtered = filter.map_or(String::new(), |filter| {
+        format!(" Filtered by `{filter}`: a finding outside it is neither printed, counted nor failed on.")
+    });
+    // § end awnw08yp4.b
+    match (closed, warned) {
+        (true, _) => println!("✓ Graph is closed. {counts}{filtered}"),
+        (false, false) => println!("✗ Graph is broken. {counts}{filtered}"),
+        (false, true) => {
+            println!("✗ Graph is broken, each error reported as a warning. {counts}{filtered}")
+        }
     }
     closed
+}
+
+/// The first address a finding names after `§`: a minted id or a provisional name, with its
+/// project qualifier and its letter.
+static ADDRESS_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"§ ((?:[^\s:§`]+:)?(?:\+[a-z0-9-]+|[0-9a-hjkmnp-tv-z]{9})(?:\.[a-z]+)?)")
+        .expect("finding address regex")
+});
+
+/// What moved under a drifted pin, as its message names it.
+static CAUSE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"changed since its pin @\w*: (.+?) since the last commit that held this pin\.")
+        .expect("drift cause regex")
+});
+
+static LOCATION_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:\[(?P<project>[^\]]+)\] )?(?:(?P<path>[^:\n]+?):(?P<line>\d+):|(?P<file>[^\s:]+):\s)?")
+        .expect("finding location regex")
+});
+
+/// Where a finding points, read from the line it prints: the project its tag names, and the
+/// file and line it opens with.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Located<'a> {
+    pub project: Option<&'a str>,
+    pub path: Option<&'a str>,
+    pub line: Option<usize>,
+}
+
+pub fn locate(text: &str) -> Located<'_> {
+    let Some(caps) = LOCATION_RE.captures(text) else {
+        return Located {
+            project: None,
+            path: None,
+            line: None,
+        };
+    };
+    Located {
+        project: caps.name("project").map(|m| m.as_str()),
+        path: caps.name("path").or(caps.name("file")).map(|m| m.as_str()),
+        line: caps.name("line").and_then(|m| m.as_str().parse().ok()),
+    }
+}
+
+/// What a filtered `check` keeps: the findings in one of `paths`, absolute.
+pub struct Filter {
+    pub paths: Vec<PathBuf>,
+    /// The flags as given, which the summary line names.
+    pub label: String,
+}
+
+impl Filter {
+    /// Whether the finding `text` is kept, a path it names read from the directory of its
+    /// project, or from `untagged` when it names none. `reads` are the files a drift reads.
+    fn keeps(&self, ws: &Workspace, untagged: &Path, text: &str, reads: &[PathBuf]) -> bool {
+        // § awnw08yp4@mqws3
+        let at = locate(text);
+        // § awnw08yp4.c@25jdr
+        located_file(ws, untagged, &at).is_some_and(|path| self.paths.contains(&path))
+            || reads.iter().any(|read| self.paths.contains(read))
+        // § end awnw08yp4.c
+    }
+}
+
+/// The absolute path of the file a finding names, read from the directory of its project, or
+/// from `untagged` when it names none.
+fn located_file(ws: &Workspace, untagged: &Path, at: &Located<'_>) -> Option<PathBuf> {
+    let dir = match at.project {
+        Some(key) => ws.get(key)?.dir.as_path(),
+        None => untagged,
+    };
+    at.path.map(|path| normalize(&dir.join(path)))
+}
+
+/// Which findings a change owns, read against its fork point with the default branch.
+pub enum Owned {
+    /// No grouping: the hooks print one list.
+    Off,
+    /// The point the change is read against, as the heading names it, and the text of each
+    /// finding of the change.
+    By {
+        point: String,
+        own: BTreeSet<String>,
+    },
+    /// Why no fork point was read.
+    Unread(String),
+}
+
+/// The point a change is read against: the comparison point of a comparing check, else the
+/// fork point of `HEAD` with the default branch, with how a heading names it. `Err` says why
+/// none was read.
+fn fork_point(
+    ws: &Workspace,
+    compared: Option<&str>,
+) -> std::result::Result<(String, String), String> {
+    // § j7vy53sbp.b@fe5t1
+    if let Some(point) = compared {
+        return Ok((
+            point.to_string(),
+            format!("the comparison point {}", crate::published::short(point)),
+        ));
+    }
+    match ws.base_ref("HEAD") {
+        Ok(Some(base)) => {
+            let label = format!(
+                "the fork point with the default branch, {}",
+                crate::published::short(&base)
+            );
+            Ok((base, label))
+        }
+        Ok(None) => Err("no commit holds a fork point yet".to_string()),
+        Err(e) => Err(format!("{e:#}")),
+    }
+}
+
+/// The absolute paths of the files changed since `base`, in a commit, the index or the worktree,
+/// untracked files included.
+fn changed_since(root: &Path, base: &str) -> std::result::Result<BTreeSet<PathBuf>, String> {
+    // § j7vy53sbp.a@mxpjp
+    let lines = |args: &[&str]| -> std::result::Result<Vec<String>, String> {
+        let out = crate::workspace::git(root)
+            .args(args)
+            .output()
+            .map_err(|e| format!("git {}: {e}", args.join(" ")))?;
+        if !out.status.success() {
+            return Err(format!(
+                "git {} failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect())
+    };
+    let mut changed = lines(&["diff", "--name-only", "--no-renames", "-z", base])?;
+    changed.extend(lines(&[
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ])?);
+    Ok(changed
+        .iter()
+        .flat_map(|line| line.split('\0'))
+        .filter(|path| !path.is_empty())
+        .map(|path| normalize(&root.join(path)))
+        .collect())
+}
+
+/// The files added or deleted since `base`, renames counting as both, the untracked files, and
+/// each `AGENTS.md` edited since then, as absolute paths.
+fn structure_changes(root: &Path, base: &str) -> Result<Vec<PathBuf>> {
+    let lines = |args: &[&str]| -> Result<Vec<String>> {
+        let out = crate::workspace::git(root).args(args).output()?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "git {}: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect())
+    };
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for line in lines(&["diff", "--name-status", "--no-renames", base])? {
+        let Some((status, path)) = line.split_once('\t') else {
+            continue;
+        };
+        let block = path == "AGENTS.md" || path.ends_with("/AGENTS.md");
+        if matches!(status, "A" | "D") || block {
+            paths.push(normalize(&root.join(path)));
+        }
+    }
+    for path in lines(&["ls-files", "--others", "--exclude-standard"])? {
+        paths.push(normalize(&root.join(path)));
+    }
+    Ok(paths)
+}
+
+/// Each pin of `pins` that held at `base`: its digest there is the one it carries now, and the
+/// tree at `base` hashes to it.
+fn held_at(ws: &Workspace, base: &str, pins: &[(&String, &DriftPin)]) -> Result<BTreeSet<String>> {
+    let tree = tempfile::tempdir()?;
+    crate::published::write_tree(&ws.root, base, tree.path())?;
+    let then_ws = Workspace::at(tree.path().to_path_buf())?;
+    let mut by_dir: BTreeMap<&Path, Vec<(&String, &DriftPin)>> = BTreeMap::new();
+    for &(text, pin) in pins {
+        by_dir
+            .entry(pin.dir.as_path())
+            .or_default()
+            .push((text, pin));
+    }
+    let mut held = BTreeSet::new();
+    for (dir, pins) in by_dir {
+        let Some(project) = ws.local().into_iter().find(|p| p.dir == dir) else {
+            continue;
+        };
+        let then_root = tree.path().join(dir.strip_prefix(&ws.root)?);
+        if !then_root.join("AGENTS.md").exists() {
+            continue;
+        }
+        let mut scans = ws.law_scans(&project.key)?;
+        for (key, scan) in then_ws.law_scans(&project.key)?.scans {
+            scans.scans.insert(key, scan);
+        }
+        let scan = scan_root(&then_root)?;
+        let tokens = span::TreeTokens::new(&then_root, span::PinTexts::for_project(&scan, &scans))?;
+        for (text, pin) in pins {
+            let Ok(source) = std::fs::read_to_string(then_root.join(&pin.rel)) else {
+                continue;
+            };
+            let then = tokens.tokens(&pin.rel, &source);
+            let holds = source.lines().enumerate().any(|(idx, line)| {
+                crate::marker::markers_in_line(line).into_iter().any(|m| {
+                    m.split_digest().is_some_and(|(addr, digest)| {
+                        addr.display() == pin.addr
+                            && digest == pin.digest
+                            && then.get(&(idx, pin.addr.clone())) == Some(&digest)
+                    })
+                })
+            });
+            if holds {
+                held.insert((*text).clone());
+            }
+        }
+    }
+    Ok(held)
+}
+
+/// Fills the structural drifts of `report`: those that read no file changed since the fork
+/// point and held there, when the change added, deleted or renamed a file or edited a block.
+pub fn read_structure(
+    ws: &Workspace,
+    compared: Option<&str>,
+    untagged: &Path,
+    report: &mut CheckReport,
+) {
+    // § j7vy53sbp.e@4n8kt
+    let Ok((base, _)) = fork_point(ws, compared) else {
+        return;
+    };
+    let (Ok(paths), Ok(changed)) = (
+        structure_changes(&ws.root, &base),
+        changed_since(&ws.root, &base),
+    ) else {
+        return;
+    };
+    if paths.is_empty() {
+        return;
+    }
+    let candidates: Vec<(&String, &DriftPin)> = report
+        .drifts
+        .iter()
+        .filter(|text| {
+            let named = located_file(ws, untagged, &locate(text));
+            !named.is_none_or(|path| changed.contains(&path))
+                && !report
+                    .reads
+                    .get(*text)
+                    .is_some_and(|read| read.iter().any(|path| changed.contains(&normalize(path))))
+        })
+        .filter_map(|text| report.pins.get(text).map(|pin| (text, pin)))
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    // A tree that cannot be read at the fork point leaves the drifts as they read.
+    if let Ok(held) = held_at(ws, &base, &candidates) {
+        report.structural = held;
+        report.structure_paths = paths;
+    }
+}
+
+/// Which findings of `report` its change owns: one that names a file changed since the fork
+/// point, a drift that reads one, or a drift the change's added, deleted or renamed files or
+/// edited block moved.
+pub fn owned(
+    ws: &Workspace,
+    compared: Option<&str>,
+    untagged: &Path,
+    report: &CheckReport,
+) -> Owned {
+    // § j7vy53sbp@4nwmd
+    let changed = fork_point(ws, compared)
+        .and_then(|(base, label)| Ok((changed_since(&ws.root, &base)?, label)));
+    let (changed, point) = match changed {
+        Ok(found) => found,
+        Err(why) => return Owned::Unread(why),
+    };
+    let own = report
+        .errors
+        .iter()
+        .chain(&report.harness)
+        .chain(&report.drifts)
+        .chain(&report.warnings)
+        .chain(&report.drafts)
+        .chain(&report.named)
+        .filter(|text| {
+            let named = located_file(ws, untagged, &locate(text));
+            named.is_none_or(|path| changed.contains(&path))
+                || report.structural.contains(*text)
+                || report
+                    .reads
+                    .get(*text)
+                    .is_some_and(|read| read.iter().any(|path| changed.contains(&normalize(path))))
+        })
+        .cloned()
+        .collect();
+    Owned::By { point, own }
+}
+
+/// `path` with each `.` and `..` segment resolved by its text, as a path that may no longer
+/// exist reads.
+pub fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+impl CheckReport {
+    /// Drops every finding `filter` does not keep.
+    pub fn keep(&mut self, filter: &Filter, ws: &Workspace, untagged: &Path) {
+        // § awnw08yp4.b@kehx6
+        let reads = &self.reads;
+        let (structural, structure) = (&self.structural, &self.structure_paths);
+        for list in [
+            &mut self.errors,
+            &mut self.drifts,
+            &mut self.harness,
+            &mut self.warnings,
+            &mut self.drafts,
+            &mut self.named,
+        ] {
+            list.retain(|text| {
+                let mut read = reads.get(text).cloned().unwrap_or_default();
+                if structural.contains(text) {
+                    read.extend(structure.iter().cloned());
+                }
+                filter.keeps(ws, untagged, text, &read)
+            });
+        }
+    }
+}
+
+/// Prints the report as one JSON object and answers whether the graph is closed. A finding
+/// with no project tag is of `untagged`, the one project checked, or of none.
+pub fn print_json(
+    report: &CheckReport,
+    filter: Option<&str>,
+    untagged: Option<&str>,
+    owned: &Owned,
+) -> Result<bool> {
+    // § gbcb9abtz@q2m9x
+    let finding = |kind: &str, text: &String| {
+        let at = locate(text);
+        // § j7vy53sbp.c@2m5s0
+        let own = match owned {
+            Owned::By { own, .. } => Some(own.contains(text)),
+            Owned::Off | Owned::Unread(_) => None,
+        };
+        // § end j7vy53sbp.c
+        let capture = |re: &Regex| re.captures(text).map(|caps| caps[1].to_string());
+        serde_json::json!({
+            "kind": kind,
+            "project": at.project.or(untagged),
+            "path": at.path,
+            "line": at.line,
+            "address": capture(&ADDRESS_RE),
+            "cause": capture(&CAUSE_RE),
+            "text": text,
+            "own": own,
+        })
+    };
+    // § gbcb9abtz.a@pgv11
+    let findings: Vec<serde_json::Value> = report
+        .errors
+        .iter()
+        .chain(&report.harness)
+        .chain(&report.drifts)
+        .map(|text| finding("error", text))
+        .chain(report.warnings.iter().map(|text| finding("warning", text)))
+        .chain(report.drafts.iter().map(|text| finding("draft", text)))
+        .chain(report.named.iter().map(|text| finding("named", text)))
+        .collect();
+    // § end gbcb9abtz.a
+    let closed = report.is_closed();
+    // § one gbcb9abtz.c@62q4d
+    let object = serde_json::json!({
+        "closed": closed,
+        "filter": filter,
+        "counts": {
+            "resolved": report.ok.len(),
+            "errors": report.errors.len() + report.harness.len() + report.drifts.len(),
+            "warnings": report.warnings.len(),
+            "drafts": report.drafts.len(),
+            "named": report.named.len(),
+        },
+        "findings": findings,
+    });
+    println!("{}", serde_json::to_string(&object)?);
+    Ok(closed)
 }
 
 #[cfg(test)]
@@ -2693,6 +3469,55 @@ mod tests {
     use crate::hash;
     use crate::parse::{Clause, Law, Location, Pointer, PointerKind, Scan, Target};
     use std::path::PathBuf;
+
+    #[test]
+    fn a_finding_is_located_by_its_tag_file_and_line() {
+        let at = |text| {
+            let at = locate(text);
+            (at.project, at.path, at.line)
+        };
+        assert_eq!(
+            at("[lib/a] src/my file.rs:12: § abcdefgh1 changed"),
+            (Some("lib/a"), Some("src/my file.rs"), Some(12))
+        );
+        assert_eq!(
+            at("docs/r.md:5: (since 2026-11-01, 3 days) § bcdefghj2"),
+            (None, Some("docs/r.md"), Some(5))
+        );
+        assert_eq!(
+            at("AGENTS.md: the Silcrow block omits `code`"),
+            (None, Some("AGENTS.md"), None)
+        );
+        assert_eq!(
+            at("duplicate id abcdefgh1: first at a.md:1, also at b.md:2"),
+            (None, None, None)
+        );
+        assert_eq!(
+            at("[.] /tmp/x/AGENTS.md differs from this binary. Run `silcrow install`."),
+            (Some("."), None, None)
+        );
+    }
+
+    #[test]
+    fn scheme_steps_name_the_remint_its_commit_and_the_reading_in_order() {
+        assert_eq!(scheme_steps(None, 25, false), None);
+        assert_eq!(scheme_steps(Some(25), 25, true), None);
+        let one = scheme_steps(Some(24), 25, false).unwrap();
+        let remint = one.find("`silcrow fix --remint` rewrites").unwrap();
+        let commit = one.find("Commit that change alone").unwrap();
+        let read = one.find("`silcrow diff --law <address>`").unwrap();
+        assert!(remint < commit && commit < read, "{one}");
+        assert!(!one.contains("--all"), "{one}");
+        let several = scheme_steps(Some(24), 25, true).unwrap();
+        assert!(
+            several.contains("`silcrow fix --remint --all`"),
+            "{several}"
+        );
+        assert!(
+            several.contains("`silcrow accept --drifted --all`"),
+            "{several}"
+        );
+    }
 
     #[test]
     fn named_changes_group_per_law_in_first_order() {
@@ -2738,9 +3563,9 @@ mod tests {
             &mut report,
         );
         assert!(report.errors.is_empty(), "{:?}", report.errors);
-        let checked = span::verify_file(&file.rel, &file.text, scheme::SERIALIZATION);
-        assert_eq!(checked.errors.len(), 1, "{:?}", checked.errors);
-        assert!(checked.errors[0].contains("does not parse"));
+        let checked = span::verify_file(&file.rel, &file.text, scheme::SERIALIZATION).reported();
+        assert_eq!(checked.len(), 1, "{checked:?}");
+        assert!(checked[0].contains("does not parse"));
     }
 
     #[test]

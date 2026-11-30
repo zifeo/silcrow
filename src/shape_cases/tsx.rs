@@ -82,3 +82,69 @@ fn a_comparison_before_a_parenthesis_keeps_its_operators() {
         "function f(a: number, b: number) {\n  // pin\n  return a > b && b < (a + 1);\n}\n";
     assert_ne!(pair(&TSX, src, 2).shape, pair(&TSX, swapped, 2).shape);
 }
+
+/// A card whose JSX child on line 5 carries a marker: `{/* pin */}` on line 4.
+const CARD: &str = "export function Card({ user }: Props) {\n  return (\n    <div>\n      {/* pin */}\n      <Approve user={user} limit={500} />\n      <Footer note=\"thanks\" />\n    </div>\n  );\n}\n";
+
+/// The text of the span of the marker on 1-based `line`, or `None` when it spans nothing.
+fn spanned(lang: &LangSpec, src: &str, line: usize) -> Option<String> {
+    let tree = parse(lang, src).expect("parse");
+    span_range(lang, src, &tree, line).map(|(start, end)| src[start..end].to_string())
+}
+
+#[test]
+fn a_jsx_marker_spans_the_child_right_below_it() {
+    // § rr512n5e2.k@rgcp9
+    assert_eq!(
+        spanned(&TSX, CARD, 4).as_deref(),
+        Some("<Approve user={user} limit={500} />")
+    );
+    let element = "function F() {\n  return (\n    <ul>\n      {/* pin */}\n      {/* note */}\n\n      <li className=\"x\">\n        {count}\n      </li>\n      <li />\n    </ul>\n  );\n}\n";
+    assert_eq!(
+        spanned(&TSX, element, 4).as_deref(),
+        Some("<li className=\"x\">\n        {count}\n      </li>")
+    );
+    let container = "function F() {\n  return (\n    <>\n      {/* pin */}\n      {open && <Menu />}\n    </>\n  );\n}\n";
+    assert_eq!(
+        spanned(&TSX, container, 4).as_deref(),
+        Some("{open && <Menu />}")
+    );
+    let jsx = CARD.replace(": Props", "");
+    assert_eq!(
+        spanned(&JAVASCRIPT, &jsx, 4).as_deref(),
+        Some("<Approve user={user} limit={500} />")
+    );
+}
+
+#[test]
+fn a_jsx_marker_with_no_child_below_it_spans_nothing() {
+    let last = "function F() {\n  return (\n    <div>\n      <A />\n      {/* pin */}\n    </div>\n  );\n}\n";
+    assert_eq!(spanned(&TSX, last, 5), None);
+    let text =
+        "function F() {\n  return (\n    <p>\n      {/* pin */}\n      Hello\n    </p>\n  );\n}\n";
+    assert_eq!(spanned(&TSX, text, 4), None);
+}
+
+#[test]
+fn a_prop_of_the_child_moves_a_jsx_pin_and_a_sibling_after_it_or_a_reformat_does_not() {
+    moves(&TSX, CARD, &CARD.replace("limit={500}", "limit={1000}"), 4);
+    moves(&TSX, CARD, &CARD.replace("<Approve ", "<Reject "), 4);
+    stays(&TSX, CARD, &CARD.replace("thanks", "bye"), 4);
+    stays(
+        &TSX,
+        CARD,
+        &CARD.replace(
+            "<Footer note=\"thanks\" />",
+            "<Footer note=\"thanks\" />\n      <Extra />",
+        ),
+        4,
+    );
+    let reformatted = CARD.replace(
+        "<Approve user={user} limit={500} />",
+        "<Approve\n        user={user}\n        limit={500}\n      />",
+    );
+    stays(&TSX, CARD, &reformatted, 4);
+    // A JSX comment elsewhere in the function is a comment: it moves no pin.
+    let noted = CARD.replace("<div>\n", "<div>\n      {/* a note */}\n");
+    assert_eq!(pair(&TSX, CARD, 4), pair(&TSX, &noted, 5));
+}

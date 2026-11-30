@@ -40,7 +40,11 @@ fn commit(dir: &Path, msg: &str) {
 }
 
 fn json(dir: &Path, args: &[&str]) -> serde_json::Value {
-    let out = run(dir, args).success();
+    let mut args = args.to_vec();
+    if !args.contains(&"--json") {
+        args.push("--json");
+    }
+    let out = run(dir, &args).success();
     serde_json::from_slice(&out.get_output().stdout)
         .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.get_output().stdout)))
 }
@@ -1378,6 +1382,53 @@ fn nested_lib(root: &Path) -> String {
     law_of(root, "lib/docs/decisions/lib.md")
 }
 
+/// A shared cause in a nested project names `accept` of exactly its readers with `-C` of their
+/// project, run from the workspace root, and that command re-pins them.
+#[test]
+fn a_shared_cause_in_a_nested_project_names_its_readers_with_their_project() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let block = read(root, "AGENTS.md");
+    write(root, "lib/AGENTS.md", &block);
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        "**§ +lib Lib law holds.**\n\n- (a) One.\n\n- (b) Two.\n",
+    );
+    write(
+        root,
+        "lib/src/l.rs",
+        "pub fn one() -> u32 {\n    // § +lib.a\n    go() + 1\n}\n\npub fn two() -> u32 {\n    // § +lib.b\n    go() + 2\n}\n\nfn go() -> u32 {\n    1\n}\n",
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    run(root, &["check", "--all"]).success();
+    commit(root, "nested project");
+    let lib = law_of(root, "lib/docs/decisions/lib.md");
+    let code = read(root, "lib/src/l.rs");
+    write(root, "lib/src/l.rs", &code.replace("    1\n}", "    3\n}"));
+    let diff = json(root, &["diff", "--json", "--all", "HEAD"]);
+    let shared = diff["shared"].as_array().unwrap();
+    assert_eq!(shared.len(), 1, "{diff}");
+    assert_eq!(
+        shared[0]["accept"],
+        serde_json::json!([format!("silcrow -C lib accept {lib}.a {lib}.b")]),
+        "{diff}"
+    );
+    run(
+        root,
+        &[
+            "-C",
+            "lib",
+            "accept",
+            &format!("{lib}.a"),
+            &format!("{lib}.b"),
+            "--write",
+        ],
+    )
+    .success();
+    run(root, &["check", "--all"]).success();
+}
+
 #[test]
 fn diff_all_reads_every_project_from_the_root_with_qualified_ids() {
     let (dir, id) = closed_tree();
@@ -2376,6 +2427,18 @@ fn check_names_what_moved_under_a_drifted_pin_since_the_commit_that_holds_it() {
             "{line}"
         );
     }
+    let out = run(root, &["check", "--json"]).failure();
+    let report: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    let finding = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["address"] == format!("{id}.a"))
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(
+        finding["cause"], "the followed callee `retry` in src/lib.rs reads otherwise",
+        "{report}"
+    );
     write(
         root,
         "src/lib.rs",
@@ -2538,5 +2601,168 @@ fn a_comparison_across_the_rename_reads_the_base_block_in_its_old_names() {
         addresses(&group(&diff, "deleted"), "deleted"),
         vec![id.clone(), format!("{id}.a"), format!("{id}.b")],
         "{diff}"
+    );
+}
+
+/// One callee two laws follow, and a third whose own span changed too, is shown once as a
+/// shared cause naming each pin, each place refers to it, JSON carries the grouping, and
+/// `accept --drifted --path` re-pins the pins that follow it and leaves a drift of another cause
+/// in another file.
+#[test]
+fn a_callee_several_laws_follow_is_shown_once_as_a_shared_cause() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "docs/decisions/rules.md",
+        "## Rules\n\n**§ +one The first rule holds.**\n\n**§ +two The second rule holds.**\n\n**§ +three The third rule holds.**\n\n**§ +four The fourth rule holds.**\n",
+    );
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn first(x: u32) -> u32 {\n    // § +one\n    helper(x) + 1\n}\n\npub fn second(x: u32) -> u32 {\n    // § +two\n    helper(x) * 3\n}\n\npub fn third(x: u32) -> u32 {\n    // § +three\n    helper(x) - 1\n}\n\nfn helper(x: u32) -> u32 {\n    x * 2\n}\n",
+    );
+    // A pin in the file `--path` names is taken whatever moved it, so the other cause sits apart.
+    write(
+        root,
+        "src/four.rs",
+        "pub fn fourth(x: u32) -> u32 {\n    // § +four\n    x + 7\n}\n",
+    );
+    git(root, &["init", "-b", "main", "--template="]);
+    run(root, &["install", "--write"]).success();
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    commit(root, "init");
+    let lib = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &lib.replace("x * 2", "x * 4")
+            .replace("helper(x) - 1", "helper(x) - 2"),
+    );
+    let four = read(root, "src/four.rs");
+    write(root, "src/four.rs", &four.replace("x + 7", "x + 8"));
+    let review =
+        String::from_utf8(run(root, &["diff", "--md"]).get_output().stdout.clone()).unwrap();
+    assert!(review.contains("## Shared causes"), "{review}");
+    assert!(
+        review.contains("### Shared cause 1: followed callee `helper` in `src/lib.rs`"),
+        "{review}"
+    );
+    assert_eq!(review.matches("+    x * 4").count(), 1, "{review}");
+    assert_eq!(
+        review.matches("shared cause 1 above").count(),
+        3,
+        "{review}"
+    );
+    assert!(review.contains("whose own span changed too"), "{review}");
+    assert!(review.contains("helper(x) - 2"), "{review}");
+    let diff = json(root, &["diff", "--json"]);
+    let shared = diff["shared"].as_array().unwrap();
+    assert_eq!(shared.len(), 1, "{diff}");
+    assert_eq!(shared[0]["name"], "helper", "{diff}");
+    let readers: Vec<&str> = shared[0]["readers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["address"].as_str().unwrap())
+        .collect();
+    assert_eq!(readers.len(), 3, "{diff}");
+    // The command names exactly the readers, never the fourth law whose drift has another
+    // cause.
+    let command = format!("silcrow accept {}", readers.join(" "));
+    assert_eq!(shared[0]["accept"], serde_json::json!([command]), "{diff}");
+    assert!(review.contains(&format!("    {command}\n")), "{review}");
+    let callees: Vec<&serde_json::Value> = diff["laws"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|law| law["sentence"]["locations"].as_array().unwrap())
+        .flat_map(|location| location["callees"].as_array().unwrap())
+        .collect();
+    assert_eq!(callees.len(), 3, "{diff}");
+    assert!(
+        callees
+            .iter()
+            .all(|c| c["shared"] == 0 && c.get("new").is_none()),
+        "{diff}"
+    );
+    let summary = root.join("summary.md");
+    let compared = common::silcrow()
+        .current_dir(root)
+        .env("GITHUB_STEP_SUMMARY", &summary)
+        .args(["check", "--base", "main"])
+        .assert();
+    let printed = String::from_utf8(compared.get_output().stdout.clone()).unwrap();
+    let appended = fs::read_to_string(&summary).unwrap();
+    for text in [&printed, &appended] {
+        assert!(
+            text.contains("- shared cause 1: followed callee `helper` in `src/lib.rs`, 3 pin(s)"),
+            "{text}"
+        );
+        assert_eq!(text.matches("+    x * 4").count(), 1, "{text}");
+    }
+    fs::remove_file(&summary).unwrap();
+    run(
+        root,
+        &["accept", "--drifted", "--path", "src/lib.rs", "--write"],
+    )
+    .success();
+    let checked = run(root, &["check"]).failure();
+    let out = String::from_utf8(checked.get_output().stdout.clone()).unwrap();
+    assert_eq!(out.matches("changed since its pin").count(), 1, "{out}");
+    assert!(out.contains("src/four.rs:2:"), "{out}");
+}
+
+/// A YAML pin reads the keys, the scalar entries and the item positions above its span:
+/// `check` names them as the cause, `diff` shows the change under the law with that reason and
+/// nothing under no law, and `list --path` names the pin for those lines.
+#[test]
+fn a_yaml_key_above_a_span_is_a_read_of_its_pin() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let note = read(root, "docs/decisions/graph.md");
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &format!("{note}\n- (c) C.\n"),
+    );
+    let pod = format!("spec:\n  containers:\n    - name: app\n      securityContext:\n        # § {id}.c\n        privileged: false\n");
+    write(root, "k8s/pod.yaml", &pod);
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    commit(root, "pod");
+    let pinned = read(root, "k8s/pod.yaml");
+    for edit in [
+        pinned.replace("securityContext:", "securityContextX:"),
+        pinned.replace("    - name: app\n", "    - name: init\n    - name: app\n"),
+        pinned.replace("name: app", "name: api"),
+    ] {
+        write(root, "k8s/pod.yaml", &edit);
+        run(root, &["check"])
+            .failure()
+            .stdout(predicate::str::contains(
+                "a key or an entry above it reads otherwise",
+            ));
+        let diff = json(root, &["diff", "HEAD", "--json"]);
+        assert_eq!(diff["laws"].as_array().unwrap().len(), 1, "{diff}");
+        assert_eq!(diff["ungoverned"], serde_json::json!([]), "{diff}");
+        let review = String::from_utf8(
+            run(root, &["diff", "HEAD", "--md"])
+                .get_output()
+                .stdout
+                .clone(),
+        )
+        .unwrap();
+        assert!(
+            review.contains("the digest reads the keys and entries above the span, which changed"),
+            "{review}"
+        );
+    }
+    write(root, "k8s/pod.yaml", &pinned);
+    let listed = json(root, &["list", "--path", "k8s/pod.yaml:4", "--json"]);
+    assert_eq!(
+        listed["laws"][0]["markers"][0]["reads"], "above",
+        "{listed}"
     );
 }

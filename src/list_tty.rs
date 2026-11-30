@@ -31,7 +31,7 @@ fn usable_cols(reported: Option<usize>) -> usize {
 }
 
 pub fn page(text: &str) -> Result<()> {
-    // § kf718b2g7.a@jzx92
+    // § kf718b2g7.a@s2tf1
     if !should_page(text) {
         print!("{text}");
         return Ok(());

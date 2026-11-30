@@ -64,6 +64,10 @@ A remint moves the address that every pin of the law hashes, so each of those pi
 
 Example, context only: Alice fixes "bloqué" to "bloquer" in a carrying sentence, runs `silcrow accept s4w9k2nab`, and commits once. The CLI wrote the new id in the note and in every pointer, and re-pinned their spans.
 
+Each call reads the whole tree, minutes in a large repository, so a change that drifted many pins is accepted in one call. A partial write would leave the writer to sort what was taken from what was not, so a failing address writes nothing. A remint or a removal changes the ids the other addresses name, so it stays a call of its own.
+
+A refactor in a large repository can drift dozens of pins across several projects, and copying each address from `check` adds no reading. The reading is `diff`, and a comparing `check` names every re-pin for the person who merges, so taking every drifted pin at once is as visible as taking them one by one. In a repository that carries drift nobody has read yet, an agent that changed a few files approves the drift those files caused, and a pin left drifted by someone else is not its to take, so the files it touched choose the pins, by what each pin reads, as `check` reads a change.
+
 **§ <a id="xnsbksxv6">xnsbksxv6</a> `silcrow accept` takes a law or a clause as it now stands: it remints a law whose carrying sentence moved, rewrites every pointer to the old id, and re-pins the markers of the address.**
 
 - (a) A pointer is a code marker, a documentation marker or a cite that names the id, anywhere in the change.
@@ -72,11 +76,19 @@ Example, context only: Alice fixes "bloqué" to "bloquer" in a carrying sentence
 
 - (c) `accept` is for form: the decision stays and its words change. A change of sense is a new clause, or a strike and a successor.
 
-- (d) `accept` re-pins in the current project alone: on a law every pin of it, its clause markers included, naming each, and on a clause the pins of that clause. It never remints the law of another project, and no other verb re-pins a drifted pin.
+- (d) `accept` re-pins in the current project alone, but `--drifted --all`, which re-pins in every project as (h) says: on a law every pin of it, its clause markers included, naming each, and on a clause the pins of that clause. It never remints the law of another project, and no other verb re-pins a drifted pin.
 
 - (e) A remint, by `accept` or `fix --remint`, re-pins each pin that held under the sentence `HEAD` declares and whose only moved input is the reminted address or a cite of the old id, in every project whose pointers it rewrites. Every other drifted pin stays drifted, but those (d) re-pins.
 
 - (f) When a pin of the address still drifts, `accept` writes what it can, names each drifting marker, and fails.
+
+- (g) `accept` takes several addresses and re-pins them in one reading of the tree, an address given twice counting once. When one of them fails, or would remint or remove a law, which is accepted alone, it names that address and writes nothing for any.
+
+- (h) `accept --drifted` takes every address with a drifted pin in the project, or with `--all` in every project that is not external, names each pin it re-pins with its address, and writes nothing for any project when one address fails, as several addresses do.
+
+- (i) `accept --drifted --path <file>`, repeatable and refused as `check --path` refuses a path, re-pins only the drifted pins that read one of those files, as [kv22y3ap6.k](contract.md#kv22y3ap6) defines the files a pin reads, no other pin of their addresses, and writes nothing when one address fails, as (h) does.
+
+- (j) `accept --drifted` plans the re-pins of every project before it writes a file. A write the disk refuses stops it and fails: each file written before it holds its new pins, every other file is as it was, and `check` names the drift left.
 
 ## Aliases
 

@@ -28,7 +28,7 @@ const ADDRESS_END: &str = r"(?:\s|\*/|-->|$)";
 const BOM: &str = r"\x{FEFF}?";
 
 pub static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § xs2e8kj86@wkfmj
+    // § xs2e8kj86@9wkvc
     Regex::new(&format!(
         r"(?m)^{BOM}\s*(?://|\{{/\*|/\*|#|--|<!--)\s*§\s*(?:({PROJECTPATH}):)?({ID_READ})(?:\.([a-z]+))?(?:@({DIGEST_READ}))?{ADDRESS_END}"
     ))
@@ -36,7 +36,7 @@ pub static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub static END_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § rr512n5e2.b@r0acq
+    // § rr512n5e2.b@7ktyf
     Regex::new(&format!(
         r"^{BOM}\s*(?://|\{{/\*|/\*|#|--|<!--)\s*§\s*end\s+(?:({PROJECTPATH}):)?({ID_READ})(?:\.([a-z]+))?{ADDRESS_END}"
     ))
@@ -64,7 +64,7 @@ const ONE_OPEN: &str = r"^\x{FEFF}?\s*(?://|\{/\*|/\*|#|--|<!--)\s*§\s*one\s+";
 /// A `§ one` marker: a list of addresses, each with its own digest, that pins the statement or
 /// member below it.
 pub static ONE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § xs2e8kj86.h@38mcf
+    // § xs2e8kj86.h@7edjz
     let e = entry(false);
     Regex::new(&format!(r"{ONE_OPEN}({e}(?:\s*,\s*{e})*){ADDRESS_END}")).expect("one regex")
 });
@@ -133,11 +133,13 @@ pub fn opens_like_a_marker(comment: &str) -> bool {
     COMMENT_MARKER_RE.is_match(comment)
 }
 
-/// How a file holds a marker: code in a comment of its language, Markdown in an HTML comment,
-/// and MDX, Markdown whose compiler refuses an HTML comment, in either or in `{/* */}`.
+/// How a file holds a marker: code in a comment of its language, JSX also in the comment of an
+/// expression container `{/* */}` among the children of an element, Markdown in an HTML
+/// comment, and MDX, Markdown whose compiler refuses an HTML comment, in either or in `{/* */}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialect {
     Code,
+    Jsx,
     Markdown,
     Mdx,
 }
@@ -147,20 +149,23 @@ impl Dialect {
         match crate::span_lang::lang_for_path(path) {
             Some(lang) if lang.mdx => Dialect::Mdx,
             Some(lang) if lang.id == "markdown" => Dialect::Markdown,
+            Some(lang) if matches!(lang.id, "tsx" | "javascript") => Dialect::Jsx,
             _ => Dialect::Code,
         }
     }
 
     pub fn is_markdown(self) -> bool {
-        self != Dialect::Code
+        matches!(self, Dialect::Markdown | Dialect::Mdx)
     }
 
     /// Whether a marker or an end may open with `wrapper`, the comment that opens its line.
     pub fn opens_with(self, wrapper: &str) -> bool {
-        // § xs2e8kj86.i@v1qg0
+        // § xs2e8kj86.i@h7ps0
         match self {
             // In code `{/*` opens a JSX expression around a comment, not a comment.
             Dialect::Code => !wrapper.starts_with("{/*"),
+            // § one xs2e8kj86.m@8rhfq
+            Dialect::Jsx => true,
             // A line that opens with `#` there is a heading.
             Dialect::Markdown => wrapper.starts_with("<!--"),
             Dialect::Mdx => wrapper.starts_with("<!--") || wrapper.starts_with("{/*"),
@@ -215,7 +220,7 @@ pub fn trailing_lines(dialect: Dialect, text: &str, literals: &[(usize, usize)])
 
 /// A line that opens like a marker or an end and is neither.
 pub fn looks_like_a_marker(line: &str) -> bool {
-    // § xs2e8kj86.b@ryctj
+    // § xs2e8kj86.b@g3xkk
     block_closed(line)
         && ((MARKER_LIKE_RE.is_match(line) && !MARKER_RE.is_match(line) && !END_RE.is_match(line))
             || (ONE_LIKE_RE.is_match(line) && !ONE_ANY_RE.is_match(line)))
@@ -281,7 +286,7 @@ pub fn canonical_line(line: &str) -> String {
 
 /// Explicit span ends in one file. `pairs` maps a marker line to the line of the `end`
 /// that closes it; `orphans` are `end` lines with no marker of their address above.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ends {
     pub pairs: std::collections::BTreeMap<usize, usize>,
     pub orphans: Vec<(usize, String)>,
@@ -301,7 +306,7 @@ pub fn explicit_ends(markdown: bool, text: &str) -> Ends {
 
 /// The explicit ends of `text`, reading no marker and no end on a line `unmarked` holds.
 pub fn explicit_ends_in(unmarked: &[bool], text: &str) -> Ends {
-    // § rr512n5e2.b@bdgsf
+    // § rr512n5e2.b@9er9y
     let mut open: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
     let mut ends = Ends::default();
     let mut one = std::collections::HashSet::new();
@@ -337,7 +342,9 @@ pub fn explicit_ends_in(unmarked: &[bool], text: &str) -> Ends {
     ends
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct MarkerAddr {
     /// The project path of a qualified marker, `<projectpath>:<id>`. `None` is the current project.
     pub project: Option<String>,
@@ -375,11 +382,18 @@ impl MarkerAddr {
 /// The comment that opens a marker in a file of this extension, and what closes it. `None` for a
 /// language whose line comment no marker wrapper is.
 pub fn wrapper_for(path: &std::path::Path) -> Option<(&'static str, &'static str)> {
+    // A file name alone picks these grammars, `Dockerfile` or `tsconfig.json`.
+    match crate::span_lang::lang_for_path(path).map(|lang| lang.id) {
+        Some("dockerfile") => return Some(("#", "")),
+        Some("jsonc") => return Some(("//", "")),
+        _ => {}
+    }
     Some(match path.extension()?.to_str()? {
         "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "go" | "c" | "h" | "cc" | "cpp"
-        | "hpp" | "java" | "kt" | "swift" | "cs" | "scala" | "dart" | "php" | "cedar" => ("//", ""),
+        | "hpp" | "java" | "kt" | "swift" | "cs" | "scala" | "dart" | "php" | "cedar"
+        | "prisma" | "jsonc" | "json5" => ("//", ""),
         "py" | "sh" | "bash" | "zsh" | "rb" | "pl" | "r" | "yaml" | "yml" | "toml" | "hcl"
-        | "tf" | "tfvars" | "nix" | "ex" | "exs" => ("#", ""),
+        | "tf" | "tfvars" | "nix" | "ex" | "exs" | "dockerfile" | "containerfile" => ("#", ""),
         "sql" | "lua" | "hs" => ("--", ""),
         "html" | "htm" | "xml" | "vue" | "svelte" => ("<!--", " -->"),
         "css" => ("/*", " */"),

@@ -435,7 +435,7 @@ impl World {
     }
 
     fn expect_register(&self, t: &Tree) -> Res<()> {
-        let out = self.must(&["list", "--long"])?;
+        let out = self.must(&["list", "--long", "--json"])?;
         let json = &out[out.find('{').ok_or("list printed no JSON")?..];
         let json = &json[..=json.rfind('}').ok_or("list printed no JSON")?];
         let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("list: {e}"))?;

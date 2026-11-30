@@ -1,7 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use tree_sitter::Node;
 
 use crate::policy::TestPaths;
@@ -9,13 +11,13 @@ use crate::span::{CodeFile, SpanMarker};
 use crate::span_lang::{self, encode_digest, LangSpec};
 use crate::walk;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeclMark {
     Technical,
     Functional,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CallMark {
     Skip,
     Follow,
@@ -35,7 +37,7 @@ pub fn decide_follow(
     call: Option<CallMark>,
     boundary: bool,
 ) -> FollowDecision {
-    // § jncrstyg1.d@dcn8g
+    // § jncrstyg1.d@8k7nm
     if !in_tree {
         return FollowDecision::Stop;
     }
@@ -94,8 +96,26 @@ fn mark_payload(line: &str) -> Option<&str> {
     body.strip_prefix("silcrow:")
 }
 
+/// The Levenshtein distance between `a` and `b`, by characters.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let next = (diagonal + usize::from(ca != cb))
+                .min(row[j] + 1)
+                .min(row[j + 1] + 1);
+            diagonal = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
+}
+
 /// A body a span may follow: a function, a class, a constant or an enum of the project.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct FnRec {
     path: PathBuf,
     start: usize,
@@ -110,7 +130,8 @@ struct FnRec {
     decl: Option<DeclMark>,
     shape: String,
     boundary: bool,
-    lang: &'static str,
+    #[serde(with = "family_name")]
+    lang: Family,
     /// The class, `impl`, trait or TypeScript namespace it sits in, by name, which a qualifier
     /// restricts a call to.
     owner: Option<String>,
@@ -131,7 +152,7 @@ struct FnRec {
     names_at: Vec<usize>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Kind {
     Function,
     /// A constant, a `static`, a class attribute or a top-level variable.
@@ -143,7 +164,7 @@ enum Kind {
 /// The two kinds of test code: a file its path names test code, and a Rust item compiled only
 /// for tests. Each reaches the code of the project that is not test code, and test code of its
 /// own kind only: a Rust integration test is another crate than the unit tests.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum TestCode {
     Dir,
     Cfg,
@@ -197,7 +218,7 @@ struct SpanRec {
     prefix: Vec<span_lang::Stretch>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct CallRec {
     path: PathBuf,
     start: usize,
@@ -206,7 +227,8 @@ struct CallRec {
     /// The qualifier of a scoped call, `a::b` of `a::b::f()` or `m` of `m.f()`, empty for a bare one.
     scope: Vec<String>,
     mark: Option<CallMark>,
-    lang: &'static str,
+    #[serde(with = "family_name")]
+    lang: Family,
     /// A name read rather than a call.
     value: bool,
     /// A name of a refutable Rust pattern, which reads only a constant or a `static`.
@@ -223,26 +245,33 @@ struct CallRec {
     callees: Vec<usize>,
 }
 
-/// An import or `use` line, by its byte range, its text with whitespace collapsed, and the
-/// names it spells.
-#[derive(Debug, Clone)]
+/// An import or `use` line, by its byte range, the import of each name it holds, and the names
+/// it spells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct ImportLine {
-    text: String,
+    units: Vec<ImportUnit>,
     /// The bytes of the statement in its file.
     bytes: (usize, usize),
     names: BTreeSet<String>,
     binds: Vec<Bind>,
 }
 
+/// The import of one name of an import line, as its tokens, and the names it spells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct ImportUnit {
+    text: String,
+    names: BTreeSet<String>,
+}
+
 /// A name an import line binds, with where its text says the name comes from.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Bind {
     name: String,
     origin: Origin,
 }
 
 /// Where an import line says a name comes from, by its text.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Origin {
     /// A Rust `use` path, by its first segment.
     Root(String),
@@ -272,7 +301,7 @@ const STD_ROOTS: [&str; 3] = ["std", "core", "alloc"];
 /// Whether the follow index reads the file at `rel`: a code file a tested grammar reads, or a
 /// `Cargo.toml`, whose crate names tell a workspace path from a dependency's.
 pub fn reads_path(rel: &Path) -> bool {
-    // § d1bc2zca5.d@080dj
+    // § d1bc2zca5.d@9hssv
     // A data file the code reads at run time is none of these, so no call reaches it.
     span_lang::lang_for_path(rel).is_some()
         || rel
@@ -285,6 +314,10 @@ pub struct FollowIndex {
     functions: Vec<FnRec>,
     calls: Vec<CallRec>,
     spans: Vec<SpanRec>,
+    /// Indices into `spans` by file, in index order.
+    spans_in: HashMap<PathBuf, Vec<usize>>,
+    /// Built on the first drift notice, which a clean tree never asks for.
+    span_edges: OnceLock<SpanEdges>,
     /// Per body, the callers that would follow it were it not a boundary.
     callers: Vec<BTreeSet<usize>>,
     /// Per body, the bodies it follows, and the callers that follow it.
@@ -306,6 +339,12 @@ pub struct FollowIndex {
     /// The reads that denote nothing and name a token of a swallowed item, which the calls
     /// leave out.
     unbound: Vec<CallRec>,
+}
+
+#[derive(Debug, Default)]
+struct SpanEdges {
+    calls: Vec<Vec<(usize, bool, bool)>>,
+    calling: Vec<Vec<usize>>,
 }
 
 /// A top-level item whose parse error may have swallowed the code after it.
@@ -341,7 +380,7 @@ pub struct Broken {
 impl FollowIndex {
     /// Every file of the tree the index reads, with its text.
     pub fn sources(root: &Path) -> Result<Vec<(PathBuf, String)>> {
-        // § pyw49tg9j.h@hd692
+        // § pyw49tg9j.h@4wptp
         let mut files = Vec::new();
         for path in walk::code_files(root)? {
             if !reads_path(&path) {
@@ -365,23 +404,124 @@ impl FollowIndex {
 
     /// The index over files a run already read and parsed.
     pub fn from_files(files: &[CodeFile], tests: &TestPaths) -> Self {
+        // Unit tests ask for the closure of any stretch, not only of a marker's span.
+        Self::build(files, tests, cfg!(test))
+    }
+
+    /// The index, reading the calls of every file when `every` asks, and otherwise only those a
+    /// pin reads: both answer alike for every span of the tree.
+    fn build(files: &[CodeFile], tests: &TestPaths, every: bool) -> Self {
         let test_rows = crate::span::test_rows(files);
         let cfg_rows = crate::span::cfg_rows(files);
         let rows = |table: &BTreeMap<PathBuf, Vec<(usize, usize)>>, f: &CodeFile| {
             table.get(&f.rel).cloned().unwrap_or_default()
         };
-        let parts = crate::par::map(
-            files.iter().collect(),
-            |f| f.text.len(),
-            |f| {
-                FileNodes::of(
-                    f,
-                    rows(&test_rows, f),
-                    rows(&cfg_rows, f),
-                    tests.holds(&f.rel),
-                )
-            },
+        let analyse = |(f, calls): (&CodeFile, bool)| {
+            let (test, cfg, in_tests) =
+                (rows(&test_rows, f), rows(&cfg_rows, f), tests.holds(&f.rel));
+            // § faq86xmas.a@xrn2y
+            f.memo(&("file nodes", &test, &cfg, in_tests, calls), || {
+                FileNodes::of(f, test.clone(), cfg.clone(), in_tests, calls)
+            })
+        };
+        // Every declaration is read, since any name may denote it. The calls of a file are
+        // read only when a pin reads them: it holds a marker or a follow mark, or a pin
+        // follows a body of it. Each round reads the files the last one reached.
+        let mut read: Vec<bool> = files
+            .iter()
+            .map(|f| every || !f.span_markers().is_empty() || f.text.contains("silcrow:"))
+            .collect();
+        // Reading more files than the rounds reach changes no answer, so the files the last
+        // run reached start this one, which then needs a round or none.
+        let seeds: Vec<&Path> = files
+            .iter()
+            .zip(&read)
+            .filter(|&(_, &r)| r)
+            .map(|(f, _)| f.rel.as_path())
+            .collect();
+        let hint = format!(
+            "follow reads {}",
+            blake3::hash(format!("{seeds:?}").as_bytes())
         );
+        let hinted: HashSet<PathBuf> = crate::cache::hint(&hint)
+            .and_then(|bytes| bincode::deserialize(&bytes).ok())
+            .unwrap_or_default();
+        for (r, f) in read.iter_mut().zip(files) {
+            *r |= hinted.contains(&f.rel);
+        }
+        let mut parts = crate::par::map(
+            files.iter().zip(read.iter().copied()).collect(),
+            |(f, _)| f.text.len(),
+            analyse,
+        );
+        let at: HashMap<&Path, usize> = files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.rel.as_path(), i))
+            .collect();
+        let mut shared = None;
+        loop {
+            let mut index = Self::assemble(files, parts.clone(), &mut shared);
+            let reached = match every {
+                true => vec![true; index.functions.len()],
+                false => index.reached(),
+            };
+            let pending: BTreeSet<usize> = reached
+                .iter()
+                .enumerate()
+                .filter(|&(_, &r)| r)
+                .map(|(i, _)| at[index.functions[i].path.as_path()])
+                .filter(|&i| !read[i])
+                .collect();
+            if pending.is_empty() {
+                let reads: HashSet<PathBuf> = reached
+                    .iter()
+                    .zip(&index.functions)
+                    .filter(|&(&r, _)| r)
+                    .map(|(_, rec)| rec.path.clone())
+                    .collect();
+                if reads != hinted {
+                    if let Ok(bytes) = bincode::serialize(&reads) {
+                        crate::cache::set_hint(&hint, &bytes);
+                    }
+                }
+                index.hash_supernodes(files, &reached);
+                return index;
+            }
+            let redone = crate::par::map(
+                pending.iter().map(|&i| (&files[i], true)).collect(),
+                |(f, _)| f.text.len(),
+                analyse,
+            );
+            for (i, part) in pending.into_iter().zip(redone) {
+                read[i] = true;
+                parts[i] = part;
+            }
+        }
+    }
+
+    /// The bodies a span follows, directly or through followed calls: the only ones whose
+    /// hash a pin reads.
+    fn reached(&self) -> Vec<bool> {
+        let mut seen = vec![false; self.functions.len()];
+        let mut queue: Vec<usize> = self
+            .spans
+            .iter()
+            .flat_map(|z| self.followed_from(&z.path, z.start, z.end, &[], &z.prefix))
+            .collect();
+        while let Some(i) = queue.pop() {
+            if !std::mem::replace(&mut seen[i], true) {
+                queue.extend(self.adj[i].iter().copied());
+            }
+        }
+        seen
+    }
+
+    fn assemble(
+        files: &[CodeFile],
+        parts: Vec<Option<FileNodes>>,
+        shared: &mut Option<(HashMap<PathBuf, Vec<ImportLine>>, Outside)>,
+    ) -> Self {
         let mut functions: Vec<FnRec> = Vec::new();
         let mut calls: Vec<CallRec> = Vec::new();
         let mut imports = HashMap::new();
@@ -391,13 +531,14 @@ impl FollowIndex {
         let mut calls_in: HashMap<PathBuf, Vec<usize>> = HashMap::new();
         let mut parsed = Vec::new();
         let mut swallowed = Vec::new();
+        let mut carriers = Vec::new();
         for (file, part) in files.iter().zip(parts) {
             let Some(mut part) = part else {
                 continue;
             };
-            if let (Some(tree), Some(lang)) = (&file.tree, file.lang) {
+            if let Some(lang) = file.lang {
                 swallowed.extend(
-                    span_lang::swallowing_items(&file.text, tree)
+                    file.swallowing_items()
                         .into_iter()
                         .map(|(start, end, line)| Swallowed {
                             path: file.rel.clone(),
@@ -407,13 +548,8 @@ impl FollowIndex {
                         }),
                 );
             }
-            if let Some(tree) = &file.tree {
-                for rec in &mut part.functions {
-                    rec.broken = rec
-                        .reads
-                        .iter()
-                        .find_map(|&(s, e)| span_lang::hiding_error_line(&file.text, tree, s, e));
-                }
+            for rec in &mut part.functions {
+                rec.broken = rec.reads.iter().find_map(|&(s, e)| file.hiding_error(s, e));
             }
             let spans_of: Vec<(usize, usize)> = part
                 .functions
@@ -437,6 +573,11 @@ impl FollowIndex {
             mark_errors.extend(part.mark_errors);
             imports.insert(path.to_path_buf(), part.imports);
             spans.extend(part.spans.into_iter().map(|z| (path.to_path_buf(), z)));
+            carriers.extend(
+                part.carriers
+                    .iter()
+                    .map(|&(s, e)| (path.to_path_buf(), s, e)),
+            );
             parsed.push((path.to_path_buf(), part.calls));
         }
         // Every free name of every file is a candidate read: keep those a body of the project
@@ -465,22 +606,33 @@ impl FollowIndex {
             calls.extend(part);
         }
         let spans = mark_boundaries(&mut functions, &fns_in, spans);
+        let mut spans_in: HashMap<PathBuf, Vec<usize>> = HashMap::new();
+        for (i, z) in spans.iter().enumerate() {
+            spans_in.entry(z.path.clone()).or_default().push(i);
+        }
         let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for (idx, rec) in functions.iter().enumerate() {
             by_name.entry(rec.name.as_str()).or_default().push(idx);
         }
-        resolve_aliases(files, &mut imports);
-        let outside = Outside::of(files, &imports, &functions);
+        // They read the declarations and the import lines alone, which every round reads alike.
+        let (imports, outside) = &*shared.get_or_insert_with(|| {
+            resolve_aliases(files, &mut imports);
+            let outside = Outside::of(files, &imports, &functions);
+            (imports, outside)
+        });
+        let imports = imports.clone();
         let lookup = Lookup {
             functions: &functions,
             by_name: &by_name,
             imports: &imports,
-            outside: &outside,
+            outside,
         };
-        for call in &mut calls {
-            call.callees = callees_of(&lookup, call);
+        let resolved =
+            crate::par::map_many(calls.iter().collect(), |call| callees_of(&lookup, call));
+        for (call, callees) in calls.iter_mut().zip(resolved) {
+            call.callees = callees;
         }
-        mark_errors.extend(unresolved_marks(files, &calls));
+        mark_errors.extend(pass_marks(files, &lookup, &mut calls, &calls_in, &carriers));
 
         let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); functions.len()];
         let mut callers: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); functions.len()];
@@ -494,7 +646,7 @@ impl FollowIndex {
                 }
             }
         };
-        // § kv22y3ap6.d@jxctd
+        // § kv22y3ap6.d@xfmby
         // A function owns the calls it holds outside the functions nested in it, and those of
         // its attributes; a class every call in what it reads; a constant or an enum those of
         // its declaration alone, so two constants one statement names do not join one cycle.
@@ -539,7 +691,7 @@ impl FollowIndex {
         for (idx, &scc) in scc_of.iter().enumerate() {
             members[scc].push(idx);
         }
-        // § d1bc2zca5.a@4zfqz
+        // § d1bc2zca5.a@804q3
         for group in &mut members {
             group.sort_by_key(|&i| (path_key(&functions[i].path), functions[i].start));
         }
@@ -554,10 +706,12 @@ impl FollowIndex {
             }
         }
 
-        let mut index = Self {
+        Self {
             functions,
             calls,
             spans,
+            spans_in,
+            span_edges: OnceLock::new(),
             callers,
             adj,
             followers,
@@ -571,14 +725,13 @@ impl FollowIndex {
             imports,
             swallowed,
             unbound,
-        };
-        index.hash_supernodes(files);
-        index
+        }
     }
 
-    /// Hashes every body's shape and every supernode, callees first: a followed call names
-    /// its callee by the supernode hash it enters by, so a callee is hashed before its callers.
-    fn hash_supernodes(&mut self, files: &[CodeFile]) {
+    /// Hashes the shape of every body `reached` holds and every supernode of them, callees
+    /// first: a followed call names its callee by the supernode hash it enters by, so a callee
+    /// is hashed before its callers. A body no span follows is read by no pin.
+    fn hash_supernodes(&mut self, files: &[CodeFile], reached: &[bool]) {
         let by_path: HashMap<&Path, &CodeFile> =
             files.iter().map(|f| (f.rel.as_path(), f)).collect();
         // Tarjan numbers a supernode after every supernode it reaches, so each level only
@@ -598,7 +751,8 @@ impl FollowIndex {
             }
             by_level[at].push(scc);
         }
-        for sccs in by_level {
+        for mut sccs in by_level {
+            sccs.retain(|&scc| self.members[scc].iter().any(|&i| reached[i]));
             let jobs: Vec<usize> = sccs
                 .iter()
                 .flat_map(|&scc| self.members[scc].iter().copied())
@@ -632,7 +786,7 @@ impl FollowIndex {
     /// The shape of the body `idx`, the walk of the stretches it reads with every followed
     /// call named by its callee's supernode hash.
     fn record_shape(&self, file: &CodeFile, idx: usize) -> String {
-        let (Some(lang), Some(tree)) = (file.lang, &file.tree) else {
+        let Some(lang) = file.lang.filter(|_| file.parsed()) else {
             return String::new();
         };
         let rec = &self.functions[idx];
@@ -645,23 +799,31 @@ impl FollowIndex {
             let calls = self.span_calls(&rec.path, start, end, &[]);
             tokens.extend(self.tokens_in(calls, own, reach));
         }
-        // § k6rfj5k37.c@pvq3g
+        // § k6rfj5k37.c@zq6ht
         if rec.lang != "bash" {
             for &at in &rec.names_at {
                 tokens.insert(at, "declared".to_string());
             }
         }
         // § end k6rfj5k37.c
-        let parts: Vec<String> = rec
-            .reads
-            .iter()
-            .map(|&(start, end)| {
-                span_lang::callee_shape(lang, &file.text, tree, start, end, &|at| {
-                    tokens.get(&at).cloned()
+        let mut named: Vec<(&usize, &String)> = tokens.iter().collect();
+        named.sort();
+        // § faq86xmas.a@301g7
+        file.memo(&("callee shape", &rec.reads, &named), || {
+            let Some(tree) = file.tree() else {
+                return String::new();
+            };
+            let parts: Vec<String> = rec
+                .reads
+                .iter()
+                .map(|&(start, end)| {
+                    span_lang::callee_shape(lang, &file.text, tree, start, end, &|at| {
+                        tokens.get(&at).cloned()
+                    })
                 })
-            })
-            .collect();
-        parts.join("\n")
+                .collect();
+            parts.join("\n")
+        })
     }
 
     /// What the shape of the span at `start..end` of `path` writes for each name a call or read
@@ -688,7 +850,7 @@ impl FollowIndex {
         own: Option<usize>,
         reach: Option<&BTreeSet<usize>>,
     ) -> HashMap<usize, String> {
-        // § k6rfj5k37.c@j2qty
+        // § k6rfj5k37.c@zwgwj
         let mut out = HashMap::new();
         for call in calls {
             let followed = self.followed_by(call);
@@ -736,17 +898,18 @@ impl FollowIndex {
         }
     }
 
-    /// The import lines of the file of `call` that name one of the names it writes, followed or
+    /// The imports of the file of `call` that name one of the names it writes, followed or
     /// not: an import that rebinds a followed call changes what it runs as well.
     fn import_lines_of(&self, call: &CallRec) -> Vec<String> {
-        // § kv22y3ap6.h@za90m
+        // § kv22y3ap6.h@e5n1k
         let mut out: Vec<String> = self
             .imports
             .get(&call.path)
             .into_iter()
             .flatten()
-            .filter(|line| spells(line, call))
-            .map(|line| line.text.clone())
+            .flat_map(|line| &line.units)
+            .filter(|unit| spells(&unit.names, call))
+            .map(|unit| unit.text.clone())
             .collect();
         out.sort();
         out.dedup();
@@ -767,7 +930,7 @@ impl FollowIndex {
             .get(path)
             .into_iter()
             .flatten()
-            .filter(|line| calls.iter().any(|call| spells(line, call)))
+            .filter(|line| calls.iter().any(|call| spells(&line.names, call)))
             .map(|line| line.bytes)
             .collect()
     }
@@ -775,7 +938,7 @@ impl FollowIndex {
     /// The names a span of the project, or a body it follows, calls or reads, resolved or not:
     /// a declaration of one of them elsewhere changes what the call reads.
     pub fn read_names(&self) -> BTreeSet<String> {
-        // § gx7m90jhm.d@29p79
+        // § pga7yfvm9.d@wbrt6
         let mut out = BTreeSet::new();
         for z in &self.spans {
             out.extend(
@@ -822,7 +985,7 @@ impl FollowIndex {
         end: usize,
         punch: &[(usize, usize)],
     ) -> BTreeMap<String, PathBuf> {
-        // § z0xqn70bp.c@mvgn9
+        // § z0xqn70bp.c@cz1v0
         in_file(&self.calls_in, path)
             .iter()
             .map(|&i| &self.calls[i])
@@ -881,11 +1044,12 @@ impl FollowIndex {
     /// it through followed calls. A span that follows the boundary fails its own pin instead.
     /// Sorted by path and line.
     pub fn caller_laws(&self, path: &Path, line: usize) -> Vec<String> {
-        // § jncrstyg1.b@nchwn
-        let Some(boundary) = self
-            .spans
+        // § jncrstyg1.b@zn092
+        let here = in_file(&self.spans_in, path);
+        let Some(boundary) = here
             .iter()
-            .find(|z| z.path == path && z.line == line)
+            .map(|&i| &self.spans[i])
+            .find(|z| z.line == line)
             .and_then(|z| z.boundary_of)
         else {
             return Vec::new();
@@ -893,8 +1057,9 @@ impl FollowIndex {
         let mut carried: Vec<(String, usize, &str)> = self
             .reaching(boundary)
             .into_iter()
-            .filter(|(z, sees)| !(*sees || (z.path == path && z.line == line)))
-            .map(|(z, _)| (path_key(&z.path), z.line, z.addr.as_str()))
+            .filter(|&(i, sees)| !(sees || (self.spans[i].line == line && here.contains(&i))))
+            .map(|(i, _)| &self.spans[i])
+            .map(|z| (path_key(&z.path), z.line, z.addr.as_str()))
             .collect();
         carried.sort();
         carried.dedup();
@@ -906,8 +1071,8 @@ impl FollowIndex {
 
     /// The spans that reach the function `boundary` where it does not follow, by a call of
     /// their own, outside their nested spans, to it or to a function that reaches it through
-    /// followed calls, each with whether it also follows it.
-    fn reaching(&self, boundary: usize) -> Vec<(&SpanRec, bool)> {
+    /// followed calls, by index, each with whether it also follows it.
+    fn reaching(&self, boundary: usize) -> Vec<(usize, bool)> {
         let up = |from: &BTreeSet<usize>| {
             let mut seen = from.clone();
             let mut queue: Vec<usize> = from.iter().copied().collect();
@@ -925,29 +1090,52 @@ impl FollowIndex {
         // through followed calls.
         let sees = up(&BTreeSet::from([boundary]));
         let reaches = up(&self.callers[boundary]);
-        self.spans
-            .iter()
+        let edges = self.span_edges.get_or_init(|| self.edges_of_spans());
+        let candidates: BTreeSet<usize> = std::iter::once(boundary)
+            .chain(reaches.iter().copied())
+            .flat_map(|callee| edges.calling[callee].iter().copied())
+            .collect();
+        candidates
+            .into_iter()
             .filter_map(|z| {
-                let punch: Vec<(usize, usize)> = self
-                    .spans
-                    .iter()
-                    .filter(|inner| inner.path == z.path && inner.pinned)
-                    .map(|inner| (inner.start, inner.end))
-                    .filter(|&inner| crate::span::nests_in(inner, (z.start, z.end)))
-                    .collect();
                 let (mut reach, mut see) = (false, false);
-                for call in self.pin_calls(&z.path, z.start, z.end, &punch, &z.prefix) {
-                    for &callee in &call.callees {
-                        let rec = &self.functions[callee];
-                        let follows = rec.follows(call.mark);
-                        reach |= (callee == boundary && rec.would_follow(call.mark))
-                            || (follows && reaches.contains(&callee));
-                        see |= follows && sees.contains(&callee);
-                    }
+                for &(callee, follows, would_follow) in &edges.calls[z] {
+                    reach |= (callee == boundary && would_follow)
+                        || (follows && reaches.contains(&callee));
+                    see |= follows && sees.contains(&callee);
                 }
                 reach.then_some((z, see))
             })
             .collect()
+    }
+
+    /// Per span, each body its pin calls with whether the call follows it and whether it
+    /// would were it not a boundary, outside its pinned nested spans; per body, the spans that
+    /// call it.
+    fn edges_of_spans(&self) -> SpanEdges {
+        let mut calls = Vec::with_capacity(self.spans.len());
+        let mut calling = vec![Vec::new(); self.functions.len()];
+        for (i, z) in self.spans.iter().enumerate() {
+            let punch: Vec<(usize, usize)> = in_file(&self.spans_in, &z.path)
+                .iter()
+                .map(|&j| &self.spans[j])
+                .filter(|inner| inner.pinned)
+                .map(|inner| (inner.start, inner.end))
+                .filter(|&inner| crate::span::nests_in(inner, (z.start, z.end)))
+                .collect();
+            let mut out = Vec::new();
+            for call in self.pin_calls(&z.path, z.start, z.end, &punch, &z.prefix) {
+                for &callee in &call.callees {
+                    let rec = &self.functions[callee];
+                    out.push((callee, rec.follows(call.mark), rec.would_follow(call.mark)));
+                    if calling[callee].last() != Some(&i) {
+                        calling[callee].push(i);
+                    }
+                }
+            }
+            calls.push(out);
+        }
+        SpanEdges { calls, calling }
     }
 
     /// The bodies the span follows, directly or through followed calls, sorted by file and
@@ -1026,7 +1214,7 @@ impl FollowIndex {
         punch: &[(usize, usize)],
         prefix: &[span_lang::Stretch],
     ) -> Option<Broken> {
-        // § d1bc2zca5.c@6n22f
+        // § d1bc2zca5.c@pj363
         let self_fn = innermost_fn(&self.functions, &self.fns_in, path, start, end);
         let mut stack: Vec<usize> = self
             .followed_from(path, start, end, punch, prefix)
@@ -1079,7 +1267,7 @@ impl FollowIndex {
         reads.extend(self.unbound.iter().filter(|c| {
             stretches
                 .iter()
-                .any(|&(at, stretch)| c.path == at && within(c, stretch))
+                .any(|&(at, stretch)| within(c, stretch) && c.path == at)
         }));
         reads
             .into_iter()
@@ -1153,7 +1341,7 @@ impl FollowIndex {
         punch: &'a [(usize, usize)],
         prefix: &'a [span_lang::Stretch],
     ) -> impl Iterator<Item = &'a CallRec> + 'a {
-        // § kv22y3ap6.g@36hpc
+        // § kv22y3ap6.g@0mtpq
         let constant = |call: &CallRec| {
             call.value
                 && call
@@ -1181,7 +1369,7 @@ impl FollowIndex {
         punch: &[(usize, usize)],
         prefix: &[span_lang::Stretch],
     ) -> String {
-        // § m6v1vwnh0@1yn3x
+        // § m6v1vwnh0@atjzp
         let self_fn = innermost_fn(&self.functions, &self.fns_in, path, span_start, span_end);
         let self_scc = self_fn.map(|idx| self.scc_of[idx]);
         let mut outgoing = BTreeSet::new();
@@ -1245,32 +1433,16 @@ enum Place<'a> {
 fn callees_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
     let functions = lookup.functions;
     let mut out = candidates_of(lookup, call);
-    // § jncrstyg1.d@es616
+    // § jncrstyg1.d@nn95q
     // A method on a value names no owner, so a follow mark reads the one method of its name.
     if out.is_empty() && call.mark == Some(CallMark::Follow) && !call.scope.is_empty() {
-        out = lookup
-            .by_name
-            .get(call.name.as_str())
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|&i| {
-                let rec = &functions[i];
-                let around =
-                    rec.path == call.path && rec.start <= call.start && call.end <= rec.end;
-                rec.member
-                    && !around
-                    && rec.kind == Kind::Function
-                    && rec.lang == call.lang
-                    && reaches(call.test, rec.test)
-            })
-            .collect();
+        out = methods_named(lookup, call);
         if out.len() > 1 {
             out.clear();
         }
     }
     // § end jncrstyg1.d
-    // § pyw49tg9j.f@6225n
+    // § pyw49tg9j.f@qr781
     let twins = out
         .iter()
         .all(|&i| functions[i].lang == "rust" && functions[i].cfg);
@@ -1278,7 +1450,7 @@ fn callees_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         out.clear();
     }
     // § end pyw49tg9j.f
-    // § jncrstyg1.g@mzepb
+    // § jncrstyg1.g@kpwm7
     out.retain(|&i| {
         in_cone(&call.path, &functions[i].path)
             || call.mark == Some(CallMark::Follow)
@@ -1374,7 +1546,24 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
     if call.receiver.is_none() && outside.holds(call) {
         return Vec::new();
     }
-    // § pyw49tg9j.d@yry5q
+    // § pyw49tg9j.j@f58t7
+    if call.lang == "rust" && call.receiver.is_none() {
+        let lines = imports
+            .get(&call.path)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let crates = outside.crates_named(call, lines);
+        let held = |&i: &usize| {
+            outside
+                .crate_of(&functions[i].path)
+                .is_some_and(|dir| crates.contains(&dir))
+        };
+        if out.iter().any(held) {
+            out.retain(held);
+        }
+    }
+    // § end pyw49tg9j.j
+    // § pyw49tg9j.d@p8fpk
     // A qualifier names a module by its own text: the homonyms of the files it names, when one
     // of them declares the name.
     let by_qualifier = |out: &mut Vec<usize>, q: &str| {
@@ -1387,7 +1576,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         by_qualifier(&mut out, q);
     }
     // § end pyw49tg9j.d
-    // § pyw49tg9j.e@gffq6
+    // § pyw49tg9j.e@zz3hs
     // A qualifier that names no member of that name restricts to nothing: the call names
     // every homonym instead, those of the module a capitalised qualifier names first. A read
     // through a receiver is an instance attribute, read by none.
@@ -1435,6 +1624,8 @@ struct Outside {
     /// Every name the project declares a body, a class, an `impl`, a trait or a Rust type
     /// under, which a capitalised qualifier may name.
     declared: BTreeSet<String>,
+    /// The directory of each `Cargo.toml`, with the crate names it declares.
+    crates: Vec<(PathBuf, Vec<String>)>,
 }
 
 impl Outside {
@@ -1449,32 +1640,44 @@ impl Outside {
             .flat_map(|f| std::iter::once(&f.name).chain(&f.owner))
             .cloned()
             .collect();
-        let mut paths: Vec<Vec<String>> = Vec::new();
-        for file in files {
+        let per_file = crate::par::map(
+            files.iter().collect(),
+            |file| file.text.len(),
+            |file| {
+                let mut names = Vec::new();
+                let mut types = Vec::new();
+                if file.rel.file_name().is_some_and(|n| n == "Cargo.toml") {
+                    names.extend(cargo_names(&file.text));
+                }
+                if file.lang.is_some_and(|lang| family(lang) == "rust") {
+                    let (mods, declared) = file.memo(&"rust item names", || {
+                        file.tree()
+                            .map(|tree| rust_item_names(tree.root_node(), &file.text))
+                            .unwrap_or_default()
+                    });
+                    names.extend(mods);
+                    types.extend(declared);
+                }
+                (names, types)
+            },
+        );
+        // Every run of consecutive segments of a project path, which a module path may spell.
+        let mut provided_runs: HashSet<Vec<String>> = HashSet::new();
+        let mut crates = Vec::new();
+        for (file, (names, types)) in files.iter().zip(per_file) {
+            if file.rel.file_name().is_some_and(|n| n == "Cargo.toml") {
+                let dir = file.rel.parent().unwrap_or(Path::new(""));
+                crates.push((dir.to_path_buf(), names.clone()));
+            }
             let segments: Vec<String> = path_segments(&file.rel).map(str::to_string).collect();
             known.extend(segments.iter().cloned());
-            paths.push(segments);
-            if file.rel.file_name().is_some_and(|n| n == "Cargo.toml") {
-                known.extend(cargo_names(&file.text));
+            for len in 1..=segments.len() {
+                provided_runs.extend(segments.windows(len).map(<[String]>::to_vec));
             }
-            if let (Some(lang), Some(tree)) = (file.lang, &file.tree) {
-                if family(lang) == "rust" {
-                    let root = tree.root_node();
-                    known.extend(rust_item_names(root, &file.text, &["mod_item"]));
-                    declared.extend(rust_item_names(
-                        root,
-                        &file.text,
-                        &["struct_item", "union_item", "trait_item", "type_item"],
-                    ));
-                }
-            }
+            known.extend(names);
+            declared.extend(types);
         }
-        let provided = |module: &[String]| {
-            module.is_empty()
-                || paths
-                    .iter()
-                    .any(|p| p.windows(module.len()).any(|w| w == module))
-        };
+        let provided = |module: &[String]| module.is_empty() || provided_runs.contains(module);
         let mut out = Self::default();
         for (path, lines) in imports {
             let (mut external, mut project) = (BTreeSet::new(), BTreeSet::new());
@@ -1498,7 +1701,50 @@ impl Outside {
         }
         out.known = known;
         out.declared = declared;
+        out.crates = crates;
         out
+    }
+
+    /// The directory of the crate that holds `path`, the nearest `Cargo.toml` above it.
+    fn crate_of(&self, path: &Path) -> Option<&Path> {
+        self.crates
+            .iter()
+            .map(|(dir, _)| dir.as_path())
+            .filter(|dir| path.starts_with(dir))
+            .max_by_key(|dir| dir.components().count())
+    }
+
+    /// The crates a Rust `call` names by the head of its path, or by the `use` paths in `lines`
+    /// that bind that head when they agree: the caller's own for `crate`, each that declares the
+    /// name otherwise.
+    fn crates_named(&self, call: &CallRec, lines: &[ImportLine]) -> Vec<&Path> {
+        // § pyw49tg9j.j@qrbnm
+        let head = call.scope.first().unwrap_or(&call.name);
+        let bound: BTreeSet<&String> = lines
+            .iter()
+            .flat_map(|l| &l.binds)
+            .filter_map(|b| match &b.origin {
+                Origin::Root(root) if &b.name == head => Some(root),
+                _ => None,
+            })
+            .collect();
+        let mut bound = bound.into_iter();
+        let root = match (bound.next(), bound.next()) {
+            (Some(root), None) => root,
+            (None, _) => match call.scope.first() {
+                Some(root) => root,
+                None => return Vec::new(),
+            },
+            _ => return Vec::new(),
+        };
+        if root == "crate" {
+            return self.crate_of(&call.path).into_iter().collect();
+        }
+        self.crates
+            .iter()
+            .filter(|(_, names)| names.contains(root))
+            .map(|(dir, _)| dir.as_path())
+            .collect()
     }
 
     /// Whether the first name of `call` lies outside the project by its text: bound so by an
@@ -1556,18 +1802,23 @@ fn cargo_names(text: &str) -> Vec<String> {
     out
 }
 
-/// The name of every Rust item of the `kinds` of a file, at any depth.
-fn rust_item_names(root: Node<'_>, source: &str, kinds: &[&str]) -> Vec<String> {
-    let mut out = Vec::new();
+/// The names of the `mod` items of a Rust file, and of its structs, unions, traits and type
+/// aliases, at any depth.
+fn rust_item_names(root: Node<'_>, source: &str) -> (Vec<String>, Vec<String>) {
+    let (mut mods, mut types) = (Vec::new(), Vec::new());
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
-        if kinds.contains(&node.kind()) {
-            out.extend(name_field(node, source));
+        match node.kind() {
+            "mod_item" => mods.extend(name_field(node, source)),
+            "struct_item" | "union_item" | "trait_item" | "type_item" => {
+                types.extend(name_field(node, source))
+            }
+            _ => {}
         }
         let mut cursor = node.walk();
         stack.extend(node.named_children(&mut cursor));
     }
-    out
+    (mods, types)
 }
 
 /// A function is a boundary when a marker's span is the whole function, not an explicit
@@ -1579,7 +1830,7 @@ fn mark_boundaries(
     fns_in: &HashMap<PathBuf, Vec<usize>>,
     spans: Vec<(PathBuf, (SpanMarker, Vec<span_lang::Stretch>))>,
 ) -> Vec<SpanRec> {
-    // § jncrstyg1.a@5mxc6
+    // § jncrstyg1.a@g84gj
     spans
         .into_iter()
         .map(|(path, (z, prefix))| {
@@ -1609,36 +1860,367 @@ fn mark_boundaries(
         .collect()
 }
 
-/// Each call or read a call-site `silcrow:follow` marks that names no body of the project:
-/// the mark would follow nothing.
-fn unresolved_marks(files: &[CodeFile], calls: &[CallRec]) -> Vec<String> {
-    // § jncrstyg1.d@v0qkg
+/// Passes the `silcrow:follow` mark of each call that denotes nothing, a call record or a call on
+/// a value in `carriers`, to what it holds, as `reach` does. A mark that reaches no body, known by
+/// the line of what it takes, is one error naming the outermost calls it takes.
+fn pass_marks(
+    files: &[CodeFile],
+    lookup: &Lookup<'_>,
+    calls: &mut [CallRec],
+    calls_in: &HashMap<PathBuf, Vec<usize>>,
+    carriers: &[(PathBuf, usize, usize)],
+) -> Vec<String> {
+    // § jncrstyg1.h@71sxa
     let texts: HashMap<&Path, &str> = files
         .iter()
         .map(|f| (f.rel.as_path(), f.text.as_str()))
         .collect();
-    let line = |path: &Path, at: usize| {
-        let text = texts.get(path).copied().unwrap_or_default();
-        text[..at.min(text.len())].matches('\n').count() + 1
-    };
-    let mut out: Vec<String> = calls
+    let text = |path: &Path| texts.get(path).copied().unwrap_or_default();
+    let line = |path: &Path, at: usize| text(path)[..at].matches('\n').count() + 1;
+    let roots: Vec<(PathBuf, usize, usize, Option<usize>)> = calls
         .iter()
-        .filter(|c| c.mark == Some(CallMark::Follow) && c.callees.is_empty())
-        .map(|call| {
-            let sep = if call.lang == "rust" { "::" } else { "." };
-            let mut named = call.scope.join(sep);
-            if !named.is_empty() {
-                named.push_str(sep);
-            }
-            named.push_str(&call.name);
+        .enumerate()
+        .filter(|(_, c)| c.mark == Some(CallMark::Follow))
+        .map(|(i, c)| (c.path.clone(), c.start, c.end, Some(i)))
+        .chain(carriers.iter().map(|(p, s, e)| (p.clone(), *s, *e, None)))
+        .collect();
+    type Taken = Vec<(usize, usize, String, String)>;
+    let mut marks: BTreeMap<(PathBuf, usize), (bool, bool, Taken)> = BTreeMap::new();
+    for (path, start, end, idx) in roots {
+        let in_path = in_file(calls_in, &path);
+        let holds = in_path.iter().any(|&i| {
+            let c = &calls[i];
+            start <= c.start && c.end <= end && (c.start, c.end) != (start, end)
+        });
+        let reached = match idx {
+            Some(i) if !calls[i].callees.is_empty() => true,
+            _ => reach(lookup, calls, in_path, (start, end)),
+        };
+        // § z0xqn70bp.d@g42n1
+        let (named, why) = match idx {
+            Some(i) => (spelled_call(&calls[i]), refusal(lookup, &calls[i])),
+            None => (
+                text(&path)[start..end]
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+                "a call on a value names no declaration, so the mark passes to what it holds (jncrstyg1.h). Remove the mark, or put it above a call of a project function.".to_string(),
+            ),
+        };
+        // § end z0xqn70bp.d
+        let at = line(&path, start);
+        let mark = marks.entry((path, at)).or_default();
+        mark.0 |= reached;
+        mark.1 |= holds;
+        mark.2.push((start, end, named, why));
+    }
+    let mut out: Vec<String> = marks
+        .into_iter()
+        .filter(|(_, (reached, _, _))| !reached)
+        .map(|((path, line), (_, holds, taken))| {
+            let held = |s: usize, e: usize| {
+                taken
+                    .iter()
+                    .any(|&(os, oe, _, _)| os <= s && e <= oe && (os, oe) != (s, e))
+            };
+            let outer: Vec<&(usize, usize, String, String)> =
+                taken.iter().filter(|t| !held(t.0, t.1)).collect();
+            let named: Vec<&str> = outer.iter().map(|t| t.2.as_str()).collect();
+            let why: Vec<String> = match outer.as_slice() {
+                [(_, _, _, why)] => vec![why.clone()],
+                _ => outer
+                    .iter()
+                    .map(|(_, _, named, why)| format!("for `{named}`, {why}"))
+                    .collect(),
+            };
+            let held = if holds {
+                " No call or name it holds denotes one either, as jncrstyg1.h reads them."
+            } else {
+                ""
+            };
             format!(
-                "{}:{}: `silcrow:follow` marks `{named}`, which names no single function, class or constant of the project, so nothing is followed: by the closed rules of pyw49tg9j, and as a method, by the one method of its name, it denotes none or several. Remove the mark, or call the helper through its type or class.",
-                call.path.display(),
-                line(&call.path, call.start)
+                "{}:{line}: `silcrow:follow` marks `{}`, which names no single function, class or constant of the project, so nothing is followed: {}{held}",
+                path.display(),
+                named.join("`, `"),
+                why.join(" ")
             )
         })
         .collect();
     out.sort();
+    out
+}
+
+/// Marks `silcrow:follow` on each outermost call and read of the file strictly inside `range`
+/// that no mark took, and passes on through each that denotes nothing, so the mark stops at the
+/// first that denote a body. Whether one does.
+fn reach(
+    lookup: &Lookup<'_>,
+    calls: &mut [CallRec],
+    in_path: &[usize],
+    (start, end): (usize, usize),
+) -> bool {
+    // § jncrstyg1.h@k3cak
+    let inside = |c: &CallRec, (s, e): (usize, usize)| {
+        s <= c.start && c.end <= e && (c.start, c.end) != (s, e)
+    };
+    let inner: Vec<usize> = in_path
+        .iter()
+        .copied()
+        .filter(|&i| inside(&calls[i], (start, end)))
+        .collect();
+    let outer: Vec<usize> = inner
+        .iter()
+        .copied()
+        .filter(|&i| {
+            !inner
+                .iter()
+                .any(|&o| inside(&calls[i], (calls[o].start, calls[o].end)))
+        })
+        .collect();
+    let mut reached = false;
+    for i in outer {
+        if calls[i].mark.is_some() {
+            continue;
+        }
+        calls[i].mark = Some(CallMark::Follow);
+        calls[i].callees = callees_of(lookup, &calls[i]);
+        if calls[i].callees.is_empty() {
+            calls[i].mark = None;
+            reached |= reach(lookup, calls, in_path, (calls[i].start, calls[i].end));
+        } else {
+            reached = true;
+        }
+    }
+    reached
+}
+
+/// `call` as its qualifier and name spell it in its language.
+fn spelled_call(call: &CallRec) -> String {
+    let sep = if call.lang == "rust" { "::" } else { "." };
+    let mut named = call.scope.join(sep);
+    if !named.is_empty() {
+        named.push_str(sep);
+    }
+    named + &call.name
+}
+
+/// Why the `silcrow:follow` call `call` denotes no single body, and the form that would.
+fn refusal(lookup: &Lookup<'_>, call: &CallRec) -> String {
+    // § z0xqn70bp.d@j685q
+    let Lookup {
+        functions,
+        by_name,
+        outside,
+        ..
+    } = *lookup;
+    let name = &call.name;
+    let named = |forms: Vec<String>, files: &[usize]| -> String {
+        forms
+            .into_iter()
+            .zip(files)
+            .filter(|(form, _)| !form.is_empty())
+            .map(|(form, &i)| format!("{form} for {}", path_key(&functions[i].path)))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let method = call.receiver.is_none() && !call.scope.is_empty();
+    if method && candidates_of(lookup, call).is_empty() {
+        let methods = methods_named(lookup, call);
+        if methods.len() > 1 {
+            let sep = if call.lang == "rust" { "::" } else { "." };
+            let forms: Vec<String> = methods
+                .iter()
+                .map(|&i| {
+                    let owner = functions[i].owner.as_deref().unwrap_or_default();
+                    let mut through = call.clone();
+                    through.scope = vec![owner.to_string()];
+                    through.local = false;
+                    let fits = call.lang != "javascript" && candidates_of(lookup, &through) == [i];
+                    if fits {
+                        format!("`{owner}{sep}{name}(..)`")
+                    } else {
+                        String::new()
+                    }
+                })
+                .collect();
+            let owners: Vec<String> = methods
+                .iter()
+                .map(|&i| {
+                    let owner = functions[i].owner.as_deref().unwrap_or_default();
+                    format!("`{owner}{sep}{name}`")
+                })
+                .collect();
+            let forms = named(forms, &methods);
+            let fix = if forms.is_empty() {
+                "Give the method a name no other method of the project has, or remove the mark."
+                    .to_string()
+            } else {
+                format!("Call it through its type: {forms}.")
+            };
+            return format!(
+                "a method called on a value denotes the one method of its name, and the project declares {}, {} (jncrstyg1.d). {fix}",
+                methods.len(),
+                owners.join(", ")
+            );
+        }
+    }
+    let homonyms: Vec<usize> = by_name
+        .get(name.as_str())
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|&i| functions[i].lang == call.lang)
+        .collect();
+    if homonyms.is_empty() {
+        return format!("the project declares no function, class or constant `{name}` in this language (pyw49tg9j). Remove the mark, or put it above a call of a project function.");
+    }
+    let sided: Vec<usize> = homonyms
+        .iter()
+        .copied()
+        .filter(|&i| reaches(call.test, functions[i].test))
+        .collect();
+    if sided.is_empty() {
+        return format!("only test code of another kind than the call declares `{name}`, which the call does not reach (pyw49tg9j). Remove the mark.");
+    }
+    match call.scope.first() {
+        _ if !call.local => {}
+        None => return format!("`{name}` is a local of the function around it, which denotes no declaration (pyw49tg9j.a). Rename the local, or remove the mark."),
+        Some(head) => return format!("`{head}` is a local of the function around it, and a method called on a value denotes the one method of its name, of which the project declares none (jncrstyg1.d). Call the helper by its name, or remove the mark."),
+    }
+    if call.receiver.is_none() && outside.holds(call) {
+        let forms: Vec<String> = sided
+            .iter()
+            .map(|&i| resolving_forms(lookup, call, i).join(" or "))
+            .collect();
+        let forms = named(forms, &sided);
+        let fix = if forms.is_empty() {
+            "Remove the mark.".to_string()
+        } else {
+            format!("To follow the project's, write {forms}.")
+        };
+        let head = call.scope.first().unwrap_or(name);
+        return format!("`{head}` lies outside the project by its text, a standard or library path or an import from outside (pyw49tg9j.h). {fix}");
+    }
+    let candidates = candidates_of(lookup, call);
+    if candidates.len() > 1 {
+        let mut files: Vec<String> = candidates
+            .iter()
+            .map(|&i| path_key(&functions[i].path))
+            .collect();
+        files.dedup();
+        let forms: Vec<String> = candidates
+            .iter()
+            .map(|&i| resolving_forms(lookup, call, i).join(" or "))
+            .collect();
+        let forms = named(forms, &candidates);
+        let fix = if forms.is_empty() {
+            "Rename one of them, or remove the mark.".to_string()
+        } else {
+            format!("Name one: {forms}.")
+        };
+        return format!(
+            "`{name}` has {} candidates, {}, and the closed list of pyw49tg9j leaves it none. {fix}",
+            candidates.len(),
+            files.join(", ")
+        );
+    }
+    if call.pattern {
+        return format!("`{name}` stands in a refutable pattern, which reads only a constant or a `static` (pyw49tg9j.g). Remove the mark.");
+    }
+    format!("`{name}` is read without a call or through a receiver, which reads no function or class of its name (pyw49tg9j.g). Call it, or remove the mark.")
+}
+
+/// The methods a call on a value may name for a follow mark: each member function of its name,
+/// language and side of test code, other than one around the call.
+fn methods_named(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
+    // § jncrstyg1.d@gy89p
+    lookup
+        .by_name
+        .get(call.name.as_str())
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|&i| {
+            let rec = &lookup.functions[i];
+            let around = rec.path == call.path && rec.start <= call.start && call.end <= rec.end;
+            rec.member
+                && !around
+                && rec.kind == Kind::Function
+                && rec.lang == call.lang
+                && reaches(call.test, rec.test)
+        })
+        .collect()
+}
+
+/// The forms of `call` that denote the body `target` alone: a call through the path of its
+/// module, `crate_a::ensure(..)` or `rates.fee(..)`, and in Rust a `use` line when the crate the
+/// path starts at tells it apart.
+fn resolving_forms(lookup: &Lookup<'_>, call: &CallRec, target: usize) -> Vec<String> {
+    // § z0xqn70bp.d@7f7w3
+    let rec = &lookup.functions[target];
+    let denotes = |scope: &[String]| {
+        let mut named = call.clone();
+        named.scope = scope.to_vec();
+        named.local = false;
+        named.receiver = None;
+        candidates_of(lookup, &named) == [target]
+    };
+    let segments = |path: &Path| -> Vec<String> {
+        let mut segments: Vec<String> = path_segments(path).map(str::to_string).collect();
+        if call.lang == "rust" {
+            if segments.first().is_some_and(|s| s == "src") {
+                segments.remove(0);
+            }
+            if segments
+                .last()
+                .is_some_and(|s| matches!(s.as_str(), "lib" | "main" | "mod"))
+            {
+                segments.pop();
+            }
+        } else if segments
+            .last()
+            .is_some_and(|s| matches!(s.as_str(), "__init__" | "index"))
+        {
+            segments.pop();
+        }
+        segments
+    };
+    if call.lang != "rust" {
+        let unit = segments(&rec.path).pop();
+        return unit
+            .filter(|unit| denotes(std::slice::from_ref(unit)))
+            .map(|unit| format!("`{unit}.{}(..)`", call.name))
+            .into_iter()
+            .collect();
+    }
+    let outside = lookup.outside;
+    let home = outside.crate_of(&rec.path);
+    let root = if home == outside.crate_of(&call.path) {
+        Some("crate".to_string())
+    } else {
+        outside
+            .crates
+            .iter()
+            .find(|(dir, _)| Some(dir.as_path()) == home)
+            .and_then(|(_, names)| names.first().cloned())
+    };
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    let within = rec
+        .path
+        .strip_prefix(home.unwrap_or(Path::new("")))
+        .unwrap_or(&rec.path);
+    let path: Vec<String> = std::iter::once(root).chain(segments(within)).collect();
+    let mut out = Vec::new();
+    if denotes(&path) {
+        out.push(format!("`{}::{}(..)`", path.join("::"), call.name));
+    }
+    if denotes(&path[..1]) {
+        out.push(format!("`use {}::{};`", path.join("::"), call.name));
+    }
     out
 }
 
@@ -1666,12 +2248,16 @@ fn outermost_marks(calls: &mut [CallRec], row_of: impl Fn(usize) -> usize) {
 }
 
 /// What one file contributes to the index, gathered on its own thread.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct FileNodes {
     functions: Vec<FnRec>,
     calls: Vec<CallRec>,
     imports: Vec<ImportLine>,
     mark_errors: Vec<String>,
     spans: Vec<(SpanMarker, Vec<span_lang::Stretch>)>,
+    /// The byte ranges of the outermost calls a `silcrow:follow` mark takes that no call record
+    /// names, a call on a value.
+    carriers: Vec<(usize, usize)>,
 }
 
 struct SourceTree<'a> {
@@ -1681,6 +2267,8 @@ struct SourceTree<'a> {
     /// Whether each 0-based line opens inside a string, a heredoc or a template.
     literal: &'a [bool],
     lang: &'a LangSpec,
+    /// Whether its calls and reads are gathered, or its declarations alone.
+    calls: bool,
     /// The 1-based lines of the follow marks a declaration or a call took.
     used: std::cell::RefCell<BTreeSet<usize>>,
     /// Each class, `impl` and trait, by its byte range and its name.
@@ -1736,7 +2324,7 @@ impl SourceTree<'_> {
 
     /// The declaration mark of `item`, above its doc comments, attributes and decorators.
     fn decl_mark(&self, item: Node<'_>) -> Option<DeclMark> {
-        // § jncrstyg1.e@4vcaq
+        // § jncrstyg1.e@47swe
         let mut head = item;
         if let Some(parent) = item.parent().filter(|p| p.kind() == "decorated_definition") {
             head = parent;
@@ -1758,7 +2346,7 @@ impl SourceTree<'_> {
     /// Each follow mark the file writes that no declaration or call took, or that names no
     /// mark, as a `check` error.
     fn stray_marks(&self, root: Node<'_>) -> Vec<String> {
-        // § jncrstyg1.e@qbhzn
+        // § jncrstyg1.e@7mdzv
         let mut out = Vec::new();
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
@@ -1772,15 +2360,22 @@ impl SourceTree<'_> {
             let Some(payload) = mark_payload(text) else {
                 continue;
             };
-            let known = matches!(payload, "technical" | "functional" | "skip" | "follow");
-            if !known {
+            const MARKS: [&str; 4] = ["technical", "functional", "skip", "follow"];
+            if !MARKS.contains(&payload) {
+                // § z0xqn70bp.d@ytptm
+                let near = MARKS
+                    .iter()
+                    .find(|mark| edits(mark, payload) <= 2)
+                    .map(|mark| format!(" Write `silcrow:{mark}`."))
+                    .unwrap_or_default();
                 out.push(format!(
-                    "{}:{line}: `silcrow:{payload}` is not a follow mark. A declaration takes `silcrow:technical` or `silcrow:functional`, a call `silcrow:skip` or `silcrow:follow`.",
+                    "{}:{line}: `silcrow:{payload}` is not a follow mark (jncrstyg1.e).{near} A declaration takes `silcrow:technical` or `silcrow:functional`, a call `silcrow:skip` or `silcrow:follow`.",
                     self.path.display()
                 ));
+                // § end z0xqn70bp.d
             } else if !self.used.borrow().contains(&line) {
                 out.push(format!(
-                    "{}:{line}: `silcrow:{payload}` attaches to nothing. A declaration mark sits above a function or a constant, its doc comments and attributes between, and a call mark on the line above the call.",
+                    "{}:{line}: `silcrow:{payload}` attaches to nothing (jncrstyg1.e). A declaration mark sits above a function or a constant, its doc comments and attributes between, and a call mark on the line above the call: move it there, or remove it.",
                     self.path.display()
                 ));
             }
@@ -1856,19 +2451,26 @@ type Context = Option<(Option<String>, bool)>;
 impl FileNodes {
     /// `test_rows` are the 0-based inclusive rows of the file compiled only for tests,
     /// `cfg_rows` those under a `cfg` other than `test`, and `in_tests` whether its path names
-    /// the whole file test code.
+    /// the whole file test code. `calls` asks for its calls and reads as well as its
+    /// declarations.
     fn of(
         file: &CodeFile,
         test_rows: Vec<(usize, usize)>,
         cfg_rows: Vec<(usize, usize)>,
         in_tests: bool,
+        calls: bool,
     ) -> Option<Self> {
-        let (Some(lang), Some(tree)) = (file.lang, &file.tree) else {
+        let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
             return None;
         };
         let (path, source) = (file.rel.as_path(), file.text.as_str());
         let lines: Vec<&str> = source.lines().collect();
-        let literal = crate::span::lines_opening_in(source, &span_lang::literal_ranges(lang, tree));
+        // Only a follow mark reads whether a line opens inside a literal.
+        let marks = source.contains("silcrow:");
+        let literal = match marks {
+            true => crate::span::lines_opening_in(source, &span_lang::literal_ranges(lang, tree)),
+            false => Vec::new(),
+        };
         let root = tree.root_node();
         let mut classes = Vec::new();
         let mut stack = vec![root];
@@ -1879,18 +2481,22 @@ impl FileNodes {
                 classes.push((node.start_byte(), node.end_byte(), name));
             }
         }
-        let free = span_lang::free_names(lang, source, tree);
+        let free = match calls {
+            true => span_lang::free_names(lang, source, tree),
+            false => Vec::new(),
+        };
         let src = SourceTree {
             path,
             source,
             lines: &lines,
             literal: &literal,
             lang,
+            calls,
             used: Default::default(),
             classes,
             free_at: free.iter().map(|&(_, start, _)| start).collect(),
             free,
-            // § pyw49tg9j@pcx6h
+            // § pyw49tg9j@rmx1b
             in_tests,
             test_rows,
             cfg_rows,
@@ -1908,19 +2514,39 @@ impl FileNodes {
                     (z, prefix)
                 })
                 .collect(),
+            carriers: Vec::new(),
         };
         collect_nodes(&src, root, &None, &mut out);
         top_level_values(&src, root, &mut out);
         value_reads(&src, root, &mut out.functions);
-        collect_reads(&src, tree, &mut out.calls);
-        // A Rust attribute is read as its text: a name it holds, a derive, a proc macro or a
-        // field a `#[error("{status}")]` string captures, is not followed.
-        let attributes = rust_attributes(lang, root);
-        out.calls
-            .retain(|c| !attributes.iter().any(|&(s, e)| s <= c.start && c.end <= e));
-        let newlines: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
-        outermost_marks(&mut out.calls, |at| newlines.partition_point(|&n| n < at));
-        out.mark_errors = src.stray_marks(root);
+        if calls {
+            collect_reads(&src, tree, &mut out.calls);
+            // A Rust attribute is read as its text: a name it holds, a derive, a proc macro or a
+            // field a `#[error("{status}")]` string captures, is not followed.
+            let attributes = rust_attributes(lang, root);
+            out.calls
+                .retain(|c| !attributes.iter().any(|&(s, e)| s <= c.start && c.end <= e));
+            let newlines: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
+            let row_of = |at: usize| newlines.partition_point(|&n| n < at);
+            outermost_marks(&mut out.calls, row_of);
+            // § jncrstyg1.h@30czp
+            let held = |(s, e): (usize, usize), (start, end): (usize, usize)| {
+                row_of(s) == row_of(start) && s <= start && end <= e && (s, e) != (start, end)
+            };
+            let marked: Vec<(usize, usize)> = out
+                .calls
+                .iter()
+                .filter(|c| c.mark == Some(CallMark::Follow))
+                .map(|c| (c.start, c.end))
+                .collect();
+            let carriers = out.carriers.clone();
+            out.carriers
+                .retain(|&c| !marked.iter().chain(&carriers).any(|&outer| held(outer, c)));
+            // § end jncrstyg1.h
+        }
+        if marks {
+            out.mark_errors = src.stray_marks(root);
+        }
         Some(out)
     }
 }
@@ -2006,7 +2632,7 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
             out.functions.push(rec);
         }
     }
-    // § kv22y3ap6.e@7w4kx
+    // § kv22y3ap6.e@10p6k
     match (family(file.lang), kind) {
         ("rust", "const_item" | "static_item") => {
             if let Some(name) = named_field(node, "name").filter(|n| n.kind() == "identifier") {
@@ -2050,7 +2676,7 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
                     .push(file.record(node, name, Kind::Value, (owner, member), reads));
             }
         }
-        // § kv22y3ap6.d@kzgpz
+        // § kv22y3ap6.d@y3jax
         ("python", "class_definition")
         | ("javascript", "class_declaration" | "abstract_class_declaration") => {
             if let Some(name) = name_field(node, source) {
@@ -2063,19 +2689,27 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
         _ => {}
     }
     // § end kv22y3ap6.e
-    // § pyw49tg9j@6t28v
-    if let Some((name, scope, head, name_at, method)) = jsx_component(file.lang, node, source)
-        .or_else(|| {
+    // § pyw49tg9j@zcw7m
+    let call = file.calls.then(|| {
+        jsx_component(file.lang, node, source).or_else(|| {
             (span_lang::is_call_kind(kind) && kind != "macro_invocation")
                 .then(|| callee_ident(node, source))
                 .flatten()
         })
-    {
+    });
+    if let Some((name, scope, head, name_at, method)) = call.flatten() {
         let mut call = file.call(name, scope, node.start_byte(), node.end_byte());
         call.name_at = name_at;
         call.mark = file.mark(node.start_position().row + 1, parse_call_mark);
         set_receiver(file, &mut call, head, method);
         out.calls.push(call);
+    } else if file.calls && span_lang::is_call_kind(kind) && kind != "macro_invocation" {
+        // § jncrstyg1.h@mzth4
+        let follow = |line: &str| parse_call_mark(line).filter(|&m| m == CallMark::Follow);
+        if file.mark(node.start_position().row + 1, follow).is_some() {
+            out.carriers.push((node.start_byte(), node.end_byte()));
+        }
+        // § end jncrstyg1.h
     }
     // § end pyw49tg9j
     // A namespace names its members for a qualifier, which a bare name still reaches.
@@ -2113,7 +2747,7 @@ fn set_receiver(file: &SourceTree<'_>, call: &mut CallRec, head: usize, method: 
         call.receiver = Some(file.class_at(call.start).flatten());
         return;
     }
-    // § pyw49tg9j.a@ca7r2
+    // § pyw49tg9j.a@y2vtg
     // Bash has no local function names, and a Rust path never starts at a local.
     let checked = match file.lang.id {
         "bash" => false,
@@ -2131,7 +2765,7 @@ fn set_receiver(file: &SourceTree<'_>, call: &mut CallRec, head: usize, method: 
 /// a `const`, `let` or `var`, at any depth of the top-level statements outside any function and
 /// class.
 fn top_level_values(file: &SourceTree<'_>, root: Node<'_>, out: &mut FileNodes) {
-    // § kv22y3ap6.e@9thjp
+    // § kv22y3ap6.e@dep2g
     let lang = family(file.lang);
     if !matches!(lang, "python" | "javascript") {
         return;
@@ -2246,7 +2880,7 @@ fn holds_a_body(node: Node<'_>) -> bool {
 /// class, an `impl`, a trait or a module body. Every spelling of the name there is what it
 /// declares.
 fn value_reads(file: &SourceTree<'_>, root: Node<'_>, functions: &mut [FnRec]) {
-    // § kv22y3ap6.f@akqax
+    // § kv22y3ap6.f@b8qww
     let mut statements: Vec<(usize, usize, BTreeMap<String, Vec<usize>>)> = Vec::new();
     let mut cursor = root.walk();
     // A Rust item at the top level declares and never changes another: only its declaration
@@ -2335,7 +2969,7 @@ fn collect_reads(file: &SourceTree<'_>, tree: &tree_sitter::Tree, calls: &mut Ve
         rec.mark = file.mark(node.start_position().row + 1, parse_call_mark);
         rec
     };
-    // § kv22y3ap6.d@3g54k
+    // § kv22y3ap6.d@wxpdk
     // The callee of a bare call is that call, which a mark may skip, not a read of its own.
     let mut taken: BTreeSet<usize> = calls
         .iter()
@@ -2349,7 +2983,7 @@ fn collect_reads(file: &SourceTree<'_>, tree: &tree_sitter::Tree, calls: &mut Ve
             .map(|c| c.name_at),
     );
     if lang.id == "rust" {
-        // § kv22y3ap6.e@94fk9
+        // § kv22y3ap6.e@dvfyh
         rust_paths(root, source, &mut |name, scope, node| {
             let mut rec = read(name, scope, node);
             if rec.scope == ["Self"] {
@@ -2365,7 +2999,7 @@ fn collect_reads(file: &SourceTree<'_>, tree: &tree_sitter::Tree, calls: &mut Ve
             calls.push(rec);
         });
     }
-    // § pyw49tg9j.b@g826f
+    // § pyw49tg9j.b@rmay7
     if matches!(family(lang), "python" | "javascript") {
         module_reads(root, source, &mut |name, scope, node, head| {
             let mut rec = read(name, scope, node);
@@ -2533,7 +3167,7 @@ fn module_reads<'a>(
 /// `from` import, a JavaScript or TypeScript `import`, and a `const`, `let` or `var` whose
 /// value is a `require(..)` call.
 fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine> {
-    // § kv22y3ap6.h@ya13j
+    // § kv22y3ap6.h@eyb1y
     let kinds: &[&str] = match family(lang) {
         "rust" => &["use_declaration"],
         "python" => &[
@@ -2553,7 +3187,6 @@ fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine
             stack.extend(node.named_children(&mut cursor));
             continue;
         }
-        let text = node.utf8_text(source.as_bytes()).unwrap_or("");
         let mut names = BTreeSet::new();
         let mut leaves = vec![node];
         while let Some(n) = leaves.pop() {
@@ -2575,7 +3208,7 @@ fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine
             _ => {}
         }
         out.push(ImportLine {
-            text: text.split_whitespace().collect::<Vec<_>>().join(" "),
+            units: import_units(lang, node, source),
             bytes: (node.start_byte(), node.end_byte()),
             names,
             binds,
@@ -2584,9 +3217,179 @@ fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine
     out
 }
 
-/// Whether `line` spells a name `call` writes, the call's own or one of its scope.
-fn spells(line: &ImportLine, call: &CallRec) -> bool {
-    line.names.contains(&call.name) || call.scope.iter().any(|s| line.names.contains(s))
+/// The import of each name an import line holds, as its tokens: `use a::{b, c};` is
+/// `use a::b;` and `use a::c;`, `import { b, c } from "a"` is `import { b } from "a"` and
+/// `import { c } from "a"`, and `from a import (b, c)` is `from a import b` and
+/// `from a import c`. The order of the names, the group around them, its trailing comma, the
+/// quotes of a JavaScript specifier and its `;` are then formatting. A `require` line is one
+/// import.
+fn import_units(lang: &LangSpec, node: Node<'_>, source: &str) -> Vec<ImportUnit> {
+    // § kv22y3ap6.h@yk78v
+    let leaves = |n: Node<'_>| {
+        let mut out = Vec::new();
+        import_tokens(n, source, &mut out);
+        out
+    };
+    let unit = |tokens: Vec<String>| ImportUnit {
+        text: tokens.join(" "),
+        names: tokens.iter().cloned().collect(),
+    };
+    let mut units = Vec::new();
+    match (family(lang), node.kind()) {
+        ("rust", "use_declaration") => {
+            let mut head = Vec::new();
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if child.kind() == "visibility_modifier" {
+                    head.extend(leaves(child));
+                }
+            }
+            head.push("use".to_string());
+            if let Some(arg) = node.child_by_field_name("argument") {
+                let mut paths = Vec::new();
+                rust_use_paths(arg, source, Vec::new(), &mut paths);
+                for path in paths {
+                    units.push(unit([head.clone(), path].concat()));
+                }
+            }
+        }
+        ("python", _) => {
+            let head = match node.child_by_field_name("module_name") {
+                Some(module) => {
+                    let mut head = vec!["from".to_string()];
+                    head.extend(leaves(module));
+                    head.push("import".to_string());
+                    head
+                }
+                None if node.kind() == "future_import_statement" => {
+                    vec!["from".into(), "__future__".into(), "import".into()]
+                }
+                None => vec!["import".to_string()],
+            };
+            let mut cursor = node.walk();
+            let names: Vec<Node<'_>> = node.children_by_field_name("name", &mut cursor).collect();
+            for name in names {
+                units.push(unit([head.clone(), leaves(name)].concat()));
+            }
+            let mut cursor = node.walk();
+            let wildcard = node
+                .named_children(&mut cursor)
+                .find(|c| c.kind() == "wildcard_import");
+            if let Some(wildcard) = wildcard {
+                units.push(unit([head, leaves(wildcard)].concat()));
+            }
+        }
+        ("javascript", "import_statement") => {
+            let mut cursor = node.walk();
+            let children: Vec<Node<'_>> = node.children(&mut cursor).collect();
+            let typed = children.iter().any(|c| c.kind() == "type");
+            let mut head = vec!["import".to_string()];
+            if typed {
+                head.push("type".to_string());
+            }
+            let mut tail = vec!["from".to_string()];
+            let mut clause = None;
+            for child in &children {
+                match child.kind() {
+                    "import_clause" => clause = Some(*child),
+                    "string" | "import_attribute" => tail.extend(leaves(*child)),
+                    _ => {}
+                }
+            }
+            let Some(clause) = clause else {
+                head.extend(tail.into_iter().skip(1));
+                return vec![unit(head)];
+            };
+            let mut cursor = clause.walk();
+            for part in clause.named_children(&mut cursor) {
+                if part.kind() == "named_imports" {
+                    let mut cursor = part.walk();
+                    for spec in part.named_children(&mut cursor) {
+                        if spec.kind() == "import_specifier" {
+                            let one = [vec!["{".to_string()], leaves(spec), vec!["}".into()]];
+                            units.push(unit([head.clone(), one.concat(), tail.clone()].concat()));
+                        }
+                    }
+                } else if part.kind() != "comment" {
+                    units.push(unit([head.clone(), leaves(part), tail.clone()].concat()));
+                }
+            }
+        }
+        _ => units.push(unit(leaves(node))),
+    }
+    units
+}
+
+/// The leaves of an import `node` as tokens, comments, `;` and `,` left out: a JavaScript
+/// string is its text between quotes, written between `"`.
+fn import_tokens(node: Node<'_>, source: &str, out: &mut Vec<String>) {
+    let text = node.utf8_text(source.as_bytes()).unwrap_or("");
+    if node.kind() == "string" && !text.contains('\\') && text.len() >= 2 {
+        let quote = &text[..1];
+        if (quote == "\"" || quote == "'") && text.ends_with(quote) {
+            out.push(format!("\"{}\"", &text[1..text.len() - 1]));
+            return;
+        }
+    }
+    if node.child_count() == 0 {
+        if !matches!(
+            node.kind(),
+            ";" | "," | "comment" | "line_comment" | "block_comment"
+        ) {
+            out.push(text.to_string());
+        }
+        return;
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        import_tokens(child, source, out);
+    }
+}
+
+/// Each path a Rust use tree imports, as its tokens after `use`, with `prefix` before it.
+fn rust_use_paths(node: Node<'_>, source: &str, prefix: Vec<String>, out: &mut Vec<Vec<String>>) {
+    let leaves = |n: Node<'_>| {
+        let mut tokens = Vec::new();
+        import_tokens(n, source, &mut tokens);
+        tokens
+    };
+    match node.kind() {
+        "scoped_use_list" => {
+            let mut prefix = prefix;
+            if let Some(path) = node.child_by_field_name("path") {
+                prefix.extend(leaves(path));
+            }
+            prefix.push("::".to_string());
+            if let Some(list) = node.child_by_field_name("list") {
+                rust_use_paths(list, source, prefix, out);
+            }
+        }
+        "use_list" => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                if !matches!(child.kind(), "line_comment" | "block_comment") {
+                    rust_use_paths(child, source, prefix.clone(), out);
+                }
+            }
+        }
+        _ => out.push([prefix, leaves(node)].concat()),
+    }
+}
+
+/// The text of each import of each import line of `source`, as it enters a pin.
+#[cfg(test)]
+pub(crate) fn import_texts(lang: &LangSpec, source: &str) -> Vec<String> {
+    let tree = span_lang::parse_source(lang, source).expect("parse");
+    import_lines(lang, tree.root_node(), source)
+        .into_iter()
+        .flat_map(|line| line.units)
+        .map(|unit| unit.text)
+        .collect()
+}
+
+/// Whether `names` spells a name `call` writes, the call's own or one of its scope.
+fn spells(names: &BTreeSet<String>, call: &CallRec) -> bool {
+    names.contains(&call.name) || call.scope.iter().any(|s| names.contains(s))
 }
 
 /// A name an import line binds from `origin`.
@@ -2716,7 +3519,7 @@ struct Alias {
 /// `imports` among `files`: a `<prefix>/*` key with one `<path>/*` target, or a `<prefix>/` key
 /// with a relative `<path>/` value. A file that is not plain JSON maps nothing.
 fn aliases(files: &[CodeFile]) -> Vec<Alias> {
-    // § pyw49tg9j.i@j3nse
+    // § pyw49tg9j.i@zesac
     let segments = |text: &str| -> Vec<String> {
         text.split('/')
             .filter(|s| !s.is_empty())
@@ -2782,7 +3585,7 @@ fn aliases(files: &[CodeFile]) -> Vec<Alias> {
 /// Each JavaScript or TypeScript import from a specifier an alias of `files` maps, rewritten to
 /// the project path it maps to, so the name it binds is a name of the project.
 fn resolve_aliases(files: &[CodeFile], imports: &mut HashMap<PathBuf, Vec<ImportLine>>) {
-    // § pyw49tg9j.i@2hz90
+    // § pyw49tg9j.i@z6mbn
     let aliases = aliases(files);
     if aliases.is_empty() {
         return;
@@ -2903,7 +3706,7 @@ fn requires<'a>(node: Node<'a>, source: &str) -> Vec<(Node<'a>, Node<'a>)> {
 /// `__init__`, `__new__` and `__post_init__` in Python and `constructor` in JavaScript and
 /// TypeScript.
 fn class_reads(node: Node<'_>, source: &str) -> Vec<(usize, usize)> {
-    // § kv22y3ap6.d@v7m64
+    // § kv22y3ap6.d@4hgej
     let body = node.child_by_field_name("body");
     let start = with_attributes(node);
     let mut out = vec![(start, body.map_or(node.end_byte(), |b| b.start_byte()))];
@@ -3101,6 +3904,29 @@ fn family(lang: &LangSpec) -> &'static str {
     }
 }
 
+/// A language family, `family` of a grammar. Named, it is not a borrow serde would tie to the
+/// bytes it reads.
+type Family = &'static str;
+
+/// A language family kept in the cache by its name. A name no grammar writes reads as no
+/// entry, which the run derives again.
+mod family_name {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(family: &&'static str, out: S) -> Result<S::Ok, S::Error> {
+        out.serialize_str(family)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<&'static str, D::Error> {
+        let name = String::deserialize(input)?;
+        crate::span_lang::PINNED
+            .iter()
+            .map(|lang| lang.id)
+            .find(|id| *id == name)
+            .ok_or_else(|| serde::de::Error::custom(format!("no language family `{name}`")))
+    }
+}
+
 fn in_file<'a>(index: &'a HashMap<PathBuf, Vec<usize>>, path: &Path) -> &'a [usize] {
     index.get(path).map(Vec::as_slice).unwrap_or_default()
 }
@@ -3135,7 +3961,7 @@ fn supernode_hash(
     functions: &[FnRec],
     supernode: &[String],
 ) -> String {
-    // § d1bc2zca5.a@0vcm9
+    // § d1bc2zca5.a@9cj7b
     let mut parts: Vec<String> = members
         .iter()
         .map(|&i| functions[i].shape.clone())
@@ -3207,6 +4033,81 @@ fn strongconnect(v: usize, adj: &[Vec<usize>], state: &mut Tarjan) {
 mod tests {
     use super::*;
 
+    impl FollowIndex {
+        /// What each query a pin makes answers for every span, as text.
+        fn answers(&self) -> Vec<String> {
+            let mut out = vec![
+                format!("{:?}", self.read_names()),
+                format!("{:?}", self.followed_paths()),
+                format!("{:?}", self.mark_errors),
+            ];
+            for z in &self.spans {
+                let punch: Vec<(usize, usize)> = in_file(&self.spans_in, &z.path)
+                    .iter()
+                    .map(|&j| &self.spans[j])
+                    .filter(|inner| inner.pinned)
+                    .map(|inner| (inner.start, inner.end))
+                    .filter(|&inner| crate::span::nests_in(inner, (z.start, z.end)))
+                    .collect();
+                for punch in [&[][..], &punch] {
+                    let (path, s, e, prefix) = (z.path.as_path(), z.start, z.end, &z.prefix);
+                    let mut tokens: Vec<_> = self
+                        .name_tokens(path, s, e, punch, prefix)
+                        .into_iter()
+                        .collect();
+                    tokens.sort();
+                    out.push(format!(
+                        "{} {} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+                        z.addr,
+                        self.pin_blob(path, s, e, punch, prefix),
+                        tokens,
+                        self.pin_import_bytes(path, s, e, punch, prefix),
+                        self.followed_callees(path, s, e, punch, prefix),
+                        self.broken_callee(path, s, e, punch, prefix),
+                        self.outside_cone(path, s, e, punch),
+                        self.caller_laws(path, z.line),
+                        self.follows_any(path, s, e, punch),
+                    ));
+                }
+            }
+            out
+        }
+    }
+
+    /// A pin reads the same closure whether the index reads the calls of every file or only of
+    /// those a pin reaches, over Silcrow's own code and a tree in every family of languages.
+    #[test]
+    fn reading_only_the_calls_pins_reach_answers_every_span_alike() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut own: Vec<(PathBuf, String)> = FollowIndex::sources(root)
+            .unwrap()
+            .into_iter()
+            .filter(|(rel, _)| rel.starts_with("src"))
+            .collect();
+        own.sort();
+        let mixed = sources(&[
+            ("src/app.ts", "import { fee } from \"./fees\";\n\nexport function charge(x: number): number {\n  // § abcdefgh1\n  return fee(x) + RATE;\n}\n\nconst RATE = 2;\n"),
+            ("src/fees.ts", "import { base } from \"./base\";\n\nexport function fee(x: number): number {\n  return base(x) * 2;\n}\n\nexport function unused(x: number): number {\n  return other(x);\n}\n"),
+            ("src/base.ts", "export function base(x: number): number {\n  return x + 1;\n}\n"),
+            ("src/other.ts", "export function other(x: number): number {\n  return x - 1;\n}\n"),
+            ("src/refund.py", "from src.helpers import cap\n\n\ndef refund(charge):\n    # § abcdefgh2\n    return cap(charge)\n"),
+            ("src/helpers.py", "def cap(charge):\n    return limit(charge)\n\n\ndef limit(charge):\n    return charge\n"),
+        ]);
+        for files in [own, mixed] {
+            let parsed: Vec<CodeFile> = files
+                .into_iter()
+                .map(|(rel, text)| CodeFile::new(rel, text))
+                .collect();
+            let tests = crate::policy::TestPaths::conventions();
+            let every = FollowIndex::build(&parsed, &tests, true).answers();
+            let lazy = FollowIndex::build(&parsed, &tests, false).answers();
+            assert_eq!(every.len(), lazy.len());
+            for (a, b) in every.iter().zip(&lazy) {
+                assert_eq!(a, b);
+            }
+        }
+    }
+
     fn sources(files: &[(&str, &str)]) -> Vec<(PathBuf, String)> {
         files
             .iter()
@@ -3243,7 +4144,7 @@ mod tests {
         let sources = sources(files);
         let index = FollowIndex::from_sources(&sources, &crate::policy::TestPaths::conventions());
         let file = CodeFile::new(sources[0].0.clone(), sources[0].1.clone());
-        let (lang, tree) = (file.lang.expect("a code file"), file.tree.as_ref().unwrap());
+        let (lang, tree) = (file.lang.expect("a code file"), file.tree().unwrap());
         let (start, end) = span(&file.text);
         let prefix = file.prefix(start, end);
         let names = index.name_tokens(&file.rel, start, end, &[], &prefix);
@@ -3565,13 +4466,97 @@ mod tests {
     }
 
     #[test]
+    fn a_dataclass_field_annotation_moves_a_span_that_constructs_it_and_not_one_that_reads_it() {
+        let models = (
+            "app/models.py",
+            "from dataclasses import dataclass\n\n@dataclass\nclass Refund:\n    amount: int\n",
+        );
+        let edit = ("amount: int", "amount: str");
+        let built = [
+            (
+                "app/a.py",
+                "from app.models import Refund\n\ndef caller(x):\n    return Refund(amount=x)\n",
+            ),
+            models,
+        ];
+        assert!(moves(&built, "def caller", edit), "a constructed dataclass");
+        let read = [
+            (
+                "app/a.py",
+                "from app.models import Refund\n\ndef caller(r: Refund):\n    return r.amount\n",
+            ),
+            models,
+        ];
+        // A stated limit: a class named without a call and a field read through an instance.
+        assert!(
+            !moves(&read, "def caller", edit),
+            "a dataclass read through an instance"
+        );
+    }
+
+    #[test]
+    fn an_import_formatter_rewrite_stays_and_another_import_moves() {
+        // § kv22y3ap6.h@qvtpb
+        type Case<'a> = (
+            &'a str,
+            &'a str,
+            &'a str,
+            &'a [&'a str],
+            &'a [(&'a str, &'a str)],
+        );
+        let cases: [Case; 3] = [
+            (
+                RS,
+                "use crate::m::{pick, Other};\nuse std::fmt;\nfn caller(a: u32) -> u32 { pick(a, 5) }\n",
+                "fn caller",
+                &[
+                    "use crate::m::{\n    Other,\n    pick,\n};\nuse std::fmt;\nfn caller(a: u32) -> u32 { pick(a, 5) }\n",
+                    "use std::fmt;\nuse crate::m::Other;\nuse crate::m::pick;\nfn caller(a: u32) -> u32 { pick(a, 5) }\n",
+                    "use crate::m::{pick, Third};\nuse std::fmt;\nfn caller(a: u32) -> u32 { pick(a, 5) }\n",
+                ],
+                &[("crate::m::{pick", "crate::n::{pick"), ("{pick,", "{pick as p, pick,")],
+            ),
+            (
+                "app/a.py",
+                "import sys, os\nfrom app.m import pick, Other\n\ndef caller(a):\n    return pick(a, os.sep)\n",
+                "def caller",
+                &[
+                    "import os\nimport sys\nfrom app.m import (\n    Other,\n    pick,\n)\n\ndef caller(a):\n    return pick(a, os.sep)\n",
+                    "import os\nfrom app.m import Other\nfrom app.m import pick\n\ndef caller(a):\n    return pick(a, os.sep)\n",
+                ],
+                &[("app.m import pick", "app.n import pick"), ("sys, os", "sys, os.path as os")],
+            ),
+            (
+                "src/a.ts",
+                "import {pick, Other} from './m'\nexport function caller(a) { return pick(a, 5); }\n",
+                "export function caller",
+                &[
+                    "import { Other, pick } from \"./m\";\nexport function caller(a) { return pick(a, 5); }\n",
+                    "import {\n  Other,\n  pick,\n} from './m';\nexport function caller(a) { return pick(a, 5); }\n",
+                    "import { Other } from './m';\nimport { pick } from './m';\nexport function caller(a) { return pick(a, 5); }\n",
+                ],
+                &[("'./m'", "'./n'"), ("{pick,", "{pick as p, other as pick,")],
+            ),
+        ];
+        for (path, src, from, kept, moved) in cases {
+            let base = stream_from(&[(path, src)], from);
+            for other in kept {
+                assert_eq!(base, stream_from(&[(path, other)], from), "{other}");
+            }
+            for &edit in moved {
+                assert!(moves(&[(path, src)], from, edit), "{edit:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_rebind_through_an_import_of_a_name_not_followed_moves_the_pin() {
         let rs = [(
             RS,
             "use std::cmp::max as pick;\nfn caller(a: u32) -> u32 { pick(a, 5) }\n",
         )];
         assert!(moves(&rs, "fn caller", ("std::cmp::max", "std::cmp::min")));
-        assert!(blob_from(&rs, "fn caller").ends_with("\n§import use std::cmp::max as pick;"));
+        assert!(blob_from(&rs, "fn caller").ends_with("\n§import use std :: cmp :: max as pick"));
         let py = [(
             "app/a.py",
             "from builtins import max as pick\n\ndef caller(a):\n    return pick(a, 5)\n",
@@ -3982,6 +4967,11 @@ fn caller() {
                 .contains("names no single function"),
             "a follow mark on an ambiguous name"
         );
+        let forms = mark_errors_of(&ambiguous);
+        assert!(
+            forms[0].contains("`crate::billing::a::helper(..)` for src/billing/a.rs; `crate::billing::b::helper(..)` for src/billing/b.rs."),
+            "{forms:?}"
+        );
         assert!(
             errors("fn caller() {\n    // silcrow:sikp\n    helper(1);\n}\n")[0]
                 .contains("is not a follow mark")
@@ -3990,6 +4980,355 @@ fn caller() {
         let documented = "// silcrow:technical\n/// Doc.\n#[inline]\nfn helper() { save(1); }\nfn caller() { helper(); }\n";
         assert!(errors(documented).is_empty());
         assert!(blob_from(&[(RS, documented)], "fn caller").is_empty());
+    }
+
+    fn mark_errors_of(files: &[(&str, &str)]) -> Vec<String> {
+        FollowIndex::from_sources(&sources(files), &crate::policy::TestPaths::conventions())
+            .mark_errors()
+            .to_vec()
+    }
+
+    /// A `silcrow:follow` mark on a library call or a call on a value passes to the project names
+    /// the chain holds, as a path argument or a closure call, past the cone. Unmarked, they follow
+    /// as any bare name does, in the cone only.
+    #[test]
+    fn a_follow_mark_passes_through_a_library_chain_to_the_project_names_it_holds() {
+        let rs = (
+            "src/util.rs",
+            "pub fn fee(x: u32) -> u32 { x + 1 }\npub fn tax(x: u32) -> u32 { x * 2 }\npub fn pending() -> Option<u32> { None }\npub fn other(x: u32) -> u32 { x + 1 }\n",
+        );
+        let rs_head = "use std::iter::{self, once};\nfn caller(x: u32, a: Vec<u32>) -> u32 {\n    // silcrow:follow\n    let n: u32 = ";
+        let ts = (
+            "src/util.ts",
+            "export function fee(x: number) { return x + 1; }\nexport function tax(x: number) { return x * 2; }\nexport function other(x: number) { return x + 1; }\n",
+        );
+        let ts_head = "export function caller(x: number) {\n  // silcrow:follow\n  return ";
+        let py = (
+            "app/util.py",
+            "def fee(x, y=0):\n    return x + 1\n\ndef tax(x, y=0):\n    return x * 2\n\ndef other(x, y=0):\n    return x + 1\n",
+        );
+        let py_head = "import functools\n\ndef caller(xs):\n    # silcrow:follow\n    return ";
+        let rs_tail = ";\n    n\n}\n";
+        let cases = [
+            (
+                "src/billing/a.rs",
+                rs_head,
+                "once(x).chain(a).map(fee).map(tax).sum()",
+                rs,
+                "fn caller",
+                "fn ",
+            ),
+            (
+                "src/billing/a.rs",
+                rs_head,
+                "iter::from_fn(pending).map(fee).map(tax).sum()",
+                rs,
+                "fn caller",
+                "fn ",
+            ),
+            (
+                "src/billing/a.rs",
+                rs_head,
+                "Some(x).map(fee).map(tax).unwrap_or(0)",
+                rs,
+                "fn caller",
+                "fn ",
+            ),
+            (
+                "src/billing/a.rs",
+                rs_head,
+                "once(x)\n        .map(|v| fee(v))\n        .map(|v| tax(v))\n        .sum()",
+                rs,
+                "fn caller",
+                "fn ",
+            ),
+            (
+                "src/billing/a.ts",
+                ts_head,
+                "Promise.resolve(x).then(fee).then(tax);\n}\n",
+                ts,
+                "export function caller",
+                "function ",
+            ),
+            (
+                "src/billing/a.ts",
+                ts_head,
+                "[x].map((v) => fee(v)).map((v) => tax(v));\n}\n",
+                ts,
+                "export function caller",
+                "function ",
+            ),
+            (
+                "app/billing/a.py",
+                py_head,
+                "list(map(tax, map(fee, xs)))\n",
+                py,
+                "def caller",
+                "def ",
+            ),
+            (
+                "app/billing/a.py",
+                py_head,
+                "functools.reduce(tax, functools.reduce(fee, xs))\n",
+                py,
+                "def caller",
+                "def ",
+            ),
+        ];
+        for (path, head, chain, helpers, from, decl) in cases {
+            let tail = if path.ends_with(".rs") { rs_tail } else { "" };
+            let caller = format!("{head}{chain}{tail}");
+            let marked = [(path, caller.as_str()), helpers];
+            assert!(mark_errors_of(&marked).is_empty(), "{chain}");
+            assert!(moves(&marked, from, ("x + 1", "x + 3")), "{chain}");
+            assert!(moves(&marked, from, ("x * 2", "x * 3")), "{chain}");
+            assert!(
+                !moves(&marked, from, ("fee", "charge")),
+                "a rename: {chain}"
+            );
+            let swapped = caller
+                .replace("fee", "§")
+                .replace("tax", "fee")
+                .replace('§', "tax");
+            assert_ne!(
+                stream_from(&marked, from),
+                stream_from(&[(path, &swapped), helpers], from),
+                "a swap: {chain}"
+            );
+            let rebind = (&*format!("{decl}other"), &*format!("{decl}fee"));
+            assert!(moves(&marked, from, rebind), "a homonym: {chain}");
+            let plain = caller
+                .replace("// silcrow:follow\n", "")
+                .replace("# silcrow:follow\n", "");
+            let edit = ("x + 1", "x + 3");
+            assert!(
+                !moves(&[(path, &plain), helpers], from, edit),
+                "unmarked, outside the cone: {chain}"
+            );
+            let near = path.replace("billing/", "");
+            assert!(
+                moves(&[(&near, &plain), helpers], from, edit),
+                "unmarked, in the cone: {chain}"
+            );
+        }
+        let from_fn = format!("{rs_head}{}{rs_tail}", cases[1].2);
+        let marked = [("src/billing/a.rs", from_fn.as_str()), rs];
+        assert!(moves(&marked, "fn caller", ("None", "Some(2)")), "from_fn");
+        let nothing = format!("{rs_head}once(x).count() as u32{rs_tail}");
+        let errors = mark_errors_of(&[("src/billing/a.rs", &nothing), rs]);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].contains("marks `once(x).count()`") && errors[0].contains("jncrstyg1.h"),
+            "{errors:?}"
+        );
+    }
+
+    /// In Rust, a path or a `use` line that starts at a crate of the workspace, or at `crate`,
+    /// narrows a name two crates declare to the files of that crate. A follow mark on a name that
+    /// stays ambiguous fails with the forms that resolve it.
+    #[test]
+    fn a_crate_a_rust_path_starts_at_narrows_to_its_files() {
+        let workspace = [
+            ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n"),
+            ("crates/app/Cargo.toml", "[package]\nname = \"app\"\n"),
+            (
+                "crates/crate_a/Cargo.toml",
+                "[package]\nname = \"crate-a\"\n",
+            ),
+            (
+                "crates/crate_a/src/lib.rs",
+                "pub fn ensure(x: u32) -> bool { x > 1 }\n",
+            ),
+            (
+                "crates/crate_b/Cargo.toml",
+                "[package]\nname = \"crate_b\"\n",
+            ),
+            (
+                "crates/crate_b/src/lib.rs",
+                "pub fn ensure(x: u32) -> bool { x > 2 }\n",
+            ),
+        ];
+        let with = |caller: &'static str| -> Vec<(&'static str, &'static str)> {
+            std::iter::once(("crates/app/src/main.rs", caller))
+                .chain(workspace)
+                .collect()
+        };
+        let (a, b) = (("x > 1", "x > 5"), ("x > 2", "x > 5"));
+        let imported = with("use crate_a::ensure;\nfn caller(x: u32) -> bool {\n    // silcrow:follow\n    ensure(x)\n}\n");
+        assert!(mark_errors_of(&imported).is_empty());
+        assert!(moves(&imported, "fn caller", a));
+        assert!(!moves(&imported, "fn caller", b));
+        assert!(
+            moves(&imported, "fn caller", ("crate_a::", "crate_b::")),
+            "a rebind"
+        );
+        let local = ("(x: u32) -> bool { x > 1 }", "(y: u32) -> bool { y > 1 }");
+        assert!(!moves(&imported, "fn caller", local), "a rename of a local");
+        let qualified =
+            with("fn caller(x: u32) -> bool {\n    // silcrow:follow\n    crate_a::ensure(x)\n}\n");
+        assert!(mark_errors_of(&qualified).is_empty());
+        assert!(moves(&qualified, "fn caller", a));
+        assert!(!moves(&qualified, "fn caller", b));
+        let renamed: Vec<(&str, String)> = qualified
+            .iter()
+            .map(|&(p, s)| {
+                let s = if p.contains("crate_a/") || p.contains("app/") {
+                    s.replace("ensure", "verify")
+                } else {
+                    s.to_string()
+                };
+                (p, s)
+            })
+            .collect();
+        let renamed: Vec<(&str, &str)> = renamed.iter().map(|(p, s)| (*p, s.as_str())).collect();
+        assert_eq!(
+            stream_from(&qualified, "fn caller"),
+            stream_from(&renamed, "fn caller"),
+            "a rename of the followed function and its call"
+        );
+        let both = with("fn caller(x: u32) -> bool {\n    // silcrow:follow\n    crate_a::ensure(x) && crate_b::ensure(x + 1)\n}\n");
+        assert!(
+            moves(
+                &both,
+                "fn caller",
+                (
+                    "crate_a::ensure(x) && crate_b::ensure(x + 1)",
+                    "crate_b::ensure(x) && crate_a::ensure(x + 1)"
+                )
+            ),
+            "a swap"
+        );
+        let own = [(
+            "crates/crate_b/src/pay.rs",
+            "use crate::ensure;\nfn caller(x: u32) -> bool { ensure(x) }\n",
+        )];
+        let own: Vec<(&str, &str)> = own.into_iter().chain(workspace).collect();
+        assert!(
+            moves(&own, "fn caller", b),
+            "`crate` names the caller's crate"
+        );
+        assert!(!moves(&own, "fn caller", a));
+        let bare = with("fn caller(x: u32) -> bool {\n    // silcrow:follow\n    ensure(x)\n}\n");
+        let errors = mark_errors_of(&bare);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        for form in [
+            "`crate_a::ensure(..)` or `use crate_a::ensure;` for crates/crate_a/src/lib.rs",
+            "`crate_b::ensure(..)` or `use crate_b::ensure;` for crates/crate_b/src/lib.rs",
+        ] {
+            assert!(errors[0].contains(form), "{form}: {errors:?}");
+        }
+        assert!(
+            !moves(&bare, "fn caller", a),
+            "an ambiguous name follows nothing"
+        );
+    }
+
+    /// A refused follow mark names the rule that refuses it, by id, and the form that passes.
+    #[test]
+    fn a_refused_follow_mark_names_its_rule_and_the_form_that_passes() {
+        let rs = |src: &str| mark_errors_of(&[(RS, src)]);
+        let expect = |errors: Vec<String>, parts: &[&str]| {
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            for part in parts {
+                assert!(errors[0].contains(part), "{part}: {errors:?}");
+            }
+        };
+        expect(
+            rs("fn caller() {\n    // silcrow:follow\n    external(1);\n}\n"),
+            &["declares no function, class or constant `external` in this language (pyw49tg9j). Remove the mark"],
+        );
+        expect(
+            rs("fn helper() {}\nfn caller() {\n    // silcrow:folow\n    helper();\n}\n"),
+            &["is not a follow mark (jncrstyg1.e). Write `silcrow:follow`."],
+        );
+        expect(
+            rs("// silcrow:skip\n\nfn caller() {}\n"),
+            &[
+                "attaches to nothing (jncrstyg1.e)",
+                "move it there, or remove it",
+            ],
+        );
+        expect(
+            rs("fn helper() {}\nfn caller(helper: fn()) {\n    // silcrow:follow\n    helper();\n}\n"),
+            &["`helper` is a local of the function around it, which denotes no declaration (pyw49tg9j.a)"],
+        );
+        expect(
+            rs("fn caller(n: u32) -> u32 {\n    // silcrow:follow\n    let m = n.pow(2);\n    m\n}\n"),
+            &["marks `n.pow(2)`", "a call on a value names no declaration, so the mark passes to what it holds (jncrstyg1.h)"],
+        );
+        let outside = [
+            (
+                "src/pay.rs",
+                "use other::fee;\nfn caller() {\n    // silcrow:follow\n    fee(1);\n}\n",
+            ),
+            ("src/rates.rs", "pub fn fee(x: u32) {}\n"),
+        ];
+        expect(
+            mark_errors_of(&outside),
+            &["`fee` lies outside the project by its text, a standard or library path or an import from outside (pyw49tg9j.h). To follow the project's, write `crate::rates::fee(..)` or `use crate::rates::fee;` for src/rates.rs."],
+        );
+        let py_outside = [
+            (
+                "app/pay.py",
+                "from lib import fee\n\ndef caller():\n    # silcrow:follow\n    return fee(1)\n",
+            ),
+            ("app/rates.py", "def fee(x):\n    return x\n"),
+        ];
+        expect(
+            mark_errors_of(&py_outside),
+            &["(pyw49tg9j.h). To follow the project's, write `rates.fee(..)` for app/rates.py."],
+        );
+        let methods = [(
+            "app/a.py",
+            "class A:\n    def check(self):\n        return 1\n\nclass B:\n    def check(self):\n        return 2\n\ndef caller(a):\n    # silcrow:follow\n    return a.check()\n",
+        )];
+        expect(
+            mark_errors_of(&methods),
+            &["a method called on a value denotes the one method of its name, and the project declares 2, `A.check`, `B.check` (jncrstyg1.d). Call it through its type: `A.check(..)` for app/a.py; `B.check(..)` for app/a.py."],
+        );
+        let ts_methods = [(
+            "src/a.ts",
+            "class A { check() { return 1; } }\nclass B { check() { return 2; } }\nexport function caller(a) {\n  // silcrow:follow\n  return a.check();\n}\n",
+        )];
+        expect(
+            mark_errors_of(&ts_methods),
+            &["(jncrstyg1.d). Give the method a name no other method of the project has, or remove the mark."],
+        );
+        let tests = [
+            (
+                "src/lib.rs",
+                "fn caller() {\n    // silcrow:follow\n    helper(1);\n}\n",
+            ),
+            ("tests/util.rs", "pub fn helper(x: u32) {}\n"),
+        ];
+        expect(
+            mark_errors_of(&tests),
+            &["only test code of another kind than the call declares `helper`, which the call does not reach (pyw49tg9j)"],
+        );
+        expect(
+            rs("fn caller() {\n    // silcrow:follow\n    let n = external(1) + other(2);\n}\n"),
+            &[
+                "marks `external`, `other`",
+                "for `external`, the project declares no",
+                "for `other`, the project declares no",
+            ],
+        );
+        // The form a message proposes passes.
+        let fixed = [
+            (
+                "src/pay.rs",
+                "use crate::rates::fee;\nfn caller() {\n    // silcrow:follow\n    fee(1);\n}\n",
+            ),
+            outside[1],
+        ];
+        assert!(mark_errors_of(&fixed).is_empty());
+        let fixed = [(
+            "app/a.py",
+            "class A:\n    def check(self):\n        return 1\n\nclass B:\n    def check(self):\n        return 2\n\ndef caller(a):\n    # silcrow:follow\n    return A.check(a)\n",
+        )];
+        assert!(mark_errors_of(&fixed).is_empty());
+        assert!(moves(&fixed, "def caller", ("return 1", "return 3")));
+        assert!(!moves(&fixed, "def caller", ("return 2", "return 3")));
     }
 
     #[test]

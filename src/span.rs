@@ -1,8 +1,10 @@
 use anyhow::Result;
 
+use serde::{Deserialize, Serialize};
 use std::cell::LazyCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use tree_sitter::Tree;
 
 use crate::fallback;
@@ -38,7 +40,7 @@ impl PinTexts {
     /// `qualified`, to its canonical address, `<projectpath>:<id>[.letter]` under the id the
     /// law carries now, and its canonical text.
     fn add(&mut self, project: &str, qualified: bool, scan: &Scan) {
-        // § kv22y3ap6.a@w576z
+        // § kv22y3ap6.a@x877n
         let key = |addr: String| {
             if qualified {
                 format!("{project}:{addr}")
@@ -119,11 +121,15 @@ impl PinTexts {
 
 /// A code file read and parsed once per run, shared by the follow index and the span
 /// checks of `check`.
+#[derive(Clone)]
 pub struct CodeFile {
     pub rel: PathBuf,
     pub text: String,
     pub lang: Option<&'static LangSpec>,
-    pub tree: Option<Tree>,
+    /// Parsed on first use: a run that reuses what it needs from the cache parses nothing.
+    tree: OnceLock<Option<Tree>>,
+    /// What earlier runs derived from this file, none without a store.
+    entry: Option<Arc<crate::cache::Entry>>,
     ends: marker::Ends,
     extents: BTreeMap<usize, (usize, usize)>,
     /// 0-based lines whose marker opens a span that holds no statement.
@@ -131,21 +137,98 @@ pub struct CodeFile {
     cfg_test: Vec<(usize, usize)>,
     /// 0-based inclusive rows of the Rust items under a `cfg` that does not require `test`.
     cfg_other: Vec<(usize, usize)>,
+    mods: Vec<(usize, String, Option<String>)>,
     fenced: Vec<bool>,
+    /// A file of a tested grammar that nests too deep to parse.
+    deep: bool,
+}
+
+/// What a file's text and path alone decide about its markers and items.
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+struct Facts {
+    ends: marker::Ends,
+    extents: BTreeMap<usize, (usize, usize)>,
+    empty: std::collections::BTreeSet<usize>,
+    cfg_test: Vec<(usize, usize)>,
+    cfg_other: Vec<(usize, usize)>,
+    mods: Vec<(usize, String, Option<String>)>,
+    fenced: Vec<bool>,
+    deep: bool,
+}
+
+/// How many files a run parsed, which `SILCROW_CACHE_TRACE` prints.
+pub static PARSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn parse(lang: Option<&LangSpec>, text: &str) -> Option<Tree> {
+    let lang = lang?;
+    PARSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    span_lang::parse_source(lang, text)
 }
 
 impl CodeFile {
     pub fn new(rel: PathBuf, text: String) -> Self {
         let lang = span_lang::lang_for_path(&rel);
-        let tree = lang.and_then(|lang| span_lang::parse_source(lang, &text));
-        let fenced = unmarked_lines(&rel, &text, tree.as_ref());
-        let ends = marker::explicit_ends_in(&fenced, &text);
+        let tree = OnceLock::new();
+        let entry = crate::cache::entry(&rel, &text);
+        let derive = || {
+            Facts::of(
+                &rel,
+                &text,
+                lang,
+                tree.get_or_init(|| parse(lang, &text)).as_ref(),
+            )
+        };
+        let facts = match &entry {
+            Some(entry) => entry.memo(&"file", derive),
+            None => derive(),
+        };
+        Self {
+            rel,
+            text,
+            lang,
+            tree,
+            entry,
+            ends: facts.ends,
+            extents: facts.extents,
+            empty: facts.empty,
+            cfg_test: facts.cfg_test,
+            cfg_other: facts.cfg_other,
+            mods: facts.mods,
+            fenced: facts.fenced,
+            deep: facts.deep,
+        }
+    }
+
+    /// The syntax tree of the file, parsed on first use, none without a tested grammar or past
+    /// the nesting it reads.
+    pub fn tree(&self) -> Option<&Tree> {
+        self.tree
+            .get_or_init(|| parse(self.lang, &self.text))
+            .as_ref()
+    }
+
+    /// The answer to `query` about this file, reused from an earlier run when one derived it.
+    pub fn memo<Q, T>(&self, query: &Q, derive: impl FnOnce() -> T) -> T
+    where
+        Q: Serialize + std::fmt::Debug,
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        match &self.entry {
+            Some(entry) => entry.memo(query, derive),
+            None => derive(),
+        }
+    }
+}
+
+impl Facts {
+    fn of(rel: &Path, text: &str, lang: Option<&'static LangSpec>, tree: Option<&Tree>) -> Self {
+        let deep = lang.is_some() && tree.is_none();
+        let fenced = unmarked_lines(rel, text, tree);
+        let ends = marker::explicit_ends_in(&fenced, text);
         let extents = match (lang, &tree) {
-            (Some(lang), Some(tree)) => {
-                span_lang::marker_extents(lang, &text, tree, &ends, &fenced)
-            }
+            (Some(lang), Some(tree)) => span_lang::marker_extents(lang, text, tree, &ends, &fenced),
             (Some(_), None) => BTreeMap::new(),
-            (None, _) => fallback_extents(&text, &ends, &fenced),
+            (None, _) => fallback_extents(text, &ends, &fenced),
         };
         let empty = match (lang, &tree) {
             (Some(lang), Some(tree)) => extents
@@ -156,7 +239,7 @@ impl CodeFile {
                         .copied()
                         .filter(|&inner| nests_in(inner, (start, end)))
                         .collect();
-                    span_lang::span_is_empty(lang, &text, tree, (start, end), &nested)
+                    span_lang::span_is_empty(lang, text, tree, (start, end), &nested)
                 })
                 .map(|(&idx, _)| idx)
                 .collect(),
@@ -177,7 +260,7 @@ impl CodeFile {
                             })
                             .map(|(&other, &(_, e))| (other + 1, e))
                             .collect();
-                        fallback::is_empty(extension(&rel), &text, (start, end), &nested)
+                        fallback::is_empty(extension(rel), text, (start, end), &nested)
                     })
                     .map(|(&idx, _)| idx)
                     .collect()
@@ -185,28 +268,28 @@ impl CodeFile {
         };
         let mut cfg_test = Vec::new();
         let mut cfg_other = Vec::new();
+        // Parsed files are built in parallel, and the module walks read every file each run.
+        let mut mods = Vec::new();
         if let (Some(lang), Some(tree)) = (lang, &tree) {
             if lang.id == "rust" {
                 let (root, src) = (tree.root_node(), text.as_bytes());
-                collect_cfg(root, src, requires_test, &mut cfg_test);
-                let other = |p: &str| !requires_test(p);
-                collect_cfg(root, src, other, &mut cfg_other);
+                collect_cfg(root, src, (&mut cfg_test, &mut cfg_other), &mut mods);
             }
         }
         Self {
-            rel,
-            text,
-            lang,
-            tree,
             ends,
             extents,
             empty,
             cfg_test,
             cfg_other,
+            mods,
             fenced,
+            deep,
         }
     }
+}
 
+impl CodeFile {
     /// Each 0-based line that may carry a marker, with its text: every line but those
     /// `unmarked_lines` names.
     pub fn marker_lines(&self) -> impl Iterator<Item = (usize, &str)> {
@@ -217,7 +300,7 @@ impl CodeFile {
     }
 
     pub fn read_all(root: &Path) -> Result<Vec<Self>> {
-        // § d1bc2zca5.d@6kxde
+        // § d1bc2zca5.d@yep21
         let mut read = Vec::new();
         for path in crate::walk::code_files(root)? {
             let text = std::fs::read_to_string(&path)?;
@@ -256,8 +339,15 @@ impl CodeFile {
     /// the `name` field of its node. `None` without a parsed grammar. Read at the last byte of
     /// the span, since its first may be an attribute or a comment outside the construct.
     pub fn binding(&self, start: usize, end: usize) -> Option<Vec<String>> {
-        // § j44p1s9z8.a@14rmn
-        let tree = self.tree.as_ref()?;
+        if !self.parsed() {
+            return None;
+        }
+        self.memo(&("binding", start, end), || self.binding_of(start, end))
+    }
+
+    fn binding_of(&self, start: usize, end: usize) -> Option<Vec<String>> {
+        // § j44p1s9z8.a@4ebkg
+        let tree = self.tree()?;
         let at = end.saturating_sub(1).max(start);
         let mut node = tree.root_node().descendant_for_byte_range(at, at);
         let mut names = Vec::new();
@@ -277,10 +367,19 @@ impl CodeFile {
 
     /// What a pin of the span `start..end` reads around it, none without a parsed grammar.
     pub fn prefix(&self, start: usize, end: usize) -> Vec<span_lang::Stretch> {
-        match (self.lang, self.tree.as_ref()) {
-            (Some(lang), Some(tree)) => {
-                span_lang::prefix_stretches(lang, &self.text, tree, (start, end))
-            }
+        let Some(lang) = self.lang.filter(|_| self.parsed()) else {
+            return Vec::new();
+        };
+        self.memo(&("prefix", (start, end)), || match self.tree() {
+            Some(tree) => span_lang::prefix_stretches(lang, &self.text, tree, (start, end)),
+            None => Vec::new(),
+        })
+    }
+
+    /// What the pin of the span `start..end` reads above it, `Read::Above`.
+    pub fn above(&self, start: usize, end: usize) -> Vec<span_lang::Stretch> {
+        match (self.lang, self.tree()) {
+            (Some(lang), Some(tree)) => span_lang::above_stretches(lang, tree, (start, end)),
             _ => Vec::new(),
         }
     }
@@ -308,7 +407,7 @@ impl CodeFile {
         if self.extents.contains_key(&idx) || marker::is_markdown(&self.rel) {
             return None;
         }
-        span_lang::construct_below(self.lang?, &self.text, self.tree.as_ref()?, idx + 1)
+        span_lang::construct_below(self.lang?, &self.text, self.tree()?, idx + 1)
     }
 
     /// Whether the marker on 0-based line `idx` opens a span that holds no statement.
@@ -319,8 +418,8 @@ impl CodeFile {
     /// The error for a file of a tested grammar that has no tree, which only a nesting deeper
     /// than `span_lang::MAX_DEPTH` leaves.
     pub fn too_deep(&self) -> Option<String> {
-        // § d1bc2zca5.c@92z9v
-        (self.lang.is_some() && self.tree.is_none()).then(|| {
+        // § d1bc2zca5.c@xctxs
+        self.deep.then(|| {
             format!(
                 "{}: its syntax tree nests deeper than {} levels, which Silcrow does not read, so no pin in it or through it can be hashed. Flatten the code.",
                 self.rel.display(),
@@ -333,7 +432,51 @@ impl CodeFile {
     /// 0-based line `idx` opens reads.
     pub fn parse_error(&self, idx: usize) -> Option<usize> {
         let &(start, end) = self.extents.get(&idx)?;
-        span_lang::hiding_error_line(&self.text, self.tree.as_ref()?, start, end)
+        self.hiding_error(start, end)
+    }
+
+    /// `span_lang::hiding_error_line` for the bytes `start..end`, none without a tree.
+    pub fn hiding_error(&self, start: usize, end: usize) -> Option<usize> {
+        if !self.memo(&"parse errors", || {
+            self.tree().is_some_and(|t| t.root_node().has_error())
+        }) {
+            return None;
+        }
+        self.memo(&("hiding error", start, end), || {
+            span_lang::hiding_error_line(&self.text, self.tree()?, start, end)
+        })
+    }
+
+    /// `span_lang::swallowing_items` of the file, none without a tree.
+    pub fn swallowing_items(&self) -> Vec<(usize, usize, usize)> {
+        if !self.memo(&"parse errors", || {
+            self.tree().is_some_and(|t| t.root_node().has_error())
+        }) {
+            return Vec::new();
+        }
+        self.memo(&"swallowing items", || {
+            self.tree()
+                .map(|tree| span_lang::swallowing_items(&self.text, tree))
+                .unwrap_or_default()
+        })
+    }
+
+    /// Whether the file has a tested grammar that parses it.
+    pub fn parsed(&self) -> bool {
+        self.lang.is_some() && !self.deep
+    }
+
+    /// The 0-based lines of a marker that carries a digest, as `pinned_lines` reads them.
+    fn pinned_lines(&self) -> Vec<usize> {
+        self.marker_lines()
+            .filter(|&(_, line)| line.contains('§'))
+            .filter(|&(_, line)| {
+                marker::markers_in_line(line)
+                    .iter()
+                    .any(|a| a.digest.is_some())
+            })
+            .map(|(idx, _)| idx)
+            .collect()
     }
 
     /// 0-based inclusive line ranges of the Rust items compiled only for tests: gated by
@@ -347,7 +490,7 @@ impl CodeFile {
 /// names, and a line that opens inside a literal, as its tested grammar parses it or as the
 /// fallback reads its strings. `tree` is the file's parse, read again when absent.
 pub fn unmarked_lines(rel: &Path, text: &str, tree: Option<&Tree>) -> Vec<bool> {
-    // § xs2e8kj86.a@3hnnw
+    // § xs2e8kj86.a@8n3qp
     let dialect = marker::Dialect::of(rel);
     let markdown = dialect.is_markdown();
     let mut out = marker::unmarked_lines(dialect, text);
@@ -357,9 +500,14 @@ pub fn unmarked_lines(rel: &Path, text: &str, tree: Option<&Tree>) -> Vec<bool> 
     let literal = match span_lang::lang_for_path(rel) {
         Some(lang) => match tree {
             Some(tree) => span_lang::literal_lines(lang, text, tree),
-            None => span_lang::parse_source(lang, text)
-                .map(|tree| span_lang::literal_lines(lang, text, &tree))
-                .unwrap_or_default(),
+            None => {
+                let derive = || {
+                    parse(Some(lang), text)
+                        .map(|tree| span_lang::literal_lines(lang, text, &tree))
+                        .unwrap_or_default()
+                };
+                crate::cache::memo(rel, text, &"literal lines", derive)
+            }
         },
         None => fallback::literal_lines(extension(rel), text),
     };
@@ -381,7 +529,7 @@ pub struct MarkerRow<'a> {
 /// Every line of a file that holds a marker or an end, on no line `unmarked_lines` names. Each
 /// reader of the markers of a file goes through it, so none reads a `§` line inside a string.
 pub fn marker_rows<'a>(rel: &Path, text: &'a str, tree: Option<&Tree>) -> Vec<MarkerRow<'a>> {
-    // § xs2e8kj86.a@t61qb
+    // § xs2e8kj86.a@t6zy4
     if !text.contains('§') {
         return Vec::new();
     }
@@ -409,7 +557,7 @@ pub fn literal_ranges(rel: &Path, text: &str) -> Vec<(usize, usize)> {
         return Vec::new();
     }
     match span_lang::lang_for_path(rel) {
-        Some(lang) => span_lang::parse_source(lang, text)
+        Some(lang) => parse(Some(lang), text)
             .map(|tree| span_lang::literal_ranges(lang, &tree))
             .unwrap_or_default(),
         None => fallback::literal_ranges(extension(rel), text),
@@ -449,7 +597,7 @@ fn tested_extents(
 /// `cfg_test_rows` names, and the whole of every file a `#[path]` module declared there names,
 /// with the files that file's own `mod` items name in turn.
 pub fn test_rows(files: &[CodeFile]) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
-    // § kwxna1ebv@dtrjf
+    // § kwxna1ebv@wqyxn
     let mut rows: BTreeMap<PathBuf, Vec<(usize, usize)>> = files
         .iter()
         .map(|file| (file.rel.clone(), file.cfg_test_rows()))
@@ -549,46 +697,36 @@ fn whole_files(
 /// Each `mod name;` item of a Rust file with no inline body, by its 0-based row, its name and
 /// the file a `#[path]` attribute names for it.
 fn mod_files(file: &CodeFile) -> Vec<(usize, String, Option<String>)> {
-    let (Some(lang), Some(tree)) = (file.lang, &file.tree) else {
-        return Vec::new();
-    };
-    if lang.id != "rust" {
-        return Vec::new();
+    file.mods.clone()
+}
+
+/// The `mod name;` item `node`, with no inline body, by its 0-based row, its name and the
+/// file a `#[path]` attribute names for it.
+fn mod_item(node: tree_sitter::Node, src: &[u8]) -> Option<(usize, String, Option<String>)> {
+    if node.kind() != "mod_item" || node.child_by_field_name("body").is_some() {
+        return None;
     }
-    let src = file.text.as_bytes();
-    let mut out = Vec::new();
-    let mut stack = vec![tree.root_node()];
-    while let Some(node) = stack.pop() {
-        stack.extend(node.named_children(&mut node.walk()));
-        if node.kind() != "mod_item" || node.child_by_field_name("body").is_some() {
-            continue;
+    let name = node
+        .child_by_field_name("name")
+        .and_then(|n| n.utf8_text(src).ok())?;
+    let mut attr = None;
+    let mut prev = node.prev_named_sibling();
+    while let Some(a) = prev.filter(|a| a.kind() == "attribute_item") {
+        let text: String = a
+            .utf8_text(src)
+            .unwrap_or("")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if let Some(path) = text
+            .strip_prefix("#[path=\"")
+            .and_then(|t| t.strip_suffix("\"]"))
+        {
+            attr = Some(path.to_string());
         }
-        let Some(name) = node
-            .child_by_field_name("name")
-            .and_then(|n| n.utf8_text(src).ok())
-        else {
-            continue;
-        };
-        let mut attr = None;
-        let mut prev = node.prev_named_sibling();
-        while let Some(a) = prev.filter(|a| a.kind() == "attribute_item") {
-            let text: String = a
-                .utf8_text(src)
-                .unwrap_or("")
-                .chars()
-                .filter(|c| !c.is_whitespace())
-                .collect();
-            if let Some(path) = text
-                .strip_prefix("#[path=\"")
-                .and_then(|t| t.strip_suffix("\"]"))
-            {
-                attr = Some(path.to_string());
-            }
-            prev = a.prev_named_sibling();
-        }
-        out.push((node.start_position().row, name.to_string(), attr));
+        prev = a.prev_named_sibling();
     }
-    out
+    Some((node.start_position().row, name.to_string(), attr))
 }
 
 /// `path` with its `.` and `..` segments folded.
@@ -606,58 +744,75 @@ fn normal(path: &Path) -> PathBuf {
     out
 }
 
-/// The rows of the items, files and module bodies a `cfg` whose predicate `holds` gates, and
-/// the modules such a `cfg` declares out of line.
+/// 0-based inclusive row ranges.
+type Rows = Vec<(usize, usize)>;
+
+/// The rows of the items and module bodies each `cfg` attribute under `node` gates, in walk
+/// order, into the first of `rows` when its predicate requires `test` and into the second
+/// otherwise, and each `mod name;` item under it into `mods`, in one walk of the tree.
 fn collect_cfg(
     node: tree_sitter::Node,
     src: &[u8],
-    holds: impl Fn(&str) -> bool + Copy,
-    out: &mut Vec<(usize, usize)>,
+    rows: (&mut Rows, &mut Rows),
+    mods: &mut Vec<(usize, String, Option<String>)>,
 ) {
+    // § kwxna1ebv@6kfwk
+    let (test, other) = rows;
     let children: Vec<_> = node.named_children(&mut node.walk()).collect();
     for (i, child) in children.iter().enumerate() {
-        if child.kind() == "attribute_item" && is_cfg(child, src, holds) {
-            let item = children[i + 1..].iter().find(|n| {
-                !matches!(
-                    n.kind(),
-                    "attribute_item" | "line_comment" | "block_comment"
-                )
-            });
-            if let Some(item) = item {
-                out.push((child.start_position().row, item.end_position().row));
+        mods.extend(mod_item(*child, src));
+        let into = |predicate: String| match requires_test(&predicate) {
+            true => 0,
+            false => 1,
+        };
+        if child.kind() == "attribute_item" {
+            if let Some(side) = cfg_predicate(child, src).map(into) {
+                let item = children[i + 1..].iter().find(|n| {
+                    !matches!(
+                        n.kind(),
+                        "attribute_item" | "line_comment" | "block_comment"
+                    )
+                });
+                if let Some(item) = item {
+                    let rows = (child.start_position().row, item.end_position().row);
+                    [&mut *test, &mut *other][side].push(rows);
+                }
             }
         }
         // An inner `#![cfg(test)]` gates the file or the module body that holds it.
-        if child.kind() == "inner_attribute_item" && is_cfg(child, src, holds) {
-            let gated = match node.parent() {
-                Some(item) if node.kind() == "declaration_list" => item,
-                _ => node,
-            };
-            out.push((gated.start_position().row, gated.end_position().row));
+        if child.kind() == "inner_attribute_item" {
+            if let Some(side) = cfg_predicate(child, src).map(into) {
+                let gated = match node.parent() {
+                    Some(item) if node.kind() == "declaration_list" => item,
+                    _ => node,
+                };
+                let rows = (gated.start_position().row, gated.end_position().row);
+                [&mut *test, &mut *other][side].push(rows);
+            }
         }
-        collect_cfg(*child, src, holds, out);
+        collect_cfg(*child, src, (&mut *test, &mut *other), mods);
     }
 }
 
-fn is_cfg(attr: &tree_sitter::Node, src: &[u8], holds: impl Fn(&str) -> bool) -> bool {
-    // § kwxna1ebv@yp3cs
-    let Ok(text) = attr.utf8_text(src) else {
-        return false;
-    };
-    let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let Some(predicate) = text
-        .strip_prefix("#[cfg(")
+/// The predicate of a `cfg` attribute, whitespace removed.
+fn cfg_predicate(attr: &tree_sitter::Node, src: &[u8]) -> Option<String> {
+    // § kwxna1ebv@f87y1
+    let text: String = attr
+        .utf8_text(src)
+        .ok()?
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    text.strip_prefix("#[cfg(")
         .or_else(|| text.strip_prefix("#![cfg("))
         .and_then(|rest| rest.strip_suffix(")]"))
-    else {
-        return false;
-    };
-    holds(predicate)
+        .map(str::to_string)
 }
 
 /// Whether a `cfg` predicate holds only under `test`: `test` itself, or an `all(..)` one of
 /// whose top-level terms does.
 fn requires_test(predicate: &str) -> bool {
+    // § kwxna1ebv@79g85
     if predicate == "test" {
         return true;
     }
@@ -684,6 +839,7 @@ fn requires_test(predicate: &str) -> bool {
     found || requires_test(&terms[start..])
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpanMarker {
     pub addr: MarkerAddr,
     pub line: usize,
@@ -704,6 +860,34 @@ pub struct FileCheck {
     pub unhashable: std::collections::BTreeSet<usize>,
     /// 0-based lines of a marker whose span guards nothing, which already fails on its line.
     pub inert: std::collections::BTreeSet<usize>,
+    /// Pins a parse error keeps from being hashed, which `check` reports under that error.
+    pub blocked: Vec<Blocked>,
+}
+
+#[cfg(test)]
+impl FileCheck {
+    /// Every error, with the one of each blocked pin as `fix` and `accept` print it.
+    pub fn reported(&self) -> Vec<String> {
+        self.errors
+            .iter()
+            .cloned()
+            .chain(self.blocked.iter().map(|b| b.message.clone()))
+            .collect()
+    }
+}
+
+/// A pin a parse error keeps from being hashed.
+#[derive(Debug, Clone)]
+pub struct Blocked {
+    /// The file of the parse error and its 1-based line.
+    pub at: PathBuf,
+    pub line: usize,
+    /// The pin as `path:line: § address`.
+    pub pin: String,
+    /// A name the pin reads that denotes nothing, whose declaration the error may hide.
+    pub name: Option<String>,
+    /// The error naming this pin alone, as `fix` and `accept` print it.
+    pub message: String,
 }
 
 /// A pin whose digest computed now differs from the one it holds.
@@ -754,7 +938,7 @@ pub fn verify_file_follow(
     follow: &FollowIndex,
     texts: &PinTexts,
 ) -> FileCheck {
-    // § k6rfj5k37.e@2ekre
+    // § k6rfj5k37.e@wz4d0
     let path = file.rel.as_path();
     let mut out = FileCheck::default();
     if serialization != span_lang::SERIALIZATION {
@@ -764,7 +948,7 @@ pub fn verify_file_follow(
         ));
         return out;
     }
-    // § rr512n5e2.b@ybd73
+    // § rr512n5e2.b@n7y12
     for (idx, addr) in &file.ends.orphans {
         out.errors.push(format!(
             "{}:{}: `§ end {addr}` closes no marker of {addr} above it",
@@ -783,7 +967,7 @@ pub fn verify_file_follow(
 
 /// One notice per code file with no tested grammar that carries a marker.
 pub fn fallback_notices(root: &Path) -> anyhow::Result<Vec<String>> {
-    // § k6rfj5k37.e@1nvjy
+    // § k6rfj5k37.e@8rq3c
     let mut out = Vec::new();
     for path in crate::walk::code_files(root)? {
         if span_lang::lang_for_path(&path).is_some() {
@@ -813,33 +997,50 @@ fn verify_tested(
     texts: &PinTexts,
     out: &mut FileCheck,
 ) {
-    // § rr512n5e2.e@0dvf4
+    // § rr512n5e2.e@cs1fg
     let path = code.rel.as_path();
-    let pinned = pinned_lines(&code.rel, &code.text, code.tree.as_ref());
+    let pinned = code.pinned_lines();
     let file = FileSpans {
         source: &code.text,
-        tree: code.tree.as_ref(),
+        tree: Parse::File(code),
         extents: &code.extents,
         pinned: &pinned,
         shift: None,
     };
+    // § one d1bc2zca5.g@pm7pe
+    if lang.id == "yaml" {
+        // The text decides the extents too, so the file's entry keys the answer whole.
+        let duplicates = code.memo(&"yaml duplicate keys", || match code.tree() {
+            Some(tree) => {
+                let extents = code.extents.values().copied();
+                span_lang::yaml_duplicate_keys(lang, &code.text, tree, extents)
+            }
+            None => Vec::new(),
+        });
+        for (first, repeat, key) in duplicates {
+            out.errors.push(format!(
+                "{}:{repeat}: the key `{key}` repeats the one at line {first} in a mapping that holds or encloses a span, and YAML readers disagree on which one wins, most keeping the last: keep one.",
+                path.display()
+            ));
+        }
+    }
 
     for (idx, line) in code.marker_lines() {
         if marker::is_one(line) && !code.has_span(idx) {
             continue;
         }
         for pin in marker::markers_in_line(line) {
-            // § d1bc2zca5.c@5j164
-            if let Some(err) = span_unparsed(code, idx, &pin) {
-                out.errors.push(err);
+            // § d1bc2zca5.c@qf8q1
+            if let Some(blocked) = span_blocked(code, idx, &pin) {
+                out.blocked.push(blocked);
                 continue;
             }
             if code.is_empty_span(idx) {
-                // § rr512n5e2.d@ws0gx
+                // § rr512n5e2.d@2bsk3
                 out.errors.push(empty_span(path, idx, &pin));
                 continue;
             }
-            // § rr512n5e2.g@ajkrp
+            // § rr512n5e2.g@egh1p
             // A callee whose file does not parse may be the declaration the span follows.
             if guards_nothing(code, lang, idx, follow)
                 && callee_unparsed(path, &file, idx, &pin, follow).is_none()
@@ -851,8 +1052,8 @@ fn verify_tested(
             // § end rr512n5e2.g
             if pin.digest.is_none() {
                 if texts.of(&pin).is_some() {
-                    if let Some(err) = callee_unparsed(path, &file, idx, &pin, follow) {
-                        out.errors.push(err);
+                    if let Some(blocked) = callee_blocked(path, &file, idx, &pin, follow) {
+                        out.blocked.push(blocked);
                         out.unhashable.insert(idx);
                     }
                 }
@@ -862,12 +1063,12 @@ fn verify_tested(
                 out.errors.push(unknown_clause(path, idx, &pin));
                 continue;
             };
-            if let Some(err) = callee_unparsed(path, &file, idx, &pin, follow) {
-                out.errors.push(err);
+            if let Some(blocked) = callee_blocked(path, &file, idx, &pin, follow) {
+                out.blocked.push(blocked);
                 continue;
             }
             let Some(actual) = mint_pin_digests(lang, path, &file, idx, addr_text, follow) else {
-                // § d1bc2zca5.e@hs24x
+                // § d1bc2zca5.e@gx552
                 out.errors.push(format!(
                     "{}:{}: could not delimit span for § {}",
                     path.display(),
@@ -876,7 +1077,7 @@ fn verify_tested(
                 ));
                 continue;
             };
-            // § d1bc2zca5@nmyg8
+            // § d1bc2zca5@6mye6
             if let Some(expected) = &pin.digest {
                 if &actual != expected {
                     out.drifts.push(Drift::at(path, idx, line, &pin));
@@ -904,18 +1105,28 @@ impl Drift {
     /// The error of the drift, naming `cause` when the comparison found what moved. The new
     /// digest is left out: a message that hands it over invites pasting it unread.
     pub fn message(&self, cause: Option<&str>) -> String {
+        self.message_since(cause, "the last commit that held this pin")
+    }
+
+    /// The message of a drift whose cause is read since `since`, an earlier commit than the
+    /// last one that held the pin.
+    pub fn message_since(&self, cause: Option<&str>, since: &str) -> String {
         let addr = self.pin.display();
         let pinned = self.pin.digest.as_deref().unwrap_or_default();
-        // § z0xqn70bp.a@8hvcy
+        // § z0xqn70bp.a@n8m4y
         let reads = match cause {
-            Some(cause) => format!("{cause} since the last commit that held this pin. "),
+            Some(cause) => format!("{cause} since {since}. "),
+            // A YAML pin follows no callee, and reads the keys and entries above its span.
+            None if span_lang::lang_for_path(&self.path).is_some_and(|l| l.id == "yaml") => {
+                "its span, the keys or entries above it, its law or clause text or its project path reads otherwise. ".to_string()
+            }
             None => "its span, a followed callee, its law or clause text or its project path reads otherwise. ".to_string(),
         };
         // § end z0xqn70bp.a
         format!(
             concat!(
                 "{}:{}: § {addr} changed since its pin @{pinned}: {reads}",
-                // § z0xqn70bp.b@a2c5d
+                // § z0xqn70bp.b@rdb9m
                 "Read it against its law or clause with `silcrow diff`, then run `silcrow accept {addr}`.",
                 // § end z0xqn70bp.b
             ),
@@ -941,17 +1152,23 @@ fn empty_span(path: &Path, idx: usize, pin: &MarkerAddr) -> String {
 /// is a call that reads no declaration of the project, so its pin moves on no edit of the code
 /// that acts.
 fn guards_nothing(code: &CodeFile, lang: &LangSpec, idx: usize, follow: &FollowIndex) -> bool {
-    let (Some(&(start, end)), Some(tree)) = (code.extents.get(&idx), code.tree.as_ref()) else {
+    let Some(&(start, end)) = code.extents.get(&idx) else {
         return false;
     };
+    if !code.parsed() {
+        return false;
+    }
     let nested: Vec<(usize, usize)> = code
         .extents
         .iter()
         .filter(|&(&other, &inner)| other != idx && nests_in(inner, (start, end)))
         .map(|(_, &inner)| inner)
         .collect();
-    let declared = |name: &str| follow.declares(lang, name);
-    span_lang::holds_only_calls(lang, &code.text, tree, (start, end), &nested, &declared)
+    let names = code.memo(&("only called names", start, end, &nested), || {
+        let tree = code.tree()?;
+        span_lang::only_called_names(lang, &code.text, tree, (start, end), &nested)
+    });
+    names.is_some_and(|names| names.iter().all(|name| follow.declares(lang, name)))
         && !follow.follows_any(&code.rel, start, end, &nested)
 }
 
@@ -981,7 +1198,7 @@ fn verify_fallback(file: &CodeFile, texts: &PinTexts, out: &mut FileCheck) {
     {
         return;
     }
-    // § k6rfj5k37.e@m8k9e
+    // § k6rfj5k37.e@rzck3
     out.warnings.push(fallback::notice(path, extension(path)));
     let lines: Vec<&str> = text.lines().collect();
     for (idx, line) in file.marker_lines() {
@@ -1019,14 +1236,38 @@ fn verify_fallback(file: &CodeFile, texts: &PinTexts, out: &mut FileCheck) {
 
 /// The follow index of the tree, its files read at once so a read error surfaces where it
 /// did, and parsed only when a pin is minted.
-type LazyFollow = LazyCell<FollowIndex, Box<dyn FnOnce() -> FollowIndex>>;
+type LazyFollow = LazyCell<Arc<FollowIndex>, Box<dyn FnOnce() -> Arc<FollowIndex>>>;
 
 fn lazy_follow(root: &Path) -> Result<LazyFollow> {
     let sources = FollowIndex::sources(root)?;
     let tests = crate::policy::TestPaths::at(root)?;
     Ok(LazyCell::new(Box::new(move || {
-        FollowIndex::from_sources(&sources, &tests)
+        shared_follow(sources, tests)
     })))
+}
+
+/// The follow index of `sources`, reused while one run reads the same sources again, as
+/// `accept` does when it checks a pin can be hashed and then re-pins it. The index is a
+/// function of the sources and the test paths alone, so equal inputs give the same index.
+fn shared_follow(
+    sources: Vec<(PathBuf, String)>,
+    tests: crate::policy::TestPaths,
+) -> Arc<FollowIndex> {
+    type Built = (
+        Vec<(PathBuf, String)>,
+        crate::policy::TestPaths,
+        Arc<FollowIndex>,
+    );
+    static LAST: Mutex<Option<Built>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((s, t, index)) = last.as_ref() {
+        if *s == sources && *t == tests {
+            return Arc::clone(index);
+        }
+    }
+    let index = Arc::new(FollowIndex::from_sources(&sources, &tests));
+    *last = Some((sources, tests, Arc::clone(&index)));
+    index
 }
 
 /// Whether a line of `text` holds a marker `want` takes, the cheap test before a parse.
@@ -1078,14 +1319,14 @@ impl TreeTokens {
             }
             return out;
         };
-        let Some(tree) = span_lang::parse_source(lang, text) else {
+        let Some(tree) = parse(Some(lang), text) else {
             return out;
         };
         let extents = tested_extents(lang, rel, text, &tree);
         let pinned = pinned_lines(rel, text, Some(&tree));
         let file = FileSpans {
             source: text,
-            tree: Some(&tree),
+            tree: Parse::Tree(Some(&tree)),
             extents: &extents,
             pinned: &pinned,
             shift: None,
@@ -1115,14 +1356,14 @@ impl TreeTokens {
         let Some(lang) = span_lang::lang_for_path(rel) else {
             return out;
         };
-        let Some(tree) = span_lang::parse_source(lang, text) else {
+        let Some(tree) = parse(Some(lang), text) else {
             return out;
         };
         let extents = tested_extents(lang, rel, text, &tree);
         let pinned = pinned_lines(rel, text, Some(&tree));
         let file = FileSpans {
             source: text,
-            tree: Some(&tree),
+            tree: Parse::Tree(Some(&tree)),
             extents: &extents,
             pinned: &pinned,
             shift: None,
@@ -1132,7 +1373,7 @@ impl TreeTokens {
                 continue;
             };
             let punch = inner_punch_ranges(&extents, &pinned, idx);
-            let prefix = file.indexed_prefix(lang, &tree, (start, end));
+            let prefix = file.indexed_prefix(lang, (start, end));
             let paths: std::collections::BTreeSet<PathBuf> = self
                 .follow
                 .followed_callees(rel, start, end, &punch, &prefix)
@@ -1161,7 +1402,7 @@ pub fn remint_digests(
     now: &TreeTokens,
     held_since: &HeldSince<'_>,
 ) -> Result<(WritePlan, Vec<String>)> {
-    // § d1bc2zca5.f@hmnax
+    // § d1bc2zca5.f@ztxmj
     let mut writes = Vec::new();
     let mut drifted = Vec::new();
     for path in crate::walk::code_files(root)? {
@@ -1210,7 +1451,7 @@ fn remint_file(
     at_head: &PinTokens,
     held_at_head: &dyn Fn(usize, &str, &str) -> Result<bool>,
 ) -> Result<Reminted> {
-    // § jed5hb8sa.a@ebqbs
+    // § jed5hb8sa.a@9wwbg
     let was = ranked_pins(head, at_head);
     let mut rewrite = BTreeMap::new();
     let mut held = Vec::new();
@@ -1272,19 +1513,19 @@ fn remint_tested_text(
     texts: &PinTexts,
     only: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Option<String> {
-    // § d1bc2zca5.a@cgmex
+    // § d1bc2zca5.a@esy7n
     if !any_marker(text, |pin| {
         pin.digest.is_some() && only(pin) && texts.of(pin).is_some()
     }) {
         return None;
     }
-    let tree = span_lang::parse_source(lang, text)?;
+    let tree = parse(Some(lang), text)?;
     let extents = tested_extents(lang, path, text, &tree);
     let pinned = pinned_lines(path, text, Some(&tree));
     let shift = Shift::between(indexed, text);
     let file = FileSpans {
         source: text,
-        tree: Some(&tree),
+        tree: Parse::Tree(Some(&tree)),
         extents: &extents,
         pinned: &pinned,
         shift: shift.as_ref(),
@@ -1306,7 +1547,7 @@ fn remint_fallback_text(
     texts: &PinTexts,
     only: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Option<String> {
-    // § d1bc2zca5.a@wa9hx
+    // § d1bc2zca5.a@30qxw
     remint_lines(text, |lines, idx, pin| {
         if !only(pin) || marker::is_one(lines[idx]) {
             return None;
@@ -1326,7 +1567,7 @@ pub fn pin_bare(
     texts: &PinTexts,
     only: Option<&[std::path::PathBuf]>,
 ) -> Result<WritePlan> {
-    // § d1bc2zca5.e@thtdn
+    // § d1bc2zca5.e@y22aj
     let mut writes = Vec::new();
     let follow = lazy_follow(root)?;
     for path in crate::walk::code_files(root)? {
@@ -1365,7 +1606,7 @@ impl DriftedBare {
 /// Each bare marker `plan` pins that drifted since `HEAD`, as `DriftedBare` reads one. Outside
 /// git, or before the first commit, no pin was held.
 pub fn drifted_bare(root: &Path, plan: &WritePlan) -> Result<Vec<DriftedBare>> {
-    // § jed5hb8sa.b@a28mw
+    // § jed5hb8sa.b@skan8
     if plan.writes.is_empty() {
         return Ok(Vec::new());
     }
@@ -1447,7 +1688,7 @@ pub fn drifted_bare(root: &Path, plan: &WritePlan) -> Result<Vec<DriftedBare>> {
 
 /// `plan` with each marker of `drifted` left bare, and a file that keeps no other pin dropped.
 pub fn leave_bare(root: &Path, plan: WritePlan, drifted: &[DriftedBare]) -> Result<WritePlan> {
-    // § jed5hb8sa.b@6apkg
+    // § jed5hb8sa.b@h7zws
     let mut writes = Vec::new();
     for (rel, next) in plan.writes {
         let mut lines: Vec<String> = next.lines().map(str::to_string).collect();
@@ -1479,14 +1720,14 @@ fn pin_bare_text(
     texts: &PinTexts,
     pin_it: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Option<String> {
-    // § d1bc2zca5.e@d6zy2
+    // § d1bc2zca5.e@m21ad
     if !any_marker(text, |pin| {
         pin.digest.is_none() && texts.of(pin).is_some() && pin_it(pin)
     }) {
         return None;
     }
     let lines: Vec<&str> = text.lines().collect();
-    let tree = lang.and_then(|lang| span_lang::parse_source(lang, text));
+    let tree = parse(lang, text);
     let extents = match (lang, &tree) {
         (Some(lang), Some(tree)) => tested_extents(lang, path, text, tree),
         _ => BTreeMap::new(),
@@ -1505,7 +1746,7 @@ fn pin_bare_text(
     for (idx, line) in lines.iter().enumerate() {
         let mut next = line.to_string();
         for pin in marker::markers_in_line(line) {
-            // § jed5hb8sa@mh6s9
+            // § jed5hb8sa@ej319
             if pin.digest.is_some() || texts.of(&pin).is_none() {
                 continue;
             }
@@ -1655,7 +1896,7 @@ pub fn repin_where(
     texts: &PinTexts,
     of_addr: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<WritePlan> {
-    // § d1bc2zca5.e@frdj3
+    // § d1bc2zca5.e@mnx30
     let mut writes = Vec::new();
     let follow = lazy_follow(root)?;
     for path in crate::walk::code_files(root)? {
@@ -1727,7 +1968,7 @@ fn replace_at_token(line: &str, pin: &MarkerAddr, new_tok: &str) -> Option<Strin
 /// marker, computed once for all its pins.
 struct FileSpans<'a> {
     source: &'a str,
-    tree: Option<&'a Tree>,
+    tree: Parse<'a>,
     extents: &'a BTreeMap<usize, (usize, usize)>,
     pinned: &'a [usize],
     /// Maps a byte of `source` to the text the follow index read, when `fix` rewrote markers
@@ -1735,16 +1976,63 @@ struct FileSpans<'a> {
     shift: Option<&'a Shift>,
 }
 
+/// The syntax tree of a text, at hand or parsed by its file on first use.
+#[derive(Clone, Copy)]
+enum Parse<'a> {
+    Tree(Option<&'a Tree>),
+    File(&'a CodeFile),
+}
+
+impl<'a> Parse<'a> {
+    fn tree(self) -> Option<&'a Tree> {
+        match self {
+            Parse::Tree(tree) => tree,
+            Parse::File(file) => file.tree(),
+        }
+    }
+
+    fn parsed(self) -> bool {
+        match self {
+            Parse::Tree(tree) => tree.is_some(),
+            Parse::File(file) => file.parsed(),
+        }
+    }
+
+    /// The answer to `query`, which `derive` reads from the tree, reused from an earlier run
+    /// for a file.
+    fn memo<Q, T>(self, query: &Q, derive: impl FnOnce(&Tree) -> T) -> Option<T>
+    where
+        Q: Serialize + std::fmt::Debug,
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        match self {
+            Parse::Tree(tree) => tree.map(derive),
+            Parse::File(file) => {
+                // § faq86xmas.a@kx3yn
+                file.parsed()
+                    .then(|| file.memo(query, || derive(file.tree().expect("a parsed file"))))
+            }
+        }
+    }
+}
+
 impl FileSpans<'_> {
+    /// `span_lang::hiding_error_line` of the span `extent`.
+    fn hiding_error(&self, (start, end): (usize, usize)) -> Option<usize> {
+        match self.tree {
+            Parse::Tree(tree) => span_lang::hiding_error_line(self.source, tree?, start, end),
+            Parse::File(file) => file.hiding_error(start, end),
+        }
+    }
+
     /// The prefix of the span `extent`, at the bytes of the text the follow index read.
-    fn indexed_prefix(
-        &self,
-        lang: &LangSpec,
-        tree: &Tree,
-        extent: (usize, usize),
-    ) -> Vec<span_lang::Stretch> {
+    fn indexed_prefix(&self, lang: &LangSpec, extent: (usize, usize)) -> Vec<span_lang::Stretch> {
         let to_index = |at: usize| self.shift.map_or(at, |shift| shift.map(at));
-        span_lang::prefix_stretches(lang, self.source, tree, extent)
+        self.tree
+            .memo(&("prefix", extent), |tree| {
+                span_lang::prefix_stretches(lang, self.source, tree, extent)
+            })
+            .unwrap_or_default()
             .into_iter()
             .map(|(s, e, holes)| {
                 let holes = holes
@@ -1824,13 +2112,12 @@ fn mint_pin_digests(
     addr_text: &str,
     follow: &FollowIndex,
 ) -> Option<String> {
-    // § d1bc2zca5.a@3953t
+    // § d1bc2zca5.a@0ghpk
     // § rr512n5e2.c@7hcbw
     let punch = inner_punch_ranges(file.extents, file.pinned, marker_idx);
     // § end rr512n5e2.c
     let &(start, end) = file.extents.get(&marker_idx)?;
-    let tree = file.tree?;
-    if span_lang::hiding_error_line(file.source, tree, start, end).is_some() {
+    if !file.tree.parsed() || file.hiding_error((start, end)).is_some() {
         return None;
     }
     // The follow index read the file before `fix` rewrote its markers.
@@ -1840,8 +2127,8 @@ fn mint_pin_digests(
         .map(|&(s, e)| (to_index(s), to_index(e)))
         .collect();
     let (from, to) = (to_index(start), to_index(end));
-    let prefix = file.indexed_prefix(lang, tree, (start, end));
-    // § kv22y3ap6.d@njd48
+    let prefix = file.indexed_prefix(lang, (start, end));
+    // § kv22y3ap6.d@taa5c
     if follow
         .broken_callee(path, from, to, &indexed, &prefix)
         .is_some()
@@ -1850,10 +2137,23 @@ fn mint_pin_digests(
     }
     let names = follow.name_tokens(path, from, to, &indexed, &prefix);
     // § end kv22y3ap6.d
-    let shape = span_lang::pin_shape(lang, file.source, tree, (start, end), &punch, &|at| {
-        names.get(&to_index(at)).cloned()
-    });
-    // § kv22y3ap6.a@8eeny
+    let shape_of = |tree: &Tree| {
+        span_lang::pin_shape(lang, file.source, tree, (start, end), &punch, &|at| {
+            names.get(&to_index(at)).cloned()
+        })
+    };
+    let shape = match (file.shift, file.tree) {
+        (None, parse) => {
+            // § faq86xmas.e@8mzjs
+            let mut named: Vec<(&usize, &String)> = names.iter().collect();
+            named.sort();
+            parse.memo(&("pin shape", (start, end), &punch, &named), shape_of)?
+        }
+        // Bytes moved since the index read the file: its names key other bytes than a run
+        // without the move would read.
+        (Some(_), parse) => parse.tree().map(shape_of)?,
+    };
+    // § kv22y3ap6.a@s2dgy
     let blob = follow.pin_blob(path, from, to, &indexed, &prefix);
     Some(span_lang::encode_digest(&format!(
         "{shape}{blob}\n§{addr_text}"
@@ -1865,13 +2165,23 @@ fn mint_pin_digests(
 /// declaration its span reads. A grammar gap on valid code gives one too, so it does not call
 /// the code wrong.
 fn span_unparsed(code: &CodeFile, idx: usize, pin: &MarkerAddr) -> Option<String> {
+    span_blocked(code, idx, pin).map(|b| b.message)
+}
+
+fn span_blocked(code: &CodeFile, idx: usize, pin: &MarkerAddr) -> Option<Blocked> {
     let at = code.parse_error(idx)?;
-    Some(format!(
-        "{}:{}: § {} cannot be hashed: its file does not parse with the tree-sitter grammar at line {at} (a syntax error, or syntax the grammar does not know), which can hide a declaration the span reads.",
-        code.rel.display(),
-        idx + 1,
-        pin.display()
-    ))
+    Some(Blocked {
+        at: code.rel.clone(),
+        line: at,
+        pin: format!("{}:{}: § {}", code.rel.display(), idx + 1, pin.display()),
+        name: None,
+        message: format!(
+            "{}:{}: § {} cannot be hashed: its file does not parse with the tree-sitter grammar at line {at} (a syntax error, or syntax the grammar does not know), which can hide a declaration the span reads.",
+            code.rel.display(),
+            idx + 1,
+            pin.display()
+        ),
+    })
 }
 
 /// The error for a pin on `idx` whose span follows a body whose file does not parse where
@@ -1883,9 +2193,19 @@ fn callee_unparsed(
     pin: &MarkerAddr,
     follow: &FollowIndex,
 ) -> Option<String> {
+    callee_blocked(path, file, idx, pin, follow).map(|b| b.message)
+}
+
+fn callee_blocked(
+    path: &Path,
+    file: &FileSpans<'_>,
+    idx: usize,
+    pin: &MarkerAddr,
+    follow: &FollowIndex,
+) -> Option<Blocked> {
     let broken = broken_callee(path, file, idx, follow)?;
     let (at, line) = (broken.path.display(), broken.line);
-    Some(match broken.name {
+    let message = match &broken.name {
         None => format!(
             "{}:{}: § {} cannot be hashed: it follows a body whose file does not parse with the tree-sitter grammar at {at}:{line} (a syntax error, or syntax the grammar does not know), which can hide a declaration the body reads.",
             path.display(),
@@ -1898,14 +2218,53 @@ fn callee_unparsed(
             idx + 1,
             pin.display(),
         ),
+    };
+    Some(Blocked {
+        pin: format!("{}:{}: § {}", path.display(), idx + 1, pin.display()),
+        at: broken.path,
+        line: broken.line,
+        name: broken.name,
+        message,
     })
+}
+
+/// Each marker of a parsed file under `root` that no span holds, which pins nothing, as the
+/// error `check` names it.
+pub fn spanless(root: &Path) -> Result<Vec<String>> {
+    // § rr512n5e2.e@2j0eq
+    let mut out = Vec::new();
+    for path in crate::walk::code_files(root)? {
+        let text = std::fs::read_to_string(&path)?;
+        let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+        if span_lang::lang_for_path(&rel).is_none() || !any_marker(&text, |_: &MarkerAddr| true) {
+            continue;
+        }
+        let code = CodeFile::new(rel, text);
+        if code.tree().is_none() {
+            continue;
+        }
+        for (idx, line) in code.marker_lines() {
+            if code.has_span(idx) {
+                continue;
+            }
+            for pin in marker::markers_in_line(line) {
+                out.push(format!(
+                    "{}:{}: § {} is outside every span, so it pins nothing: move it onto the line above the construct it carries.",
+                    code.rel.display(),
+                    idx + 1,
+                    pin.display()
+                ));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Why each pin `of` accepts cannot be hashed: its file, or the file of a body it follows,
 /// does not parse where that can hide a declaration. `accept` fails on these rather than leave
 /// the old digest standing.
 pub fn unhashable(root: &Path, of: &dyn Fn(&MarkerAddr) -> bool) -> Result<Vec<String>> {
-    // § d1bc2zca5.c@vq75b
+    // § d1bc2zca5.c@81zzv
     let mut files = Vec::new();
     for path in crate::walk::code_files(root)? {
         let text = std::fs::read_to_string(&path)?;
@@ -1918,19 +2277,19 @@ pub fn unhashable(root: &Path, of: &dyn Fn(&MarkerAddr) -> bool) -> Result<Vec<S
     if files.is_empty() {
         return Ok(out);
     }
-    let follow = FollowIndex::from_sources(
-        &FollowIndex::sources(root)?,
-        &crate::policy::TestPaths::at(root)?,
+    let follow = shared_follow(
+        FollowIndex::sources(root)?,
+        crate::policy::TestPaths::at(root)?,
     );
     for code in &files {
         if let Some(err) = code.too_deep() {
             out.push(err);
             continue;
         }
-        let pinned = pinned_lines(&code.rel, &code.text, code.tree.as_ref());
+        let pinned = code.pinned_lines();
         let file = FileSpans {
             source: &code.text,
-            tree: code.tree.as_ref(),
+            tree: Parse::File(code),
             extents: &code.extents,
             pinned: &pinned,
             shift: None,
@@ -1955,16 +2314,16 @@ fn broken_callee(
     marker_idx: usize,
     follow: &FollowIndex,
 ) -> Option<crate::follow::Broken> {
-    // § d1bc2zca5.c@tk5xj
+    // § d1bc2zca5.c@mwcn8
     let to_index = |at: usize| file.shift.map_or(at, |shift| shift.map(at));
     let punch: Vec<(usize, usize)> = inner_punch_ranges(file.extents, file.pinned, marker_idx)
         .iter()
         .map(|&(s, e)| (to_index(s), to_index(e)))
         .collect();
     let &(start, end) = file.extents.get(&marker_idx)?;
-    let prefix = match (span_lang::lang_for_path(path), file.tree) {
-        (Some(lang), Some(tree)) => file.indexed_prefix(lang, tree, (start, end)),
-        _ => Vec::new(),
+    let prefix = match span_lang::lang_for_path(path) {
+        Some(lang) => file.indexed_prefix(lang, (start, end)),
+        None => Vec::new(),
     };
     follow.broken_callee(path, to_index(start), to_index(end), &punch, &prefix)
 }
@@ -1976,7 +2335,7 @@ fn mint_fallback_digest(
     marker_idx: usize,
     addr_text: &str,
 ) -> Option<String> {
-    // § k6rfj5k37.a@a1tgt
+    // § k6rfj5k37.a@m4k6n
     let unmarked = unmarked_lines(path, source, None);
     if unmarked[marker_idx] {
         return None;
@@ -2032,7 +2391,7 @@ fn fallback_inner_punches(
     outer_start: usize,
     outer_end: usize,
 ) -> Vec<(usize, usize)> {
-    // § rr512n5e2.c@p2qvq
+    // § rr512n5e2.c@299pk
     let mut ranges = Vec::new();
     for (idx, line) in lines.iter().enumerate() {
         if idx == outer_idx || unmarked[idx] || marker::is_one(line) {
@@ -2103,7 +2462,7 @@ mod tests {
     use super::*;
 
     fn no_follow() -> LazyFollow {
-        LazyCell::new(Box::new(FollowIndex::default))
+        LazyCell::new(Box::new(Arc::default))
     }
 
     fn remint_src(src: &str) -> String {
@@ -2618,7 +2977,7 @@ mod tests {
         let idx = src.lines().position(|l| l.contains(m)).unwrap();
         let &(start, end) = code.extents.get(&idx).expect("a span");
         assert_eq!(
-            span_lang::parse_error_line(code.tree.as_ref().unwrap(), start, end),
+            span_lang::parse_error_line(code.tree().unwrap(), start, end),
             None,
             "{path}: the error lies outside the span"
         );
@@ -2631,7 +2990,7 @@ mod tests {
             ),
             &PinTexts::empty_for(src),
         )
-        .errors
+        .reported()
     }
 
     /// Error recovery can swallow a declaration the span names, which then reads as text: a
@@ -2737,7 +3096,7 @@ mod tests {
         ] {
             let errs = verify_file(Path::new("src/x.rs"), &src, span_lang::SERIALIZATION);
             assert!(
-                errs.errors.iter().any(|e| e.contains("does not parse")),
+                errs.reported().iter().any(|e| e.contains("does not parse")),
                 "{src}: {errs:?}"
             );
         }
@@ -3024,7 +3383,7 @@ mod tests {
     fn remint_followed_in(lang: &LangSpec, path: &str, src: &str) -> String {
         let sources = vec![(PathBuf::from(path), src.to_string())];
         let follow: LazyFollow = LazyCell::new(Box::new(move || {
-            FollowIndex::from_sources(&sources, &crate::policy::TestPaths::conventions())
+            FollowIndex::from_sources(&sources, &crate::policy::TestPaths::conventions()).into()
         }));
         remint_tested_text(
             lang,
@@ -3055,7 +3414,7 @@ mod tests {
                 &FollowIndex::from_sources(sources, &crate::policy::TestPaths::conventions()),
                 &PinTexts::empty_for(&sources[0].1),
             )
-            .errors
+            .reported()
         };
         let errors = verify(&[(PathBuf::from("src/x.rs"), src.to_string())]);
         assert!(
@@ -3072,7 +3431,7 @@ mod tests {
         let follow: LazyFollow = {
             let sources = sources.to_vec();
             LazyCell::new(Box::new(move || {
-                FollowIndex::from_sources(&sources, &crate::policy::TestPaths::conventions())
+                FollowIndex::from_sources(&sources, &crate::policy::TestPaths::conventions()).into()
             }))
         };
         let minted = remint_tested_text(

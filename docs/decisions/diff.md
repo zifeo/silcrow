@@ -14,7 +14,7 @@ A pin that kept its digest can still hide a change: what it reads may have moved
 
 - (b) One that the point writes and the other side does not is removed when the point held it struck and deleted otherwise, and is shown with its last text and its clauses.
 
-- (c) A pin whose digest held is shown as a drift when anything it reads moved: its span, the code it reads before its span, a followed callee, what a call resolves to, or the text it is bound to.
+- (c) A pin whose digest held is shown as a drift when anything it reads moved: its span, the code it reads before its span, the YAML keys above its span and scalar entries around it, a followed callee, what a call resolves to, or the text it is bound to.
 
 - (d) Pins whose only change is a hashing scheme remint fold into one line, and only when everything they read is the same on both sides and the scheme this binary implements reads the compared digest from both.
 
@@ -66,9 +66,9 @@ A change no marker covers is either free of rules or carries a rule nobody decla
 
 ## One review
 
-The review has one structure, whoever reads it. A person at a terminal reads patches, painted in their language, and needs no prose around them. A program reads JSON. An agent that reviews another's change needs the patches and the question to answer under each law, so the packet is what one agent hands another, and the TTY shows the same patches without its prose. Every path reads from the workspace root, so the files of two projects never read as one.
+The review has one structure, whoever reads it. A person at a terminal reads patches, painted in their language, and needs no prose around them. A program reads JSON, under the flag [v0nc7pmm7](cli.md#v0nc7pmm7) gives every report. An agent that reviews another's change needs the patches and the question to answer under each law, so the packet is what one agent hands another, and the plain review shows the same patches without its prose. Every path reads from the workspace root, so the files of two projects never read as one. Replaying the published hosts, 662 shared causes appeared in 55 of the 139 commits with a drift, read by up to 51 places each, so a shared cause names the accept of exactly those places, where a re-pin of every drift in its file would approve drifts of other causes too.
 
-**§ <a id="pzp9mfhph">pzp9mfhph</a> The TTY shows the review as patches alone, piped stdout as JSON, and `--md` as a markdown packet wherever stdout goes, all of one structure with every path read from the workspace root.**
+**§ <a id="t0jfkh0n1">t0jfkh0n1</a><a id="pzp9mfhph"></a> `diff` prints the review as patches alone, as JSON under `--json` and as a markdown packet under `--md`, all of one structure with every path read from the workspace root.**
 
 - (a) The packet asks under each law whether its places do what its text says, and under no law whether a change carries a rule that lacks a law or a marker.
 
@@ -87,3 +87,5 @@ A line patch shows a reworded sentence as two whole lines to compare by eye, and
 - (g) A law or a clause whose text did not change shows its text as it reads, with no patch.
 
 - (h) A place whose code did not change, under a law or clause whose text did not change, is listed in the packet by its path and line alone, with no patch.
+
+- (i) A changed input that more than one place reads, a followed callee or the YAML keys and entries around a span, shows once under shared causes, with each law and pin that reads it and one `accept` per project of exactly their addresses, and each place names it rather than repeat its patch.

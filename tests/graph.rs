@@ -44,8 +44,7 @@ fn list_long_shows_lettered_clauses() {
     let dir = project_tree();
     com()
         .current_dir(dir.path())
-        .arg("list")
-        .arg("--long")
+        .args(["list", "--long", "--json"])
         .assert()
         .success()
         .stdout(predicates::str::contains("\"letter\": \"a\""))
@@ -84,7 +83,7 @@ fn list_walks_subfolder() {
     .unwrap();
     com()
         .current_dir(dir.path())
-        .arg("list")
+        .args(["list", "--json"])
         .assert()
         .success()
         .stdout(predicates::str::contains("xyzabcde1"))
@@ -206,7 +205,7 @@ fn diff_reads_a_drifted_pin() {
         )));
     com()
         .current_dir(dir.path())
-        .arg("diff")
+        .args(["diff", "--json"])
         .assert()
         .success()
         .stdout(predicates::str::contains(format!(
@@ -382,7 +381,7 @@ fn diff_shows_changed_clause() {
     add_landed_clause(dir.path(), &id);
     com()
         .current_dir(dir.path())
-        .arg("diff")
+        .args(["diff", "--json"])
         .assert()
         .success()
         .stdout(predicates::str::contains(format!("{id}.d")))
@@ -395,14 +394,14 @@ fn diff_address_keeps_only_that_clause() {
     add_landed_clause(dir.path(), &id);
     com()
         .current_dir(dir.path())
-        .args(["diff", "--law", &format!("{id}.d")])
+        .args(["diff", "--json", "--law", &format!("{id}.d")])
         .assert()
         .success()
         .stdout(predicates::str::contains(format!("{id}.d")))
         .stdout(predicates::str::contains("New clause."));
     com()
         .current_dir(dir.path())
-        .args(["diff", "--law", &format!("{id}.b")])
+        .args(["diff", "--json", "--law", &format!("{id}.b")])
         .assert()
         .success()
         .stdout(predicates::str::contains("\"laws\": [],\n"));
@@ -524,6 +523,429 @@ fn check_all_aggregates_every_project() {
         .stdout(predicates::str::contains(
             "\"project\": \"packages/billing/async\"",
         ));
+}
+
+#[test]
+fn check_json_names_each_finding_with_its_project_file_and_line() {
+    let dir = monorepo();
+    let root = dir.path();
+    write(
+        root,
+        "packages/billing/async/docs/decisions/more.md",
+        "# More\n\n**§ abcdefgh1 An unlanded law.**\n",
+    );
+    let out = run(root, &["check", "--all", "--json"]).failure();
+    let json: serde_json::Value = serde_json::from_str(&stdout_of(&out)).unwrap();
+    assert_eq!(json["closed"], false, "{json}");
+    assert_eq!(json["filter"], serde_json::Value::Null, "{json}");
+    let finding = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| {
+            f["text"]
+                .as_str()
+                .unwrap()
+                .contains("§ abcdefgh1 has no code marker")
+        })
+        .unwrap_or_else(|| panic!("{json}"));
+    // Fields only grow: each one of this list stays, under its name, in every later release.
+    let keys = |value: &serde_json::Value| -> Vec<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    };
+    for key in ["closed", "counts", "filter", "findings"] {
+        assert!(keys(&json).contains(&key.to_string()), "{key}: {json}");
+    }
+    for key in ["resolved", "errors", "warnings", "drafts", "named"] {
+        assert!(
+            keys(&json["counts"]).contains(&key.to_string()),
+            "{key}: {json}"
+        );
+    }
+    for key in [
+        "kind", "project", "path", "line", "address", "cause", "text", "own",
+    ] {
+        assert!(keys(finding).contains(&key.to_string()), "{key}: {json}");
+    }
+    assert_eq!(finding["kind"], "error", "{json}");
+    assert_eq!(finding["project"], "packages/billing/async", "{json}");
+    assert_eq!(finding["path"], "docs/decisions/more.md", "{json}");
+    assert_eq!(finding["line"], 3, "{json}");
+    assert_eq!(finding["address"], "abcdefgh1", "{json}");
+    assert_eq!(finding["cause"], serde_json::Value::Null, "{json}");
+    assert!(json["counts"]["errors"].as_u64().unwrap() >= 1, "{json}");
+    let compared = run(root, &["check", "--all", "--json", "--base", "HEAD"]).failure();
+    let json: serde_json::Value = serde_json::from_str(&stdout_of(&compared)).unwrap();
+    assert_eq!(json["closed"], false, "{json}");
+    let stderr = String::from_utf8_lossy(&compared.get_output().stderr).to_string();
+    assert!(stderr.contains("# Silcrow review"), "{stderr}");
+    let untargeted = com()
+        .current_dir(root)
+        .env("CI", "true")
+        .args(["check", "--all", "--json"])
+        .assert()
+        .failure();
+    let json: serde_json::Value = serde_json::from_str(&stdout_of(&untargeted)).unwrap();
+    assert_eq!(json["closed"], false, "{json}");
+    let stderr = String::from_utf8_lossy(&untargeted.get_output().stderr).to_string();
+    assert!(stderr.contains("this check compared nothing"), "{stderr}");
+    let clean = run(&root.join("packages/billing"), &["check", "--json"]).success();
+    let json: serde_json::Value = serde_json::from_str(&stdout_of(&clean)).unwrap();
+    assert_eq!(json["closed"], true, "{json}");
+    assert_eq!(json["findings"], serde_json::json!([]), "{json}");
+}
+
+/// A project closed on `main`, then given a debt there: a marker in `src/old.rs` that points
+/// to no law. `keep` reads `check` in `src/rule.rs` through its pin.
+fn indebted_main() -> tempfile::TempDir {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "AGENTS.md", BLOCK);
+    write(
+        root,
+        "docs/decisions/keep.md",
+        "# Keep\n\n**§ +keep A record is kept while its rule holds.**\n",
+    );
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn keep() {\n    // § +keep\n    if check() {\n        stop();\n    }\n}\n\nfn stop() {}\n",
+    );
+    write(
+        root,
+        "src/rule.rs",
+        "pub fn check() -> bool {\n    true\n}\n",
+    );
+    git(root, &["init", "-b", "main", "--template="]);
+    run(root, &["install", "--write"]).success();
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    write(
+        root,
+        "src/old.rs",
+        "pub fn old() {\n    // § abcdefgh9\n    let x = 1;\n}\n",
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "init"]);
+    dir
+}
+
+/// A drift a change causes through a file it adds or deletes, or a block it edits, reads no file
+/// the change touched, and is still the change's own; `check --path` of that file keeps it,
+/// while the debt of the default branch stays old.
+#[test]
+fn a_drift_a_new_homonym_a_deleted_callee_or_a_block_edit_causes_is_the_changes_own() {
+    let dir = indebted_main();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feat"]);
+    let own = |path: &str| {
+        let out = run(root, &["check", "--json"]).failure();
+        let json: serde_json::Value = serde_json::from_str(&stdout_of(&out)).unwrap();
+        let found: Vec<serde_json::Value> = json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["path"] == path && f["kind"] == "error")
+            .map(|f| f["own"].clone())
+            .collect();
+        assert!(!found.is_empty(), "{path}: {json}");
+        found.iter().all(|own| *own == true)
+    };
+    // A homonym of the followed body in a new file leaves the call ambiguous.
+    write(
+        root,
+        "src/other.rs",
+        "pub fn check() -> bool {\n    false\n}\n",
+    );
+    assert!(own("src/lib.rs"));
+    assert!(!own("src/old.rs"));
+    run(root, &["check", "--path", "src/other.rs"])
+        .failure()
+        .stdout(predicates::str::contains("src/lib.rs:2: § "));
+    fs::remove_file(root.join("src/other.rs")).unwrap();
+    // The file of the followed body deleted.
+    fs::remove_file(root.join("src/rule.rs")).unwrap();
+    assert!(own("src/lib.rs"));
+    git(root, &["checkout", "-q", "--", "src/rule.rs"]);
+    // A `tests` glob that makes the followed body test code.
+    let block = read(root, "AGENTS.md");
+    write(
+        root,
+        "AGENTS.md",
+        &block.replace("tests=\"conventions\"", "tests=\"src/rule.rs\""),
+    );
+    assert!(own("src/lib.rs"));
+    assert!(!own("src/old.rs"));
+}
+
+#[test]
+fn check_prints_the_findings_of_the_change_before_those_already_there_at_the_fork_point() {
+    let dir = indebted_main();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feat"]);
+    // The pin of `keep` drifts in a file the branch left alone, through the body it follows.
+    write(
+        root,
+        "src/rule.rs",
+        "pub fn check() -> bool {\n    false\n}\n",
+    );
+    write(
+        root,
+        "src/new.rs",
+        "pub fn new() {\n    // § abcdefgh8\n    let y = 2;\n}\n",
+    );
+    let text = stdout_of(&run(root, &["check"]).failure());
+    let heading = text
+        .find("Already there at the fork point with the default branch, ")
+        .unwrap_or_else(|| panic!("{text}"));
+    let (mine, before) = text.split_at(heading);
+    assert!(mine.contains("src/new.rs:2"), "{text}");
+    assert!(mine.contains("src/lib.rs:2: § "), "{text}");
+    assert!(!mine.contains("src/old.rs"), "{text}");
+    assert!(before.contains("src/old.rs:2"), "{text}");
+    assert!(
+        before.contains("in files this change left as they were:"),
+        "{text}"
+    );
+    let out = run(root, &["check", "--json"]).failure();
+    let json: serde_json::Value = serde_json::from_str(&stdout_of(&out)).unwrap();
+    let own = |path: &str| {
+        json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["path"] == path && f["kind"] == "error")
+            .map(|f| f["own"].clone())
+            .collect::<Vec<_>>()
+    };
+    for (path, owned) in [
+        ("src/new.rs", true),
+        ("src/lib.rs", true),
+        ("src/old.rs", false),
+    ] {
+        let found = own(path);
+        assert!(!found.is_empty(), "{path}: {json}");
+        assert!(found.iter().all(|own| *own == owned), "{path}: {json}");
+    }
+    // Once the body is restored, nothing of the change is left, and the debt still fails.
+    write(
+        root,
+        "src/rule.rs",
+        "pub fn check() -> bool {\n    true\n}\n",
+    );
+    fs::remove_file(root.join("src/new.rs")).unwrap();
+    let text = stdout_of(&run(root, &["check"]).failure());
+    assert!(
+        text.starts_with("Already there at the fork point with the default branch, "),
+        "{text}"
+    );
+    // On the default branch the fork point is `HEAD`: an uncommitted edit is the change.
+    git(root, &["checkout", "-q", "main"]);
+    write(
+        root,
+        "src/old.rs",
+        "pub fn old() {\n    // § abcdefgh9\n    let x = 3;\n}\n",
+    );
+    let text = stdout_of(&run(root, &["check"]).failure());
+    assert!(!text.contains("Already there"), "{text}");
+}
+
+#[test]
+fn check_prints_the_steps_of_a_scheme_change_once_before_its_findings() {
+    let dir = indebted_main();
+    let root = dir.path();
+    // The heading names the fork point, `HEAD` on the default branch, which each commit moves.
+    let unheaded = |text: &str| {
+        text.lines()
+            .filter(|line| !line.starts_with("Already there at "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let before = unheaded(&stdout_of(&run(root, &["check"]).failure()));
+    let json_before = stdout_of(&run(root, &["check", "--json"]).failure());
+    git(
+        root,
+        &[
+            "commit",
+            "--no-verify",
+            "--allow-empty",
+            "-q",
+            "-m",
+            "chore: pinned by another release\n\nSilcrow-Scheme: 24",
+        ],
+    );
+    let text = stdout_of(&run(root, &["check"]).failure());
+    let steps =
+        "The history of HEAD records hashing scheme 24, and this binary hashes with scheme 25";
+    assert!(text.starts_with(steps), "{text}");
+    assert_eq!(text.matches(steps).count(), 1, "{text}");
+    for step in [
+        "1. `silcrow fix --remint` rewrites each pin that held under scheme 24",
+        "2. Commit that change alone",
+        "3. Read each drift left with `silcrow diff --law <address>`, then accept it with `silcrow accept <address>...`, or with `silcrow accept --drifted` once every drift is read.",
+    ] {
+        assert!(text.contains(step), "{step}: {text}");
+    }
+    let (_, findings) = text.split_once("\n\n").unwrap();
+    assert_eq!(unheaded(findings), before);
+    let out = run(root, &["check", "--json"]).failure();
+    assert_eq!(stdout_of(&out), json_before);
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
+    assert!(stderr.contains(steps), "{stderr}");
+    git(
+        root,
+        &[
+            "commit",
+            "--no-verify",
+            "--allow-empty",
+            "-q",
+            "-m",
+            "chore: remint\n\nSilcrow-Scheme: 25",
+        ],
+    );
+    assert_eq!(
+        unheaded(&stdout_of(&run(root, &["check"]).failure())),
+        before
+    );
+}
+
+#[test]
+fn check_outside_git_says_once_why_it_does_not_group_its_findings() {
+    let dir = project_tree();
+    let text = stdout_of(&run(dir.path(), &["check"]).failure());
+    assert_eq!(
+        text.matches("Findings not grouped by change: ").count(),
+        1,
+        "{text}"
+    );
+    let out = run(dir.path(), &["check", "--json"]).failure();
+    let json: serde_json::Value = serde_json::from_str(&stdout_of(&out)).unwrap();
+    let findings = json["findings"].as_array().unwrap();
+    assert!(!findings.is_empty(), "{json}");
+    assert!(findings.iter().all(|f| f["own"].is_null()), "{json}");
+}
+
+#[test]
+fn a_filtered_check_fails_only_on_what_it_keeps_and_says_so() {
+    let dir = monorepo();
+    let root = dir.path();
+    write(
+        root,
+        "packages/billing/async/docs/decisions/more.md",
+        "# More\n\n**§ abcdefgh1 An unlanded law.**\n",
+    );
+    let kept = stdout_of(&run(root, &["-C", "packages/billing/async", "check"]).failure());
+    assert!(kept.contains("§ abcdefgh1 has no code marker"), "{kept}");
+    let other = stdout_of(&run(root, &["-C", "packages/billing", "check"]).success());
+    assert!(!other.contains("abcdefgh1"), "{other}");
+    assert!(other.contains("✓ Graph is closed. "), "{other}");
+    run(root, &["check", "--all", "--project", "packages/billing"])
+        .failure()
+        .stderr(predicates::str::contains("--project"));
+    let async_dir = root.join("packages/billing/async");
+    run(&async_dir, &["check", "--path", "src/lib.rs"])
+        .success()
+        .stdout(predicates::str::contains("Filtered by `--path src/lib.rs`"));
+    run(&async_dir, &["check", "--path", "docs/decisions/more.md"])
+        .failure()
+        .stdout(predicates::str::contains("§ abcdefgh1 has no code marker"));
+    run(
+        root,
+        &[
+            "check",
+            "--all",
+            "--path",
+            "packages/billing/async/docs/decisions/more.md",
+        ],
+    )
+    .failure();
+    run(root, &["check", "--path", "../elsewhere.rs"])
+        .failure()
+        .stderr(predicates::str::contains("outside the workspace"));
+    run(root, &["check", "--path", "src/gone.rs"])
+        .failure()
+        .stderr(predicates::str::contains(
+            "`--path src/gone.rs` names no file",
+        ));
+    run(root, &["check", "--path", ".git/HEAD"])
+        .failure()
+        .stderr(predicates::str::contains("names a file no project reads"));
+}
+
+#[test]
+fn check_path_keeps_the_drift_of_a_pin_that_reads_that_file() {
+    let dir = indebted_main();
+    let root = dir.path();
+    write(
+        root,
+        "src/rule.rs",
+        "pub fn check() -> bool {\n    false\n}\n",
+    );
+    let text = stdout_of(&run(root, &["check", "--path", "src/rule.rs"]).failure());
+    assert!(text.contains("src/lib.rs:2: § "), "{text}");
+    assert!(!text.contains("src/old.rs"), "{text}");
+    let text = stdout_of(&run(root, &["check", "--path", "docs/decisions/keep.md"]).failure());
+    assert!(text.contains("src/lib.rs:2: § "), "{text}");
+    write(
+        root,
+        "src/rule.rs",
+        "pub fn check() -> bool {\n    true\n}\n",
+    );
+    run(root, &["check", "--path", "src/rule.rs"]).success();
+}
+
+#[test]
+fn fix_all_fixes_every_other_project_when_one_fails() {
+    let dir = monorepo();
+    let root = dir.path();
+    let billing = read(root, "packages/billing/src/lib.rs");
+    write(
+        root,
+        "packages/billing/src/lib.rs",
+        &billing.replace("    mark();\n}", "    mark(\n}"),
+    );
+    let async_note = "packages/billing/async/docs/decisions/queue.md";
+    let queue = read(root, async_note);
+    write(
+        root,
+        async_note,
+        &format!("{queue}\n**§? +later A job retries later.**\n"),
+    );
+    let out = run(root, &["fix", "--all", "--write"]).failure();
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
+    assert!(
+        stderr.contains("fix failed in 1 project(s), and fixed every other:\n[packages/billing] "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("cannot be hashed"), "{stderr}");
+    assert!(!read(root, async_note).contains("+later"));
+}
+
+#[test]
+fn dash_c_runs_a_verb_as_if_started_in_that_directory() {
+    let dir = monorepo();
+    let root = dir.path();
+    let elsewhere = tempdir().unwrap();
+    let billing = root.join("packages/billing");
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    run(
+        elsewhere.path(),
+        &["-C", billing.to_str().unwrap(), "list", "--json"],
+    )
+    .success()
+    .stdout(predicates::str::contains(invoice.as_str()));
+    run(
+        elsewhere.path(),
+        &["-C", root.to_str().unwrap(), "check", "--all"],
+    )
+    .success();
+    let missing = root.join("no/such/dir");
+    run(
+        elsewhere.path(),
+        &["-C", missing.to_str().unwrap(), "check"],
+    )
+    .failure()
+    .stderr(predicates::str::contains("no directory to run in"));
 }
 
 #[test]
@@ -940,6 +1362,272 @@ fn accept_of_a_law_repins_every_letter_it_holds() {
 }
 
 #[test]
+fn accept_of_several_addresses_repins_each_once_and_lists_it() {
+    let (dir, id) = closed_tree();
+    drift_run(dir.path());
+    let (a, b) = (format!("{id}.a"), format!("{id}.b"));
+    let preview = stdout_of(&run(dir.path(), &["accept", &a, &b]).success());
+    assert!(
+        preview.contains(&format!(
+            "Nothing was written: run `silcrow accept {a} {b} --write` to write it."
+        )),
+        "{preview}"
+    );
+    let out = stdout_of(&run(dir.path(), &["accept", &a, &b, &a, "--write"]).success());
+    for addr in [&a, &b] {
+        assert_eq!(
+            out.matches(&format!("REPIN src/lib.rs § {addr}\n")).count(),
+            1,
+            "{out}"
+        );
+    }
+    assert!(out.contains(&format!("✓ Re-pinned § {a}, § {b}.")), "{out}");
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn accept_drifted_takes_every_drifted_pin_and_names_each() {
+    let (dir, id) = closed_tree();
+    drift_run(dir.path());
+    let a = format!("{id}.a");
+    let preview = stdout_of(&run(dir.path(), &["accept", "--drifted"]).success());
+    assert!(
+        preview.contains(&format!("DRIFTED src/lib.rs:2 § {a}\n")),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("run `silcrow accept --drifted --write` to write it."),
+        "{preview}"
+    );
+    run(dir.path(), &["check"]).failure();
+    let out = stdout_of(&run(dir.path(), &["accept", "--drifted", "--write"]).success());
+    for addr in [&a, &format!("{id}.b")] {
+        assert!(
+            out.contains(&format!("REPIN src/lib.rs § {addr}\n")),
+            "{out}"
+        );
+    }
+    run(dir.path(), &["check"]).success();
+    let again = stdout_of(&run(dir.path(), &["accept", "--drifted", "--write"]).success());
+    assert!(again.contains("✓ No pin drifts."), "{again}");
+}
+
+#[test]
+fn accept_drifted_path_takes_only_the_drifted_pins_that_read_those_files() {
+    let dir = indebted_main();
+    let root = dir.path();
+    fs::remove_file(root.join("src/old.rs")).unwrap();
+    write(
+        root,
+        "docs/decisions/tally.md",
+        "# Tally\n\n**§ +tally A tally counts every record once.**\n",
+    );
+    write(
+        root,
+        "src/count.rs",
+        "pub fn tally() -> u32 {\n    // § +tally\n    let n = 1;\n    n\n}\n",
+    );
+    let keep = law_id(root, "docs/decisions/keep.md");
+    write(
+        root,
+        "src/other.rs",
+        &format!("pub fn other() -> u32 {{\n    // § {keep}\n    let n = 2;\n    n\n}}\n"),
+    );
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-q", "-m", "more"]);
+    // The pin in `src/lib.rs` reads `src/rule.rs`; the other pin of `keep`, and `tally`, drift
+    // for edits of their own.
+    write(
+        root,
+        "src/rule.rs",
+        "pub fn check() -> bool {\n    false\n}\n",
+    );
+    write(
+        root,
+        "src/other.rs",
+        &read(root, "src/other.rs").replace("= 2", "= 3"),
+    );
+    write(
+        root,
+        "src/count.rs",
+        &read(root, "src/count.rs").replace("= 1", "= 4"),
+    );
+    let other = read(root, "src/other.rs");
+    let preview =
+        stdout_of(&run(root, &["accept", "--drifted", "--path", "src/rule.rs"]).success());
+    assert!(
+        preview.contains(&format!("would REPIN src/lib.rs:2 § {keep}\n")),
+        "{preview}"
+    );
+    assert!(!preview.contains("src/other.rs"), "{preview}");
+    assert!(!preview.contains("src/count.rs"), "{preview}");
+    assert!(
+        preview.contains("run `silcrow accept --drifted --path src/rule.rs --write` to write it."),
+        "{preview}"
+    );
+    // A drifted pin whose law would remint fails the call, which writes nothing.
+    let note = read(root, "docs/decisions/keep.md");
+    write(
+        root,
+        "docs/decisions/keep.md",
+        &note.replace("is kept while", "stays kept while"),
+    );
+    let lib = read(root, "src/lib.rs");
+    run(
+        root,
+        &["accept", "--drifted", "--path", "src/rule.rs", "--write"],
+    )
+    .failure()
+    .stderr(predicates::str::contains("would remint or remove a law"));
+    assert_eq!(read(root, "src/lib.rs"), lib);
+    write(root, "docs/decisions/keep.md", &note);
+    let out = stdout_of(
+        &run(
+            root,
+            &["accept", "--drifted", "--path", "src/rule.rs", "--write"],
+        )
+        .success(),
+    );
+    assert!(
+        out.contains(&format!("REPIN src/lib.rs:2 § {keep}\n")),
+        "{out}"
+    );
+    assert_eq!(read(root, "src/other.rs"), other);
+    let left = stdout_of(&run(root, &["check"]).failure());
+    assert!(!left.contains("src/lib.rs:2"), "{left}");
+    assert!(left.contains("src/other.rs:2"), "{left}");
+    assert!(left.contains("src/count.rs:2"), "{left}");
+    run(
+        root,
+        &[
+            "accept",
+            "--drifted",
+            "--path",
+            "src/other.rs",
+            "--path",
+            "src/count.rs",
+            "--write",
+        ],
+    )
+    .success();
+    run(root, &["check"]).success();
+}
+
+#[cfg(unix)]
+#[test]
+fn accept_drifted_all_names_what_a_refused_write_leaves() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = monorepo();
+    let root = dir.path();
+    let lib = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &lib.replace("    delete();\n}", "    delete(); log();\n}"),
+    );
+    let billing = "packages/billing/src/lib.rs";
+    let text = read(root, billing);
+    write(root, billing, &text.replace("mark();", "mark(); mark();"));
+    let locked = read(root, billing);
+    fs::set_permissions(root.join(billing), fs::Permissions::from_mode(0o444)).unwrap();
+    let out = run(root, &["accept", "--drifted", "--all", "--write"]).failure();
+    fs::set_permissions(root.join(billing), fs::Permissions::from_mode(0o644)).unwrap();
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
+    assert!(
+        stderr.contains(
+            "[packages/billing] a write failed: each file written before it holds its new pins"
+        ),
+        "{stderr}"
+    );
+    assert_eq!(read(root, billing), locked);
+    run(root, &["check"]).success();
+    run(root, &["check", "--all"])
+        .failure()
+        .stdout(predicates::str::contains(
+            "[packages/billing] src/lib.rs:2: ",
+        ));
+}
+
+#[test]
+fn accept_drifted_all_writes_no_project_when_one_fails() {
+    let dir = monorepo();
+    let root = dir.path();
+    let lib = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &lib.replace("    delete();\n}", "    delete(); log();\n}"),
+    );
+    let billing = "packages/billing/async/src/lib.rs";
+    let queue = read(root, billing);
+    write(root, billing, &queue.replace("once();", "once(); twice();"));
+    let note = "packages/billing/async/docs/decisions/queue.md";
+    let text = read(root, note);
+    write(
+        root,
+        note,
+        &text.replace("at most once", "at most once, ever"),
+    );
+    let lib = read(root, "src/lib.rs");
+    run(root, &["accept", "--drifted", "--all", "--write"])
+        .failure()
+        .stderr(predicates::str::contains("would remint or remove a law"));
+    assert_eq!(read(root, "src/lib.rs"), lib);
+    write(root, note, &text);
+    let out = stdout_of(&run(root, &["accept", "--drifted", "--all", "--write"]).success());
+    assert!(out.contains("[packages/billing/async]"), "{out}");
+    assert!(out.contains("DRIFTED [.] src/lib.rs:"), "{out}");
+    run(root, &["check", "--all"]).success();
+}
+
+#[test]
+fn accept_of_a_law_and_one_of_its_clauses_repins_the_clause_once() {
+    let (dir, id) = closed_tree();
+    drift_run(dir.path());
+    let a = format!("{id}.a");
+    let out = stdout_of(&run(dir.path(), &["accept", &id, &a, "--write"]).success());
+    assert_eq!(
+        out.matches(&format!("REPIN src/lib.rs § {a}\n")).count(),
+        1,
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("REPIN src/lib.rs § {id}.b\n")),
+        "{out}"
+    );
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_failing_address_among_several_writes_nothing_and_is_named() {
+    let (dir, id) = closed_tree();
+    drift_run(dir.path());
+    let lib = read(dir.path(), "src/lib.rs");
+    let a = format!("{id}.a");
+    run(dir.path(), &["accept", &a, &format!("{id}.z"), "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!(
+            "§ {id}.z fails, so nothing was written"
+        )));
+    assert_eq!(read(dir.path(), "src/lib.rs"), lib);
+    let note = read(dir.path(), "docs/decisions/graph.md");
+    write(
+        dir.path(),
+        "docs/decisions/graph.md",
+        &note.replace("The workload fails open.", "The workload fails open now."),
+    );
+    run(dir.path(), &["accept", &a, &id, "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!(
+            "§ {id} would remint or remove a law, which is accepted alone"
+        )));
+    assert_eq!(read(dir.path(), "src/lib.rs"), lib);
+    assert_eq!(law_id(dir.path(), "docs/decisions/graph.md"), id);
+}
+
+#[test]
 fn a_remint_re_pins_the_clause_pins_that_held_since_only_their_address_moved() {
     let (dir, id) = closed_tree();
     let note = read(dir.path(), "docs/decisions/graph.md");
@@ -1044,6 +1732,90 @@ fn a_parse_error_that_swallows_a_callee_fails_check_fix_and_accept() {
     );
 }
 
+/// A merge left half done leaves conflict markers in a body that pins of two other files follow:
+/// outside git, where `check` reads the tree, it fails, names the file, the line of the first
+/// marker and the repair once, then the count of the pins it blocks and each of them on a line of
+/// its own.
+#[test]
+fn conflict_markers_in_a_followed_file_are_named_once_above_every_pin_they_block() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    write(root, "src/helpers.py", "def fee(x):\n    return x + 1\n");
+    for (file, name, letter) in [
+        ("src/refund.py", "refund", "a"),
+        ("src/bill.py", "bill", "b"),
+    ] {
+        write(
+            root,
+            file,
+            &format!("from src.helpers import fee\n\n\ndef {name}(amount):\n    # § {id}.{letter}\n    return fee(amount)\n"),
+        );
+    }
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    // Inside git, `check` stops at a conflict block before it reads the tree.
+    fs::remove_dir_all(root.join(".git")).unwrap();
+    write(
+        root,
+        "src/helpers.py",
+        "def fee(x):\n<<<<<<< HEAD\n    return x + 1\n=======\n    return x + 2\n>>>>>>> other\n",
+    );
+    let checked = run(root, &["check"]).failure();
+    let stdout = String::from_utf8(checked.get_output().stdout.clone()).unwrap();
+    let grouped = format!(
+        "  ERR src/helpers.py:2: holds merge conflict markers at line 2: resolve them first. It does not parse with the tree-sitter grammar at line 2, so 2 pin(s) that read it cannot be hashed:\n      src/bill.py:5: § {id}.b\n      src/refund.py:5: § {id}.a\n"
+    );
+    assert!(stdout.contains(&grouped), "{stdout}");
+    assert_eq!(stdout.matches("cannot be hashed").count(), 1, "{stdout}");
+    assert!(stdout.contains(" 1 error(s)"), "{stdout}");
+}
+
+/// Conflict markers inside one function body block only the pins that read that function: a
+/// pin that follows a clean function of the same file still hashes and still moves with it, in a
+/// tree outside git that `check` reads.
+#[test]
+fn conflict_markers_in_one_body_leave_the_pins_of_clean_items_of_its_file_hashable() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let clean = "export function fee(x: number): number {\n  const base = x * 2;\n  return base + 1;\n}\n\nexport function cap(x: number): number {\n  return x + 3;\n}\n";
+    write(root, "src/helpers.ts", clean);
+    for (file, callee, letter) in [("src/refund.ts", "fee", "a"), ("src/bill.ts", "cap", "b")] {
+        write(
+            root,
+            file,
+            &format!("import {{ {callee} }} from \"./helpers\";\n\nexport function charge(amount: number): number {{\n  // § {id}.{letter}\n  return {callee}(amount) + 1;\n}}\n"),
+        );
+    }
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    // Inside git, `check` stops at a conflict block before it reads the tree.
+    fs::remove_dir_all(root.join(".git")).unwrap();
+    let conflicted = clean.replace(
+        "  const base = x * 2;\n",
+        "<<<<<<< HEAD\n  const base = x * 2;\n=======\n  const base = x * 3;\n>>>>>>> feature\n",
+    );
+    write(root, "src/helpers.ts", &conflicted);
+    let checked = run(root, &["check"]).failure();
+    let stdout = String::from_utf8(checked.get_output().stdout.clone()).unwrap();
+    assert!(
+        stdout.contains(&format!(
+            "so 1 pin(s) that read it cannot be hashed:\n      src/refund.ts:4: § {id}.a\n"
+        )),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("src/bill.ts"), "{stdout}");
+    write(
+        root,
+        "src/helpers.ts",
+        &conflicted.replace("return x + 3;", "return x + 4;"),
+    );
+    run(root, &["check"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+            "src/bill.ts:4: § {id}.b changed since its pin"
+        )));
+}
+
 /// A parse error in a third file may swallow the declaration a name of the span denotes, which
 /// would then read as text and let its body change unseen: the pin fails, naming that file and
 /// line, until the file parses, and `diff` names the error rather than a missing declaration.
@@ -1067,7 +1839,9 @@ fn a_parse_error_in_the_cone_that_may_swallow_a_callee_fails_its_caller() {
         .stdout(predicates::str::contains(swallowed.clone()));
     run(root, &["check"])
         .failure()
-        .stdout(predicates::str::contains(swallowed));
+        .stdout(predicates::str::contains(format!(
+            "ERR src/helpers.py:2: does not parse with the tree-sitter grammar at line 2 (a syntax error, or syntax the grammar does not know), which can hide a declaration, so 1 pin(s) that read it cannot be hashed:\n      src/refund.py:5: § {id}.a, which reads `cap`, a name that denotes no declaration\n"
+        )));
     write(root, "src/helpers.py", &helpers.replace("[x,", "[x]"));
     run(root, &["fix", "--write"]).success();
     run(root, &["check"]).success();
@@ -1114,9 +1888,10 @@ fn a_grammar_gap_closed_in_a_function_fails_only_the_pins_that_read_it() {
         ),
     );
     let gap = "src/fs.ts:24: § {id}.b cannot be hashed: it follows a body whose file does not parse with the tree-sitter grammar at src/fs.ts:14 (a syntax error, or syntax the grammar does not know), which can hide a declaration the body reads.".replace("{id}", &id);
+    let grouped = "ERR src/fs.ts:14: does not parse with the tree-sitter grammar at line 14 (a syntax error, or syntax the grammar does not know), which can hide a declaration, so 1 pin(s) that read it cannot be hashed:\n      src/fs.ts:24: § {id}.b\n".replace("{id}", &id);
     let checked = run(root, &["check"])
         .failure()
-        .stdout(predicates::str::contains(gap.clone()));
+        .stdout(predicates::str::contains(grouped));
     let stdout = String::from_utf8(checked.get_output().stdout.clone()).unwrap();
     assert_eq!(stdout.matches("cannot be hashed").count(), 1, "{stdout}");
     assert!(!stdout.contains("changed since its pin"), "{stdout}");
@@ -1223,6 +1998,81 @@ fn remint_digests_never_repins_a_drifted_span() {
         )));
 }
 
+/// A drift a commit with no hook left, still there after the remint commit, names what moved
+/// since the commit that wrote its digest, not the scheme alone.
+#[test]
+fn a_drift_left_after_a_remint_names_what_moved_since_its_digest_was_written() {
+    let (dir, id) = old_scheme_tree();
+    let root = dir.path();
+    drift_run(root);
+    git(root, &["commit", "-q", "--no-verify", "-am", "drift"]);
+    run(root, &["fix", "--remint", "--write"]).success();
+    git(
+        root,
+        &[
+            "commit",
+            "-q",
+            "--no-verify",
+            "--allow-empty",
+            "-am",
+            &format!("remint\n\nSilcrow-Scheme: {}", binary_scheme()),
+        ],
+    );
+    let out = stdout_of(&run(root, &["check"]).failure());
+    let line = out
+        .lines()
+        .find(|line| line.contains(&format!("§ {id}.a changed")))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(line.contains("its span reads otherwise"), "{line}");
+    assert!(line.contains("the commit that wrote its digest"), "{line}");
+}
+
+/// With no `Silcrow-Scheme` anywhere in the history and more pins drifted than held, `check`
+/// prints the steps of a scheme change, `fix --remint` re-pins each pin whose inputs held since
+/// the commit that wrote its digest, and after a drift both pins of the edited file keep theirs.
+/// One drift beside a pin that holds is no scheme change, and prints no steps.
+#[test]
+fn with_no_recorded_scheme_every_pin_drifted_prints_the_steps_and_remints() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let lib = read(root, "src/lib.rs");
+    let old: String = lib
+        .lines()
+        .map(|line| match line.split_once('@') {
+            Some((head, _)) => format!("{head}@00000\n"),
+            None => format!("{line}\n"),
+        })
+        .collect();
+    write(root, "src/lib.rs", &old);
+    git(root, &["commit", "--no-verify", "-qam", "pinned elsewhere"]);
+    let out = stdout_of(&run(root, &["check"]).failure());
+    assert!(
+        out.starts_with("No commit in the history of HEAD records a hashing scheme"),
+        "{out}"
+    );
+    let pinned = read(root, "src/lib.rs");
+    let drifted = pinned.replacen("    retry();\n}", "    retry(); log();\n}", 1);
+    write(root, "src/lib.rs", &drifted);
+    git(root, &["commit", "--no-verify", "-qam", "drift"]);
+    run(root, &["fix", "--remint", "--write"])
+        .success()
+        .stdout(predicates::str::contains(format!(
+            "DRIFT src/lib.rs:2: § {id}.a"
+        )));
+    assert!(read(root, "src/lib.rs").contains(&format!("§ {id}.a@00000")));
+    git(root, &["reset", "-q", "--hard", "HEAD~1"]);
+    run(root, &["fix", "--remint", "--write"]).success();
+    run(root, &["check"]).success();
+    let reminted = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &reminted.replacen("    retry();\n}", "    retry(); log();\n}", 1),
+    );
+    let out = stdout_of(&run(root, &["check"]).failure());
+    assert!(!out.contains("records a hashing scheme"), "{out}");
+}
+
 /// A commit that runs no hook, `--no-verify`, a cherry-pick or `git am`, can leave `HEAD` with a
 /// pin that drifted under the scheme that wrote it: `HEAD` alone cannot tell, so a pin whose span
 /// changed after the commit that wrote its digest keeps it, named for `accept`.
@@ -1267,7 +2117,11 @@ fn fix_pins_a_new_marker() {
 
 /// The text of the JSON group `key`, up to the group printed after it.
 fn diff_json(dir: &std::path::Path, args: &[&str]) -> serde_json::Value {
-    let out = run(dir, args).success();
+    let mut args = args.to_vec();
+    if !args.contains(&"--json") {
+        args.push("--json");
+    }
+    let out = run(dir, &args).success();
     serde_json::from_slice(&out.get_output().stdout).unwrap()
 }
 
@@ -1474,6 +2328,11 @@ fn diff_shows_the_callee_that_drifted_an_unchanged_caller() {
             .flat_map(|part| part["locations"].as_array().unwrap().clone())
             .flat_map(|location| location["callees"].as_array().unwrap().clone())
             .find(|callee| callee["name"] == "retry")
+            .map(|callee| match callee["shared"].as_u64() {
+                // A callee more than one place reads keeps its patch in `shared`.
+                Some(at) => json["shared"][at as usize].clone(),
+                None => callee,
+            })
             .map(|callee| {
                 (
                     callee["path"].as_str().unwrap().to_string(),
@@ -2656,7 +3515,11 @@ fn a_comparing_check_names_a_published_pin_left_bare() {
         let b = format!("{}\n", marker_line(lib, &format!("{id}.b")));
         format!("// § {id}.b\nuse std::fmt;\n{}", lib.replace(&b, ""))
     });
-    run(root, &["fix", "--write"]).success();
+    run(root, &["fix", "--write"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+            "src/lib.rs:1: § {id}.b is outside every span, so it pins nothing"
+        )));
     assert!(read(root, "src/lib.rs").starts_with(&format!("// § {id}.b\n")));
     run(root, &["check"])
         .failure()
@@ -3622,6 +4485,46 @@ fn a_drift_line_names_what_moved_or_every_input_its_digest_reads() {
         .stdout(predicates::str::contains(
             ": its span, a followed callee, its law or clause text or its project path reads otherwise.",
         ));
+}
+
+/// A rewrite that keeps every name, literal and call still reads as a drift like any other:
+/// `return` changes what the function gives back, and no label sends it to an accept of many.
+#[test]
+fn a_drift_whose_names_literals_and_calls_read_alike_is_named_as_any_drift() {
+    let (dir, id) = closed_tree();
+    let lib = read(dir.path(), "src/lib.rs");
+    // `return` is a keyword, so only the syntax around the call moved under (a), while (b)
+    // calls once more.
+    let edited = lib.replacen(
+        "    retry();\n}\n\npub fn halt",
+        "    return retry();\n}\n\npub fn halt",
+        1,
+    );
+    let (head, tail) = edited.split_once("pub fn halt").unwrap();
+    let tail = tail.replacen("    retry();", "    retry();\n    retry();", 1);
+    fs::write(
+        dir.path().join("src/lib.rs"),
+        format!("{head}pub fn halt{tail}"),
+    )
+    .unwrap();
+    let out = stdout_of(&run(dir.path(), &["check"]).failure());
+    let line = |addr: &str| {
+        out.lines()
+            .find(|l| l.contains(&format!("§ {addr} changed since its pin")))
+            .unwrap_or_else(|| panic!("{addr} in {out}"))
+            .to_string()
+    };
+    for addr in [format!("{id}.a"), format!("{id}.b")] {
+        assert!(
+            line(&addr).ends_with(&format!(
+                "Read it against its law or clause with `silcrow diff`, then run `silcrow accept {addr}`."
+            )),
+            "{out}"
+        );
+    }
+    assert!(!out.contains("mechanical"), "{out}");
+    let json = stdout_of(&run(dir.path(), &["check", "--json"]).failure());
+    assert!(!json.contains("\"mechanical\""), "{json}");
 }
 
 #[test]

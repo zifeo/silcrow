@@ -14,15 +14,23 @@ A person who can name every verb can predict what a command does before running 
 
 - (c) `silcrow` with no verb prints the help that `silcrow help` prints, and reads no tree.
 
+Every verb acts on the project around its working directory. A script or an agent that drives several projects of a monorepo would change directory before each call, and an agent's shell may not keep a `cd` between two calls. `git -C` already answers this, and a person who knows git predicts what the same option does here.
+
+**§ <a id="xn501ngys">xn501ngys</a> `silcrow -C <dir> <verb>` runs the verb as if it started in `<dir>`, as `git -C` does.**
+
+- (a) A `<dir>` that is not a directory fails before any tree is read.
+
 ## Fix
 
 `fix` repairs form: the ids, letters and cite paths a writer may not pick, and the pins of markers nobody has judged yet. A pin that drifted is a behaviour change, and approving one is an act a person answers for, so it belongs to `accept` alone, and deleting its digest so that `fix` pins it again is no way around that. A hashing scheme change is the one event that moves every digest while no code moves, and only the pins that provably held are rewritten for it.
 
 **§ <a id="jed5hb8sa">jed5hb8sa</a> `fix` mints provisional ids, rewrites pointers and cite links, and pins new bare markers, and it never re-pins a pin that drifted.**
 
-- (a) `fix --remint` follows a hashing scheme change. When the history of `HEAD` records another scheme than this binary's, it rewrites a pin only when it held at `HEAD` and nothing it reads moved since, and names every other pin for `accept`. Otherwise it remints each id that does not hash its sentence.
+- (a) `fix --remint` follows a hashing scheme change. When the history of `HEAD` records another scheme than this binary's, or records none, it rewrites a pin only when it held at `HEAD` and nothing it reads moved since, and names every other pin for `accept`. Otherwise it remints each id that does not hash its sentence.
 
 - (b) A bare marker of an address whose pins `HEAD` held in its file, read at its old path when git detects a rename since `HEAD`, are no longer all kept there is pinned only to the digest of one of those lost pins. Otherwise `fix` and the pre-commit hook leave it bare and fail, and `check` names `accept` for it.
+
+A conflict that only marker digests make is resolved by `fix` as [fcknw57x1.c](git.md#fcknw57x1) says.
 
 ## A sound graph first
 
@@ -36,17 +44,11 @@ A person who can name every verb can predict what a command does before running 
 
 ## Check output
 
-Output says what to do next, not what went right. A line per resolved reference would bury the one error that matters, so it waits for `--verbose`, and a summary that counted lines nobody can see would be a claim nobody can check.
-
-**§ <a id="cd5y5pa34">cd5y5pa34</a> By default `check` prints only what needs an action, followed by one summary line.**
-
-- (a) Every error and every warning is printed. A resolved reference and an absent optional marker print a line only under `--verbose`, and each count of the summary matches the lines it stands for.
-
-- (b) It prints each draft address with its text and its age under a heading of its own, as neither an error nor a warning, since each waits for its code, and the summary line counts the drafts.
+The output of `check`, its JSON, its filters and the order of its findings are in [cli/check.md](cli/check.md).
 
 ## Messages
 
-An agent acts on what a message says. A message that claims more than the tree shows sends it after a cause that is not there, and one that names no repair leaves it to guess. A digest alone says only that it moved, not which input moved it, so a drifted pin reads the last commit that held it, as `diff` reads a drift, and names what moved, so an agent sent to read a callee reads that callee. Where no commit holds the pin, the message claims nothing it cannot show. The repair it names is an approval, so it asks for a read first.
+An agent acts on what a message says. A message that claims more than the tree shows sends it after a cause that is not there, and one that names no repair leaves it to guess. A digest alone says only that it moved, not which input moved it, so a drifted pin reads the last commit that held it, as `diff` reads a drift, and names what moved, so an agent sent to read a callee reads that callee. Where no commit holds the pin, the message claims nothing it cannot show. The repair it names is an approval, so it asks for a read first. A linter autofix, `cargo clippy --fix`, `ruff check --fix` or `eslint --fix`, rewrites code into code the language may read otherwise, so its drift stays a drift and is read as any other. A label for drifts whose names, literals and calls all stayed was tried and dropped: replaying the published hosts, such drifts were 40 of 3,786, most of them a marker added inside the span, and the label covered a behaviour change among them, a match pattern given `(_)`.
 
 **§ <a id="z0xqn70bp">z0xqn70bp</a> A message states only what the tree shows, and a `check` error that one command can repair names that command.**
 
@@ -56,11 +58,15 @@ An agent acts on what a message says. A message that claims more than the tree s
 
 - (c) A callee that is no longer followed because its one declaration lies outside the directory of the caller's file and its subdirectories is named with that cause alone, in `check` and in `diff`.
 
+- (d) A refused follow mark names the rule that refuses it, by id, and the form that would pass where one does: per candidate a call path or a `use` line that leaves it alone, a call through its type, or the spelling of a known mark. Otherwise it asks to remove the mark.
+
+- (e) When the history last records this binary's scheme, a drifted pin under which nothing moved since the last commit that holds it names what moved since the commit that wrote its digest.
+
 ## Reports
 
-A person reads a terminal and a tool reads a pipe. Each report has one structure, printed as text where a person reads it and as JSON where a program does, so neither needs a flag in the common case.
+Each report has one structure, printed as text for a person and as JSON for a program. A pipe is no sign that a program reads it: an agent reads a command's text through a pipe, and CI and the hooks pipe the text a person reads. So every report reads the same wherever it goes, and JSON waits for its flag.
 
-**§ <a id="qv1t5fv0e">qv1t5fv0e</a> `list`, `stats` and `diff` print text on a TTY and JSON when piped, and `--json` forces JSON on a TTY.**
+**§ <a id="v0nc7pmm7">v0nc7pmm7</a><a id="qv1t5fv0e"></a> `list`, `stats`, `diff` and `check` print their report as text wherever stdout goes, and as JSON under `--json`.**
 
 ## List
 
@@ -74,7 +80,7 @@ An agent about to edit code needs the rules that edit can break, and a whole dec
 
 **§ <a id="k40z0sght">k40z0sght</a> `silcrow list --path <file>[:<line>]` prints each law and clause whose pin reads that file or that line, with its text, the rules an edit there can drift.**
 
-- (a) A pin reads a line in its span, in the code before its span that it hashes, in an import line of its file that spells a name it calls, or in a body it follows, and each marker it prints names which with its `path:line`.
+- (a) In the files [kv22y3ap6.k](contract.md#kv22y3ap6) says it reads, a pin reads a line of its span, of the code before it that it hashes, of the YAML keys and scalar entries around it, of an import line spelling a name it calls, or of a body it follows, and each marker printed names which with its `path:line`.
 
 - (b) A file the code walk does not read, a line past its end, and a path outside the project fail.
 
@@ -114,7 +120,7 @@ A binary installed from a release has no package manager to say that a newer one
 
 - (a) It replaces nothing without a confirm, which `--yes` gives, and it refuses a development build.
 
-- (b) It reads no tree, so it runs anywhere.
+- (b) It runs anywhere: the only tree it reads is the project around it, for the steps of [dfkjbzska.c](git.md#dfkjbzska), and a tree it cannot read changes neither what it installs nor its exit status.
 
 - (c) It installs only the archive published under the exact name for its platform, and only when the `.sha256` published beside it matches, failing otherwise, as the installer does.
 

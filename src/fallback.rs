@@ -13,7 +13,6 @@ pub fn language_label(ext: &str) -> String {
         "c" | "h" => "C".into(),
         "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "C++".into(),
         "rb" => "Ruby".into(),
-        "cedar" => "Cedar".into(),
         other => format!(".{other}"),
     }
 }
@@ -21,7 +20,7 @@ pub fn language_label(ext: &str) -> String {
 /// The warning for a file whose extension has no tested grammar: its pins are coarse, so it
 /// names the languages that pin a construct and where to ask for one more.
 pub fn notice(path: &Path, ext: &str) -> String {
-    // § k6rfj5k37.e@gbvmg
+    // § k6rfj5k37.e@57jvy
     let lang = language_label(ext);
     let title = format!("Add tested grammar: {lang}");
     let search = format!("{ISSUES}?q={}", query_encode(&format!("is:issue {title}")));
@@ -71,7 +70,7 @@ pub fn mint_clause(
     punch: &[(usize, usize)],
     clause: &str,
 ) -> String {
-    // § d1bc2zca5.a@5j89y
+    // § d1bc2zca5.a@y47de
     let stream = prepare(ext, source, start_line, end_line, punch);
     span_lang::encode_digest(&format!("{stream}\n§{clause}"))
 }
@@ -86,7 +85,7 @@ pub fn is_empty(
     (start_line, end_line): (usize, usize),
     nested: &[(usize, usize)],
 ) -> bool {
-    // § rr512n5e2.d@vnhrw
+    // § rr512n5e2.d@bcwd8
     // silcrow:follow
     prepare(ext, source, start_line, end_line, nested).is_empty()
 }
@@ -98,7 +97,7 @@ fn prepare(
     end_line: usize,
     punch: &[(usize, usize)],
 ) -> String {
-    // § k6rfj5k37.e@3pzgx
+    // § k6rfj5k37.e@42e0r
     let mut kept = String::new();
     let mut holes = vec![false; punch.len()];
     for (idx, line) in source.lines().enumerate() {
@@ -107,7 +106,7 @@ fn prepare(
             continue;
         }
         if let Some(at) = punched_line(line_no, punch) {
-            // § rr512n5e2.c@m3d2q
+            // § rr512n5e2.c@cvsa0
             if !std::mem::replace(&mut holes[at], true) {
                 kept.push_str(HOLE);
                 kept.push('\n');
@@ -162,16 +161,14 @@ enum Comment {
 /// name strips nothing: a wrapper its language does not use may be code there, as `#define`
 /// in C, `n--` in Go or `//` in Nix, its merge operator.
 fn comment_syntax(ext: &str) -> &'static [Comment] {
-    // § k6rfj5k37.e@ak1e6
+    // § k6rfj5k37.e@n2q0v
     use Comment::*;
     match ext {
         "go" | "java" | "kt" | "kts" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
         | "cs" | "swift" | "scala" | "sc" | "dart" | "groovy" | "gradle" | "proto" | "sol"
-        | "php" | "m" | "mm" | "v" | "sv" => &[Line, Block],
-        "cedar" => &[Line],
-        "rb" | "pl" | "pm" | "r" | "yaml" | "yml" | "toml" | "cmake" | "ex" | "exs" | "jl"
-        | "ps1" | "psm1" | "tcl" | "awk" | "zsh" | "fish" | "ksh" | "mk" | "nim" | "cr"
-        | "coffee" => &[Hash],
+        | "php" | "m" | "mm" | "v" | "sv" | "json5" => &[Line, Block],
+        "rb" | "pl" | "pm" | "r" | "toml" | "cmake" | "ex" | "exs" | "jl" | "ps1" | "psm1"
+        | "tcl" | "awk" | "zsh" | "fish" | "ksh" | "mk" | "nim" | "cr" | "coffee" => &[Hash],
         "nix" => &[Hash, Block],
         "lua" => &[LuaLong, DashDash],
         "sql" | "hs" | "elm" | "ada" | "adb" | "ads" | "vhd" | "vhdl" => &[DashDash],
@@ -204,7 +201,7 @@ enum Literal {
 }
 
 fn literal_syntax(ext: &str) -> &'static [Literal] {
-    // § k6rfj5k37.e@qqgjm
+    // § k6rfj5k37.e@grjxy
     use Literal::*;
     match ext {
         "groovy" | "gradle" | "dart" | "ex" | "exs" | "coffee" => &[TripleDouble, TripleSingle],
@@ -284,7 +281,7 @@ fn pieces(ext: &str, input: &str) -> Vec<(Piece, usize, usize)> {
     let mut i = 0;
     while i < input.len() {
         let rest = &input[i..];
-        // § k6rfj5k37.e@y369e
+        // § k6rfj5k37.e@8kctc
         // A line that reads as a comment in most languages keeps its apostrophes out of any
         // string where the table names no comment, though it stays code.
         let comment_like = syntax.is_empty()
@@ -494,12 +491,12 @@ struct Quotes {
 /// string rules: a quote whose meaning depends on where it stands, as in YAML or XML, a dialect
 /// that decides what a backslash does, as in SQL, or an extension several languages share.
 fn quote_rules(ext: &str) -> Option<Quotes> {
-    // § k6rfj5k37.e@ra0gz
+    // § k6rfj5k37.e@wc9ee
     let (lines, raw): (&[char], &[char]) = match ext {
         "go" | "java" | "kt" | "kts" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
         | "cs" | "swift" | "scala" | "sc" | "dart" | "groovy" | "gradle" | "proto" | "sol"
         | "mm" | "sv" | "awk" | "nim" | "hs" | "elm" | "ada" | "adb" | "ads" | "vhd" | "vhdl"
-        | "lua" | "mk" | "cedar" => (&[], &[]),
+        | "lua" | "mk" | "json5" => (&[], &[]),
         "toml" => (&[], &['\'']),
         "rb" | "pl" | "pm" | "r" | "php" | "ex" | "exs" | "fish" | "coffee" => (&['"', '\''], &[]),
         "zsh" | "ksh" => (&['"', '\''], &['\'']),
@@ -516,7 +513,7 @@ fn quote_rules(ext: &str) -> Option<Quotes> {
 /// one its language runs over lines, and any string of a language whose rules are unknown,
 /// runs to its quote, which keeps every byte it may hold.
 fn quoted_len(ext: &str, rest: &str, quote: char) -> usize {
-    // § k6rfj5k37.e@df838
+    // § k6rfj5k37.e@szs09
     let rules = quote_rules(ext);
     let escapes =
         !(ext == "go" && quote == '`') && rules.as_ref().is_none_or(|q| !q.raw.contains(&quote));
@@ -539,7 +536,7 @@ fn quoted_len(ext: &str, rest: &str, quote: char) -> usize {
 /// whose string rules the fallback does not know: neither a marker nor a value can be read
 /// there, so `check` fails them.
 pub fn undecided_lines(ext: &str, text: &str) -> Vec<usize> {
-    // § xs2e8kj86.g@d9pwf
+    // § xs2e8kj86.g@c4m9t
     if quote_rules(ext).is_some() || !text.contains('§') {
         return Vec::new();
     }
@@ -565,20 +562,23 @@ mod tests {
     #[test]
     fn an_apostrophe_in_a_line_comment_opens_no_string() {
         let text = "// Staff can't read drafts.\npermit (principal, action, resource)\n// § abcdefgh1\nwhen { resource.owner == \"it's\" };\n";
-        for ext in ["cedar", "xyz"] {
-            assert_eq!(literal_lines(ext, text), vec![false; 4], "{ext}");
-            assert!(undecided_lines(ext, text).is_empty(), "{ext}");
-        }
-        assert_ne!(
-            token_in("cedar", text),
-            token_in("cedar", &text.replace("\"it's\"", "\"its\""))
-        );
+        assert_eq!(literal_lines("xyz", text), vec![false; 4]);
+        assert!(undecided_lines("xyz", text).is_empty());
+    }
+
+    #[test]
+    fn a_json5_file_reads_its_comments_and_both_quotes() {
+        let text =
+            "{\n  // Staff can't edit.\n  a: 'it\\'s', /* b */\n  // § abcdefgh1\n  c: \"d\",\n}\n";
+        assert_eq!(literal_lines("json5", text), vec![false; 6]);
+        assert!(undecided_lines("json5", text).is_empty());
         assert_eq!(
-            token_in("cedar", text),
-            token_in(
-                "cedar",
-                &text.replace("// Staff can't read drafts.", "// Other prose.")
-            )
+            token_in("json5", text),
+            token_in("json5", &text.replace("Staff can't edit.", "Other."))
+        );
+        assert_ne!(
+            token_in("json5", text),
+            token_in("json5", &text.replace("'it\\'s'", "'its'"))
         );
     }
 
@@ -680,7 +680,7 @@ mod tests {
         let open = "a = 'x\n# § abcdefgh1\n'\n";
         assert_eq!(literal_lines("conf", open), [false, true, true]);
         assert_eq!(undecided_lines("conf", open), [2]);
-        assert_eq!(undecided_lines("yaml", open), [2]);
+        assert_eq!(undecided_lines("tcl", open), [2]);
         assert!(undecided_lines("rb", open).is_empty());
         assert!(undecided_lines("conf", "a = 'x'\n# § abcdefgh1\n").is_empty());
     }
@@ -728,8 +728,8 @@ mod tests {
             token("for n--; n > 0; {refund()}\n")
         );
         assert_ne!(
-            token_in("yaml", "run: x --dry-run\n"),
-            token_in("yaml", "run: x --force\n")
+            token_in("tcl", "run: x --dry-run\n"),
+            token_in("tcl", "run: x --force\n")
         );
         assert_ne!(
             token_in("pl", "print $#a;\n"),
