@@ -893,10 +893,13 @@ impl Batch {
         if spec.contains('\n') {
             bail!("git cat-file --batch: object name spans lines: {spec:?}");
         }
-        writeln!(self.stdin, "{spec}")?;
-        self.stdin.flush()?;
+        // git exits at once outside a repository, and the write then fails with a broken pipe
+        // before its message is read, so a failed write falls through to read git's stderr.
+        let sent = writeln!(self.stdin, "{spec}").and_then(|()| self.stdin.flush());
         let mut header = String::new();
-        self.stdout.read_line(&mut header)?;
+        if sent.is_ok() {
+            self.stdout.read_line(&mut header)?;
+        }
         let header = header.trim_end_matches('\n');
         if header.is_empty() {
             let mut err = String::new();

@@ -51,4 +51,3 @@ A pin pairs with its published self inside its file and its named construct. In 
 - (k) It prints a summary of the changes it names, counted per law, then the `diff --md` packet of the comparison whenever that packet holds a law or a change of the block, and appends both to the file `GITHUB_STEP_SUMMARY` names. Its closing list groups the named changes per law.
 
 - (l) A law or a clause the point did not hold, a draft aside, is named, and so is a law whose head the tree makes a public promise or makes plain.
-
