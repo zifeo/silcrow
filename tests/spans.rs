@@ -1,0 +1,586 @@
+//! Two markers never share one span, and a span guards the code that acts.
+
+use predicates::prelude::*;
+use std::fs;
+use std::path::Path;
+use tempfile::tempdir;
+
+mod common;
+
+fn run(dir: &Path, args: &[&str]) -> assert_cmd::assert::Assert {
+    let mut com = common::silcrow();
+    com.env_remove("CI");
+    com.current_dir(dir).args(args).assert()
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A git repository at `dir` whose `AGENTS.md` block carries `attrs`, as `install` completes it.
+fn install(dir: &Path, attrs: &str) {
+    let status = std::process::Command::new("git")
+        .args(["init", "-q", "-b", "main", "--template="])
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    write(dir, "AGENTS.md", &format!("<silcrow{attrs}>\n</silcrow>\n"));
+    run(dir, &["install", "--write"]).success();
+}
+
+const NOTE: &str = "# Fees\n\n**§ +fee A fee is charged once.**\n\n- (+) The fee is one unit.\n\n- (+) A refund returns the fee.\n\n**§ +cap A total never exceeds the cap.**\n";
+
+/// A project with the laws of `NOTE`, minted, and `code` as `src/lib.rs`, its markers naming
+/// `fee` and `cap` by their ids.
+fn tree(code: &str) -> (tempfile::TempDir, String, String) {
+    let dir = tempdir().unwrap();
+    install(dir.path(), "");
+    write(dir.path(), "docs/decisions/fees.md", NOTE);
+    run(dir.path(), &["fix", "--write"]);
+    let note = fs::read_to_string(dir.path().join("docs/decisions/fees.md")).unwrap();
+    let ids: Vec<String> = note
+        .split("id=\"")
+        .skip(1)
+        .map(|s| s[..9].to_string())
+        .collect();
+    let (fee, cap) = (ids[0].clone(), ids[1].clone());
+    write(
+        dir.path(),
+        "src/lib.rs",
+        &code.replace("FEE", &fee).replace("CAP", &cap),
+    );
+    run(dir.path(), &["fix", "--write"]).success();
+    (dir, fee, cap)
+}
+
+/// Every address of `NOTE` marked once in its own span, so only the span under test can fail.
+const REST: &str = "\npub fn refund(total: u32) -> u32 {\n    // § FEE.b\n    total - 1\n}\n\npub fn capped(total: u32) -> u32 {\n    // § CAP\n    total.min(9)\n}\n\npub fn unit() -> u32 {\n    // § FEE.a\n    1\n}\n";
+
+fn shared(dir: &Path, first: &str, second: &str) {
+    run(dir, &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/lib.rs:2: § {first} and § {second} at line 3 share one span"
+        )));
+}
+
+#[test]
+fn two_markers_of_one_law_in_one_span_fail() {
+    let (dir, fee, _) =
+        tree(&format!("pub fn charge(total: u32) -> u32 {{\n    // § FEE.a\n    // § FEE.a\n    total + 1\n}}\n{REST}"));
+    shared(dir.path(), &format!("{fee}.a"), &format!("{fee}.a"));
+}
+
+#[test]
+fn a_law_and_its_own_clause_in_one_span_fail() {
+    let (dir, fee, _) =
+        tree(&format!("pub fn charge(total: u32) -> u32 {{\n    // § FEE\n    // § FEE.a\n    total + 1\n}}\n{REST}"));
+    shared(dir.path(), &fee, &format!("{fee}.a"));
+}
+
+#[test]
+fn two_clauses_in_one_span_fail() {
+    let (dir, fee, _) =
+        tree(&format!("pub fn charge(total: u32) -> u32 {{\n    // § FEE.a\n    // § FEE.b\n    total + 1\n}}\n{REST}"));
+    shared(dir.path(), &format!("{fee}.a"), &format!("{fee}.b"));
+}
+
+#[test]
+fn two_unrelated_laws_in_one_span_fail() {
+    let (dir, fee, cap) =
+        tree(&format!("pub fn charge(total: u32) -> u32 {{\n    // § FEE.a\n    // § CAP\n    total + 1\n}}\n{REST}"));
+    shared(dir.path(), &format!("{fee}.a"), &cap);
+}
+
+#[test]
+fn two_stretches_that_overlap_without_nesting_fail() {
+    let (dir, fee, cap) = tree(&format!(
+        "pub fn charge(total: u32) -> u32 {{\n    // § FEE\n    let base = total * 2;\n    // § CAP\n    let more = base + 1;\n    // § end FEE\n    let most = more * 3;\n    // § end CAP\n    most\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/lib.rs:2: § {fee} and § {cap} at line 4 have spans that overlap without one holding the other"
+        )));
+}
+
+#[test]
+fn a_span_strictly_inside_another_passes() {
+    let (dir, _, _) = tree(&format!(
+        "pub fn charge(total: u32) -> u32 {{\n    // § FEE\n    let base = total * 2;\n    // § FEE.a\n    let more = base + 1;\n    // § end FEE.a\n    more\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"]).success();
+}
+
+const INERT: &str = "guards nothing: every statement of its span is a call its pin does not follow";
+
+#[test]
+fn a_span_whose_one_statement_is_a_followed_call_passes() {
+    let (dir, _, _) = tree(&format!(
+        "pub fn charge(total: &mut Vec<u32>) {{\n    // § FEE\n    record(total);\n}}\n\nfn record(total: &mut Vec<u32>) {{\n    total.push(1);\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_span_whose_one_statement_is_an_unfollowed_call_fails() {
+    for call in [
+        "total.unit();",
+        "total.iter().unit();",
+        "total.refund(total.unit());",
+        "return total.unit();",
+        "total.unit()",
+    ] {
+        let (dir, fee, _) = tree(&format!(
+            "pub fn charge(total: &mut Vec<u32>) {{\n    // § FEE\n    {call}\n}}\n{REST}"
+        ));
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "src/lib.rs:2: § {fee} {INERT}"
+            )))
+            .stdout(predicate::str::contains("silcrow:follow"));
+    }
+}
+
+#[test]
+fn an_unfollowed_call_beside_any_other_statement_passes() {
+    for other in [
+        "let n = total.len();",
+        "if total.is_empty() { return; }",
+        "assert!(total.len() < 9);",
+    ] {
+        let (dir, _, _) = tree(&format!(
+            "pub fn charge(total: &mut Vec<u32>) {{\n    // § FEE\n    {other}\n    total.push(1);\n}}\n{REST}"
+        ));
+        run(dir.path(), &["check"]).success();
+    }
+}
+
+#[test]
+fn a_returned_unfollowed_call_of_a_project_name_fails() {
+    let (dir, fee, _) = tree(&format!(
+        "pub fn charge(total: &[u32]) -> u32 {{\n    // § FEE\n    total.iter().unit()\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/lib.rs:2: § {fee} {INERT}"
+        )));
+}
+
+#[test]
+fn a_call_to_a_name_the_project_does_not_declare_passes_and_drifts_on_it() {
+    for (call, swapped) in [
+        ("total.clear();", "total.shrink_to_fit();"),
+        ("Vec::clear(total);", "Vec::shrink_to_fit(total);"),
+        ("total.iter().count();", "total.iter().min();"),
+        ("return total.len();", "return total.capacity();"),
+    ] {
+        let (dir, fee, _) = tree(&format!(
+            "pub fn charge(total: &mut Vec<u32>) {{\n    // § FEE\n    {call}\n}}\n{REST}"
+        ));
+        run(dir.path(), &["check"]).success();
+        let lib = fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
+        let renamed = lib
+            .replace("total: &mut Vec<u32>", "items: &mut Vec<u32>")
+            .replace(call, &call.replace("total", "items"));
+        write(dir.path(), "src/lib.rs", &renamed);
+        run(dir.path(), &["check"]).success();
+        write(dir.path(), "src/lib.rs", &lib.replace(call, swapped));
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "§ {fee} changed since its pin"
+            )));
+    }
+    let py = "def fee(amount, cap=10):\n    # § FEE\n    return min(amount, cap)\n";
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(dir.path(), "src/fee.py", &py.replace("FEE", &fee));
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn an_unfollowed_call_whose_arguments_decide_passes_and_drifts_on_them() {
+    for (call, swapped, renamed) in [
+        (
+            "ensure(total.len() > cap, \"over\")?;",
+            "ensure(cap > total.len(), \"over\")?;",
+            "ensure(total.len() > limit, \"over\")?;",
+        ),
+        (
+            "total.push(cap + 1);",
+            "total.push(cap - 1);",
+            "total.push(limit + 1);",
+        ),
+        (
+            "total.retain(|n| *n < cap);",
+            "total.retain(|n| *n > cap);",
+            "total.retain(|n| *n < limit);",
+        ),
+        ("total.push(7);", "total.push(8);", "total.push(7);"),
+    ] {
+        let body = |call: &str, cap: &str| {
+            format!(
+                "pub fn charge(total: &mut Vec<u32>, {cap}: u32) -> Result<(), String> {{\n    // § FEE\n    {call}\n    Ok(())\n}}\n{REST}"
+            )
+        };
+        let (dir, fee, _) = tree(&body(call, "cap"));
+        run(dir.path(), &["check"]).success();
+        let pinned = fs::read_to_string(dir.path().join("src/lib.rs")).unwrap();
+        let rewrite = |to: &str, cap: &str| {
+            let text = pinned
+                .replace(call, to)
+                .replace("cap: u32", &format!("{cap}: u32"));
+            write(dir.path(), "src/lib.rs", &text);
+        };
+        rewrite(renamed, "limit");
+        run(dir.path(), &["check"]).success();
+        rewrite(swapped, "cap");
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "§ {fee} changed since its pin"
+            )));
+    }
+}
+
+#[test]
+fn an_unfollowed_call_that_reads_a_constant_passes() {
+    let (dir, _, _) = tree(&format!(
+        "const UNIT: u32 = 1;\n\npub fn charge(total: &mut Vec<u32>) {{\n    // § FEE\n    total.push(UNIT);\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn an_unfollowed_call_in_python_and_typescript_fails() {
+    for (rel, code) in [
+        (
+            "src/fee.py",
+            "def charge(total, unit):\n    # § FEE\n    total.record(unit)\n\n\nclass Ledger:\n    def record(self, unit):\n        self.units.append(unit)\n",
+        ),
+        (
+            "src/fee.ts",
+            "export async function charge(total: number[]) {\n  // § FEE\n  await store.save(total);\n}\n\nclass Store {\n  async save(total: number[]) {\n    this.rows.push(total);\n  }\n}\n",
+        ),
+        (
+            "src/gate.ts",
+            "export class Gate {\n  allows(r: Refund): boolean {\n    // § FEE\n    return this.policy.allows(r);\n  }\n}\n",
+        ),
+        (
+            "src/gate.py",
+            "class Gate:\n    async def allows(self, r):\n        # § FEE\n        return await self.policy.allows(r)\n",
+        ),
+    ] {
+        let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+        let fee_code = code.replace("FEE", &fee);
+        write(dir.path(), rel, &fee_code);
+        run(dir.path(), &["fix", "--write"]).success();
+        let line = 1 + code.lines().position(|l| l.contains("§ FEE")).unwrap();
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "{rel}:{line}: § {fee} {INERT}"
+            )));
+    }
+}
+
+#[test]
+fn a_follow_mark_reads_through_a_plain_prefix_alias_of_tsconfig_or_deno() {
+    for (config, json) in [
+        (
+            "web/tsconfig.json",
+            "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@/*\": [\"./*\"]}}}",
+        ),
+        ("web/deno.json", "{\"imports\": {\"@/\": \"./\"}}"),
+        (
+            "web/tsconfig.json",
+            "{\"compilerOptions\": {\"paths\": {\"@/*\": [\"./*\", \"./vendor/*\"]}}}",
+        ),
+    ] {
+        let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+        write(dir.path(), config, json);
+        write(
+            dir.path(),
+            "web/lib/cap.ts",
+            "export function cap(n: number): number {\n  return Math.min(n, 500);\n}\n",
+        );
+        write(
+            dir.path(),
+            "web/app/pay.ts",
+            &format!("import {{ cap }} from \"@/lib/cap\";\n\nexport function pay(n: number): number {{\n  // § {fee}\n  // silcrow:follow\n  return cap(n);\n}}\n"),
+        );
+        let plain = !json.contains("vendor");
+        run(dir.path(), &["fix", "--write"]);
+        if !plain {
+            run(dir.path(), &["check"])
+                .failure()
+                .stdout(predicate::str::contains(
+                    "`silcrow:follow` marks `cap`, which names no single function",
+                ));
+            continue;
+        }
+        run(dir.path(), &["check"]).success();
+        let cap = fs::read_to_string(dir.path().join("web/lib/cap.ts")).unwrap();
+        write(dir.path(), "web/lib/cap.ts", &cap.replace("500", "5000"));
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "§ {fee} changed since its pin"
+            )));
+    }
+}
+
+#[test]
+fn a_marker_in_a_jsx_expression_or_a_macro_token_tree_fails_naming_why() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "src/v.tsx",
+        &format!("export function V(p: {{ paid: boolean }}) {{\n  return (\n    <div>\n      {{/* § {fee} */}}\n      {{p.paid ? <span>Paid</span> : <span>Due</span>}}\n    </div>\n  );\n}}\n"),
+    );
+    let select = |end: &str| {
+        format!("pub async fn run(a: Rx, b: Rx) -> u32 {{\n    tokio::select! {{\n        // § {fee}\n        v = a.recv() => v + 1,\n{end}        w = b.recv() => w * 2,\n    }}\n}}\n")
+    };
+    write(dir.path(), "src/s.rs", &select(""));
+    run(dir.path(), &["fix", "--write"]);
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(
+            "src/v.tsx:4: a marker inside a JSX expression, `{/* § ... */}`, spans no construct",
+        ))
+        .stdout(predicate::str::contains(
+            "src/s.rs:3: a marker inside the token tree of a Rust macro spans no construct",
+        ));
+    fs::remove_file(dir.path().join("src/v.tsx")).unwrap();
+    write(
+        dir.path(),
+        "src/s.rs",
+        &select(&format!("        // § end {fee}\n")),
+    );
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_marker_above_a_module_level_function_spans_that_function() {
+    for (rel, code) in [
+        (
+            "src/a.ts",
+            "const A = 1;\n\n// § FEE\nexport function fee(n: number): number {\n  return n + A;\n}\n\nexport function other(n: number): number {\n  return n * 2;\n}\n",
+        ),
+        (
+            "src/b.py",
+            "A = 1\n\n# § FEE\n@cached\ndef fee(n):\n    return n + A\n\n\ndef other(n):\n    return n * 2\n",
+        ),
+        (
+            "src/c.rs",
+            "const A: u32 = 1;\n\n// § FEE\n#[inline]\npub fn fee(n: u32) -> u32 {\n    n + A\n}\n\npub fn other(n: u32) -> u32 {\n    n * 2\n}\n",
+        ),
+    ] {
+        let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+        write(dir.path(), rel, &code.replace("FEE", &fee));
+        run(dir.path(), &["fix", "--write"]).success();
+        run(dir.path(), &["check"]).success();
+        let pinned = fs::read_to_string(dir.path().join(rel)).unwrap();
+        write(dir.path(), rel, &pinned.replace("n * 2", "n * 3"));
+        run(dir.path(), &["check"]).success();
+        write(dir.path(), rel, &pinned.replace("n + A", "n - A"));
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "§ {fee} changed since its pin"
+            )));
+    }
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "src/d.ts",
+        &format!("// § {fee}\nexport const A = 1;\n"),
+    );
+    run(dir.path(), &["fix", "--write"]);
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/d.ts:1: § {fee} is outside every span"
+        )));
+}
+
+#[test]
+fn a_method_chain_whose_arguments_decide_passes() {
+    for (rel, code) in [
+        (
+            "src/db.ts",
+            "export async function save(db: Db, n: number) {\n  // § FEE\n  await db.transaction().execute(async (trx) => trx.insert(n));\n}\n",
+        ),
+        (
+            "src/head.ts",
+            "export function secure(c: Ctx) {\n  // § FEE\n  c.header(\"X-Frame-Options\", \"DENY\");\n}\n",
+        ),
+        (
+            "src/opt.rs",
+            "pub fn need(opt: Option<u32>) -> Result<u32, String> {\n    // § FEE\n    opt.ok_or_else(|| \"missing\".to_string())\n}\n",
+        ),
+    ] {
+        let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+        write(dir.path(), rel, &code.replace("FEE", &fee));
+        run(dir.path(), &["fix", "--write"]).success();
+        run(dir.path(), &["check"]).success();
+    }
+}
+
+#[test]
+fn a_follow_mark_on_a_method_call_reads_the_one_method_of_its_name() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    let gate = |param: &str, rule: &str, twin: &str| {
+        format!("export class Gate {{\n  constructor(private readonly policy: Policy) {{}}\n  allows({param}: Refund): boolean {{\n    // § {fee}\n    // silcrow:follow\n    return this.policy.allows({param});\n  }}\n}}\n\nexport class Policy {{\n  allows(r: Refund): boolean {{\n    return {rule};\n  }}\n}}\n{twin}")
+    };
+    let rule = "r.amount <= 500";
+    write(dir.path(), "src/gate.ts", &gate("r", rule, ""));
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("src/gate.ts")).unwrap();
+    let marker = pinned.lines().nth(3).unwrap().to_string();
+    let with = |text: String| {
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        lines[3] = marker.clone();
+        write(dir.path(), "src/gate.ts", &(lines.join("\n") + "\n"));
+    };
+    with(gate("req", rule, ""));
+    run(dir.path(), &["check"]).success();
+    with(gate("r", "r.amount <= 5000", ""));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "§ {fee} changed since its pin"
+        )));
+    let twin = "\nexport class Audit {\n  allows(r: Refund): boolean {\n    return true;\n  }\n}\n";
+    with(gate("r", rule, twin));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(
+            "`silcrow:follow` marks `this.policy.allows`, which names no single function, class or constant of the project, so nothing is followed: by the closed rules of pyw49tg9j",
+        ));
+}
+
+#[test]
+fn a_returned_call_whose_argument_decides_passes_in_typescript() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    let code = "export class Gate {\n  allows(r: Refund): boolean {\n    // § FEE\n    return this.policy.allows(r, r.amount > 500);\n  }\n}\n";
+    write(dir.path(), "src/gate.ts", &code.replace("FEE", &fee));
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_follow_mark_makes_the_call_guard_its_body() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "src/util.rs",
+        "pub fn record(total: &mut Vec<u32>) {\n    total.push(1);\n}\n",
+    );
+    let charge = |mark: &str| {
+        format!("pub fn charge(total: &mut Vec<u32>) {{\n    // § {fee}\n{mark}    crate::util::record(total);\n}}\n")
+    };
+    write(dir.path(), "src/pay/charge.rs", &charge(""));
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/pay/charge.rs:2: § {fee} {INERT}"
+        )));
+    write(
+        dir.path(),
+        "src/pay/charge.rs",
+        &charge("    // silcrow:follow\n"),
+    );
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_span_that_holds_only_the_hole_of_a_nested_span_is_empty() {
+    let (dir, fee, _) = tree(&format!(
+        "pub fn charge(total: &mut u32) {{\n    // § FEE\n    // § FEE.a\n    *total += 1;\n    // § end FEE.a\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/lib.rs:2: § {fee} opens an empty span"
+        )));
+    let (dir, _, _) = tree(&format!(
+        "pub fn charge(total: &mut u32) {{\n    // § FEE\n    // § FEE.a\n    *total += 1;\n    // § end FEE.a\n    *total *= 2;\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_recursive_self_call_is_a_followed_call_whether_or_not_its_function_is_a_boundary() {
+    let (dir, _, _) = tree(&format!(
+        "pub fn charge(total: u32) {{\n    // § FEE\n    charge(total);\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"]).success();
+    let (dir, _, _) = tree(&format!(
+        "pub fn charge(total: u32) {{\n    let _ = total;\n    // § FEE\n    charge(total);\n    // § end FEE\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_span_in_a_file_with_no_tested_grammar_that_holds_only_a_hole_is_empty() {
+    let go = |tail: &str| {
+        format!("package fee\n\nfunc Fee() int {{\n// § FEE\n// § FEE.a\nx := 1\n// § end FEE.a\n{tail}// § end FEE\nreturn x\n}}\n")
+    };
+    let (dir, fee, _) = tree(REST);
+    write(dir.path(), "src/fee.go", &go("").replace("FEE", &fee));
+    run(dir.path(), &["fix", "--write"]);
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/fee.go:4: § {fee} opens an empty span"
+        )));
+    write(
+        dir.path(),
+        "src/fee.go",
+        &go("x = x + 1\n").replace("FEE", &fee),
+    );
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+}
+
+#[test]
+fn a_clause_pin_reads_the_lines_under_its_law_head() {
+    let (dir, fee, _) = tree(REST.trim_start());
+    let note_path = dir.path().join("docs/decisions/fees.md");
+    let note = fs::read_to_string(&note_path).unwrap();
+    let head_end = note.find(".**\n").unwrap() + ".**\n".len();
+    let under = |lines: &str| format!("{}{lines}{}", &note[..head_end], &note[head_end..]);
+    fs::write(&note_path, under("On Fridays it\nis waived.\n")).unwrap();
+    for letter in ["a", "b"] {
+        run(
+            dir.path(),
+            &["accept", &format!("{fee}.{letter}"), "--write"],
+        )
+        .success();
+    }
+    run(dir.path(), &["check"]).success();
+    fs::write(&note_path, under("On Fridays it is waived.\n")).unwrap();
+    run(dir.path(), &["check"]).success();
+    fs::write(&note_path, under("On Mondays it is waived.\n")).unwrap();
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "§ {fee}.a changed since its pin"
+        )))
+        .stdout(predicate::str::contains(format!(
+            "§ {fee}.b changed since its pin"
+        )));
+}

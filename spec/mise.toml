@@ -1,0 +1,17 @@
+# The spec's checkers: quint and its JVM for Apalache and TLC run on a developer's machine only
+# (run.sh full), CI checks the stamp and replays the traces.
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
+
+[tools]
+"npm:@informalsystems/quint" = "0.33.0"
+java                         = "temurin-21"
+
+[tasks.check]
+description = "Typecheck silcrow.qnt, run its scenarios, simulate it with every invariant, reach each witness"
+run         = "./run.sh check"
+
+[tasks.full]
+description = "Traces, check, strawmen and TLC, then verified.sha256 for CI"
+run         = "./run.sh full"

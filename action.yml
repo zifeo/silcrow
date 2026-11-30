@@ -1,0 +1,47 @@
+name: "setup-silcrow"
+description: "Install the Silcrow CLI (download a pinned or latest release, verify its SHA256 checksum, and add it to PATH)."
+author: "zifeo"
+
+branding:
+  icon: "book"
+  color: "purple"
+
+inputs:
+  version:
+    description: 'silcrow version to install (without leading "v"), or "latest".'
+    required: false
+    default: "latest"
+  out-dir:
+    description: "Directory to install the silcrow binary into (added to PATH)."
+    required: false
+    default: "${{ github.workspace }}/.silcrow-bin"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Cache silcrow binary
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ inputs.out-dir }}
+        key: silcrow-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+
+    - name: Install silcrow
+      shell: bash
+      env:
+        SILCROW_VERSION: ${{ inputs.version }}
+        OUT_DIR: ${{ inputs.out-dir }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$OUT_DIR"
+        if [ "$SILCROW_VERSION" = "latest" ]; then
+          VERSION_ENV=""
+        else
+          VERSION_ENV="${SILCROW_VERSION#v}"
+        fi
+        if [ ! -x "$OUT_DIR/silcrow" ]; then
+          curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh \
+            | CI=1 OUT_DIR="$OUT_DIR" VERSION="$VERSION_ENV" bash
+        fi
+        echo "$OUT_DIR" >> "$GITHUB_PATH"
+        "$OUT_DIR/silcrow" --version

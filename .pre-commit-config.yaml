@@ -1,0 +1,24 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: end-of-file-fixer
+        # verified.sha256 hashes Quint's traces byte for byte, and Quint ends them without a newline.
+        exclude: ^spec/traces/
+  - repo: https://github.com/doublify/pre-commit-rust
+    rev: v1.0
+    hooks:
+      - id: fmt
+      - id: cargo-check
+        args: ["--locked"]
+      - id: clippy
+        args: ["--locked", "--", "-D", "warnings"]
+  - repo: local
+    hooks:
+      - id: silcrow-check
+        name: silcrow check
+        entry: cargo
+        args: ["run", "--locked", "--quiet", "--", "check"]
+        language: system
+        pass_filenames: false

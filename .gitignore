@@ -1,0 +1,8 @@
+.DS_Store
+debug/
+target/
+**/*.rs.bk
+.cargo/sccache.sock
+.cargo/cc-tmp/
+docs/ideation/
+docs/temporary/

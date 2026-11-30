@@ -1,0 +1,113 @@
+# Projects
+
+One repository often holds several products, each with its own decisions, its own decision notes, and its own policy on what a law owes. A project is the unit that owns laws. Its tree stops at the next project, so two teams in one workspace can carry the same id without meeting, and a law of one project can still be cited, implemented, or adopted by another when the reference says which project it means.
+
+## What a project is
+
+**§ <a id="r4dndth75">r4dndth75</a> A project is a directory whose `AGENTS.md` carries a `<silcrow>` block, and its tree stops at the next project.**
+
+- (a) A directory at or below the workspace root, the git toplevel or else the start directory, is a project when its `AGENTS.md` carries the block, with or without a decision note, and it reads its own policy.
+
+- (b) The tree of a project, its code, documentation and decision notes, in the worktree or at a comparison point, stops at a nested project and at a nested `.git`, and a file outside every project is read by none.
+
+- (c) In git the walk reads the tracked files and the untracked files git does not ignore, whatever their directory. Outside git it skips build and dependency directories.
+
+- (d) A project behind a nested `.git` is external: its laws are read to resolve a reference, and no verb checks or writes it.
+
+- (e) `check --all` and every hook fail on a marker or an end in a file outside every project, since no project checks it.
+
+- (f) A file the walk reads that is not UTF-8 text, or that cannot be read, fails every verb that walks it, unless it can hold no marker: a binary file is then skipped as an image is, and text in another encoding is skipped with a warning.
+
+- (g) The walk reads a nested checkout whose path a qualified reference can name, and skips one under a dot directory, as an agent worktree, since nothing could cite its laws.
+
+A file is binary when it holds a NUL byte, as git reads it: encrypted, compiled and compressed content, which no editor writes a comment into, and UTF-16 text with it. Text in another encoding can hold no marker when its extension is no grammar Silcrow parses and no line of it, read as Latin-1 with a `§` written as Latin-1 or as UTF-8, opens with a comment shaped as a marker, an end or a `§ one`. A Latin-1 `.csv` that cites `§ 3` of a statute is skipped; a line shaped as a marker fails it, named, since soundness reads what may be a marker rather than skip it. Images, archives and compiled objects are not walked.
+
+One list says which Markdown files hold decisions, and another, `docs`, which files are the public documentation, so a folder of drafts, archives or ideas is neither unless a list names it.
+
+Not every law is a promise to a reader of the public documentation: a business rule may be private, and a technical one has no reader outside the team. A duty to document every law would push the private ones into public pages, or public prose written to justify the rest. So only a law written `§!`, a public promise, owes a documentation marker, and a plain law owes its code alone. A plain law may still carry a documentation marker, which pins the page that explains it.
+
+**§ <a id="r40mp2y8s">r40mp2y8s</a> A project's decision notes are the Markdown files that the `notes` list of its block matches.**
+
+- (a) The list holds gitignore-style patterns from the project root. A pattern opening with `!` excludes, and the last pattern that matches a path decides.
+
+- (b) `install` writes the list as `docs/decisions/**/*.md`, and a block a commit holds that omits it reads so. A written list that includes no path, or holds a pattern that is not a glob, fails `check`.
+
+- (c) A pattern that is absolute or holds a `..` segment fails every verb that reads the notes, and a past `AGENTS.md` that held one names no notes in the history.
+
+- (d) A list that matches no note while a marker of the project points to one of its laws fails `check`.
+
+A name the block carried could collide with another or drift from the tree. The path cannot, and a marker can spell it.
+
+**§ <a id="as48vtffh">as48vtffh</a> A project is named by its directory relative to the workspace root, and its block carries no name.**
+
+- (a) The root project is `.`, and any other is named by `/`-separated segments of a fixed grammar. A project whose path falls outside it fails every verb.
+
+## Test code
+
+A pin reads test code apart from the code it tests: a name in a test reaches the code under test, and a name in that code never reaches a test, so a helper a test declares cannot stand in for the function a law governs. `stats` counts test code apart for the same reason, and the history counts a re-pin with a test when its commit touched the test. Each language already says where its tests sit, by a directory or by a file name, so Silcrow reads that convention, and a project whose tests sit elsewhere names them in its block. One rule serves every reader, so the follow, the coverage and the history never disagree on what a test is.
+
+A marker sits on the code that decides its law. When a test marker paid the code duty everywhere, an adoption zoned a quarter of a host's tests and left the deciding code bare. Yet a host whose core is a compiled module holds a third of its marked laws only in conformance tests, and there a test is the one carrier. So a project admits test markers by its block, [xs2e8kj86.k](contract.md#xs2e8kj86), and by default a marker stays on the deciding code.
+
+**§ <a id="kwxna1ebv">kwxna1ebv</a> Test code is what the `tests` list of the project's block matches, or each language's convention when the block omits it, and in Rust an item compiled only for tests either way.**
+
+- (a) The conventions are a file under a `tests/` directory, Go `*_test.go`, Python `test_*.py` and `*_test.py`, JavaScript and TypeScript `*.test.*`, `*.spec.*` and a file under `__tests__/`, and Java and Kotlin under `src/test/`.
+
+- (b) The `tests` list holds patterns read as the `notes` list is, or the word `conventions`, which `install` writes and which names each language's convention. A written list that includes no path fails `check`.
+
+- (c) The follow, the coverage of `stats` and the history of `stats --history` read test code by this one rule.
+
+## Qualified references
+
+**§ <a id="szrkbrw70">szrkbrw70</a> A reference to a law of another project qualifies the id with that project's path, `<projectpath>:<id>`, and resolves only in that project.**
+
+- (a) An unqualified reference resolves in the current project only, and never falls back to another.
+
+- (b) A qualified reference whose path names no project, or names the current project, fails `check`.
+
+A reference that names the wrong project, or none, is a slip `fix` can repair when the tree says which project was meant. When several projects declare the id, the tree does not say, and `fix` does not guess.
+
+**§ <a id="x2btw6k6f">x2btw6k6f</a> `fix` points a reference at the one project that declares its id, and changes nothing when several do.**
+
+- (a) It strips a qualifier that names the current project, except on an adoption.
+
+- (b) It rewrites a qualified path that names no project, and qualifies an unqualified pointer whose id the current project does not declare, with the path of the one other project that declares it.
+
+**§ <a id="y0gymc763">y0gymc763</a> A qualified pin hashes the clause as the declaring project writes it, so an edit there fails the pin in every project that implements it.**
+
+## Duties
+
+**§ <a id="cheh1xt61">cheh1xt61</a> A project owes markers for the laws it declares and the clauses it adopts, and only its own markers pay them.**
+
+A project that depends on a law of another project, and wants the duty to implement it in its own tree, adopts it. The adoption is a bold head with no sentence, so it cannot be mistaken for a second declaration of the same law.
+
+**§ <a id="v8b14v6pn">v8b14v6pn</a> A paragraph that is a bold qualified head alone, `§ <projectpath>:<id>` or `§ <projectpath>:<id>.<letter>`, adopts that law or that clause.**
+
+- (a) An adoption declares nothing, and a qualified head that carries a sentence fails `check`.
+
+- (b) An adopted law owes each of its active clauses, or itself when it has none, and an adopted clause owes itself, under the adopter's policy and with qualified markers in the adopter's tree.
+
+- (c) Adopting a struck clause, a clause the named project never declared, a project that does not exist, or a law of the adopter's own project fails `check`.
+
+## Verbs across projects
+
+**§ <a id="egfcsmhyg">egfcsmhyg</a> Every verb acts on the nearest project that encloses the working directory, and with `--all` on every project that is not external.**
+
+- (a) The search walks up from the working directory and never above the workspace root. From a directory in no project a verb fails and lists the projects, unless it takes `--all`.
+
+- (b) `check --all` fails when any project fails, and names the project of each finding.
+
+- (c) In a workspace with no project, a verb that acts on a project fails, with or without `--all`, with one message that Silcrow is not installed there, and names `silcrow install`, after `git init` outside git.
+
+The published tree is one comparison point for the whole workspace, and a project's notes there are those its own list named at that point, so moving the notes or changing the list hides no published law.
+
+**§ <a id="jysxdrpj5">jysxdrpj5</a> The published laws of each project are read from the notes that its `notes` list, as its `AGENTS.md` declares it at the one fork point computed for the workspace, matches there.**
+
+**§ <a id="z75jh6fxe">z75jh6fxe</a> `accept` of a law rewrites the pointers to it in every project that is not external: the unqualified ones in its own project, and elsewhere those qualified with its project's path, cite anchors included.**
+
+**§ <a id="ave4h4m3g">ave4h4m3g</a> The hooks and the skill pointer belong to the workspace, and the `AGENTS.md` block belongs to each project.**
+
+- (a) The hooks and the skill pointer are compared and written at the workspace root, once.
+
+- (b) `install` writes the block of the nearest project, or of the working directory when no project encloses it.
+
+- (c) Each hook event runs on every project that is not external.

@@ -1,0 +1,124 @@
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - ready_for_review
+  # Two green PRs can still turn main red once merged; the queue checks their merge result.
+  merge_group:
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lint
+      - uses: pre-commit/action@v3.0.1
+        env:
+          # The check job runs silcrow check.
+          SKIP: silcrow-check
+      - uses: rhysd/actionlint@v1.7.12
+
+  test-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: macos-15
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-native
+
+      # Quint does not run in CI: the stamp says the spec and its traces passed `spec/run.sh full`.
+      - name: Check the spec stamp
+        run: spec/run.sh verified
+
+      - name: Run native tests
+        run: |
+          cargo run -- --help
+          cargo test --locked
+
+  # On a pull request the check compares against the merge-base of GITHUB_BASE_REF and names,
+  # without failing, every change the person who merges reads. A push checks coherence.
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history: the check reads origin/<base> and the ids and letters it ever wrote.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-native
+      - name: Check every project
+        run: cargo run -- check --all
+
+  installer-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Run installer unit test
+        run: bash tests/installer_test.sh
+
+  installer-e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install wget on macOS
+        if: runner.os == 'macOS'
+        run: brew install wget
+      - name: curl|bash the pushed commit (latest)
+        shell: bash
+        run: |
+          set -euo pipefail
+          REF="${{ github.event.pull_request.head.sha || github.sha }}"
+          REPO="${{ github.event.pull_request.head.repo.full_name || github.repository }}"
+          mkdir -p "$HOME/silcrow-curl"
+          for attempt in 1 2; do
+            if curl -fsSL "https://raw.githubusercontent.com/$REPO/$REF/installer.sh" \
+              | CI=1 OUT_DIR="$HOME/silcrow-curl" bash; then
+              break
+            fi
+            test "$attempt" -eq 1
+          done
+          "$HOME/silcrow-curl/silcrow" --version
+      - name: wget|bash the checked-out installer (latest)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/silcrow-wget"
+          for attempt in 1 2; do
+            if CI=1 DOWNLOADER=wget OUT_DIR="$HOME/silcrow-wget" sh ./installer.sh; then
+              break
+            fi
+            test "$attempt" -eq 1
+          done
+          "$HOME/silcrow-wget/silcrow" --version

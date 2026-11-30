@@ -1,0 +1,127 @@
+# CLI
+
+The CLI is the only reader that sees the whole graph at once. It has a small closed set of verbs so a person can hold all of them in mind, a clear split between the verbs that read and the verbs that write, and output that says what to do next instead of what went right.
+
+## Verbs
+
+A person who can name every verb can predict what a command does before running it, and a verb that reads must never surprise them by writing. A stub promises a verb the tool does not keep, so there is none. The git hooks need an entry point of their own, but nobody types it, so it stays outside the set and out of `--help`.
+
+**§ <a id="smn8drkh4">smn8drkh4</a> The verb set is `list`, `diff`, `check`, `fix`, `accept`, `log`, `squash`, `agent`, `help`, `install`, `eject`, `upgrade` and `stats`. The set is closed, and every verb in it is implemented.**
+
+- (a) `list`, `diff`, `check`, `log`, `agent`, `help` and `stats` never write. `fix`, `accept`, `squash`, `install` and `eject` write the tree, and `upgrade` writes only its own binary.
+
+- (b) The git hooks enter through one hidden subcommand, `hook <event>`, which is not a verb a person runs.
+
+- (c) `silcrow` with no verb prints the help that `silcrow help` prints, and reads no tree.
+
+## Fix
+
+`fix` repairs form: the ids, letters and cite paths a writer may not pick, and the pins of markers nobody has judged yet. A pin that drifted is a behaviour change, and approving one is an act a person answers for, so it belongs to `accept` alone, and deleting its digest so that `fix` pins it again is no way around that. A hashing scheme change is the one event that moves every digest while no code moves, and only the pins that provably held are rewritten for it.
+
+**§ <a id="jed5hb8sa">jed5hb8sa</a> `fix` mints provisional ids, rewrites pointers and cite links, and pins new bare markers, and it never re-pins a pin that drifted.**
+
+- (a) `fix --remint` follows a hashing scheme change. When the history of `HEAD` records another scheme than this binary's, it rewrites a pin only when it held at `HEAD` and nothing it reads moved since, and names every other pin for `accept`. Otherwise it remints each id that does not hash its sentence.
+
+- (b) A bare marker of an address whose pins `HEAD` held in its file, read at its old path when git detects a rename since `HEAD`, are no longer all kept there is pinned only to the digest of one of those lost pins. Otherwise `fix` and the pre-commit hook leave it bare and fail, and `check` names `accept` for it.
+
+## A sound graph first
+
+`log` reads the graph as `check` leaves it: a genealogy of pointers to nothing would count nothing. A review is wanted most while the change is unfinished, so `diff` names the errors first and still shows every law it can read. A drifted pin is the one error `diff` exists to show before it is accepted, so it is none of those errors. The block and the skill pointer are the harness, not the graph, and the probe already reports them.
+
+**§ <a id="j38jtk0t2">j38jtk0t2</a> `log` refuses a broken graph, and `diff` names each error of a broken graph on stderr before the review of every law it can read.**
+
+- (a) A drifted `AGENTS.md` block or skill pointer reaches them as a report of the harness on stderr, outside the graph they read.
+
+- (b) A diff of a range names the errors of the graph its right end commits, never those of the worktree.
+
+## Check output
+
+Output says what to do next, not what went right. A line per resolved reference would bury the one error that matters, so it waits for `--verbose`, and a summary that counted lines nobody can see would be a claim nobody can check.
+
+**§ <a id="cd5y5pa34">cd5y5pa34</a> By default `check` prints only what needs an action, followed by one summary line.**
+
+- (a) Every error and every warning is printed. A resolved reference and an absent optional marker print a line only under `--verbose`, and each count of the summary matches the lines it stands for.
+
+- (b) It prints each draft address with its text and its age under a heading of its own, as neither an error nor a warning, since each waits for its code, and the summary line counts the drafts.
+
+## Messages
+
+An agent acts on what a message says. A message that claims more than the tree shows sends it after a cause that is not there, and one that names no repair leaves it to guess. A digest alone says only that it moved, not which input moved it, so a drifted pin reads the last commit that held it, as `diff` reads a drift, and names what moved, so an agent sent to read a callee reads that callee. Where no commit holds the pin, the message claims nothing it cannot show. The repair it names is an approval, so it asks for a read first.
+
+**§ <a id="z0xqn70bp">z0xqn70bp</a> A message states only what the tree shows, and a `check` error that one command can repair names that command.**
+
+- (a) A drifted pin names what moved since the last commit that holds it, under the id it held before a remint, as `diff` reads it: its span or stretch, the code before it, a followed callee by name, an import line, its law or clause text, or the hashing scheme. Otherwise it names every input.
+
+- (b) A drifted pin names `accept` of its address and asks to read the span against its law or clause first.
+
+- (c) A callee that is no longer followed because its one declaration lies outside the directory of the caller's file and its subdirectories is named with that cause alone, in `check` and in `diff`.
+
+## Reports
+
+A person reads a terminal and a tool reads a pipe. Each report has one structure, printed as text where a person reads it and as JSON where a program does, so neither needs a flag in the common case.
+
+**§ <a id="qv1t5fv0e">qv1t5fv0e</a> `list`, `stats` and `diff` print text on a TTY and JSON when piped, and `--json` forces JSON on a TTY.**
+
+## List
+
+**§ <a id="kf718b2g7">kf718b2g7</a> `silcrow list` prints the active register: every law of the project's decision notes that is not struck, with its authored clauses.**
+
+- (a) On a TTY the register is paged when it does not fit the screen, and there is no custom interactive view.
+
+Every terminal already has a pager, and an interactive view of its own would be a second interface to keep in step with the first.
+
+An agent about to edit code needs the rules that edit can break, and a whole decision note holds many it cannot touch. The pins already say which code each rule reads, its span, the code before it, the import lines it spells and the bodies it follows, so the same reading answers which rules an edit there drifts, and no second model of the code can disagree with `check`. The drafts of the same notes are promises of that topic still waiting for their code, which the edit may be the one to carry, so they print beside them.
+
+**§ <a id="k40z0sght">k40z0sght</a> `silcrow list --path <file>[:<line>]` prints each law and clause whose pin reads that file or that line, with its text, the rules an edit there can drift.**
+
+- (a) A pin reads a line in its span, in the code before its span that it hashes, in an import line of its file that spells a name it calls, or in a body it follows, and each marker it prints names which with its `path:line`.
+
+- (b) A file the code walk does not read, a line past its end, and a path outside the project fail.
+
+- (c) `silcrow agent code` tells an agent to run it on a file before it edits it.
+
+- (d) It also prints the drafts of each note that declares a law it prints.
+
+## Stats
+
+A law set grows by clauses and a pin by what it follows, and both cost a reader. The figures come from the scan, the parse and the follow index the other verbs already build, so the verb adds no analysis of its own and cannot disagree with them.
+
+**§ <a id="a432vkc9m">a432vkc9m</a> `silcrow stats` prints the size of the project's law set and of what its pins read.**
+
+- (a) Per language, with test code apart and the decision notes and `AGENTS.md` left out, it counts the lines that are not blank, the share a marker's span holds and the share some pin reads, and it counts the markers per active law.
+
+- (b) It counts the drafts and names the oldest with its age.
+
+How much of the code the laws govern shows in the share of its lines a span holds and the share a pin reads, the second near twice the first on the projects that adopted Silcrow first. A decision note and `AGENTS.md` are the Markdown the laws live in, not code they govern, so neither counts there. Whether the laws pay for themselves shows in their history: how often a pin moved, what moved it, and whether the commit that re-pinned it changed a test of its clause too. A re-pin that changed neither its own span nor a test is the closest a history comes to an accept by reflex, or a review for nothing. The causes are the reads `diff` shows a reviewer, so the measure and the review agree on why a pin moved, and it reads git alone, as `log` does. A history holds only what was committed: a drift that `check` stopped and the writer fixed before the commit never reaches it, and the measure cannot count the regressions a pin prevented that way.
+
+**§ <a id="bx4hdwv3s">bx4hdwv3s</a> `silcrow stats --history` prints, from git alone, how often each pin of the project moved over the first-parent history of the default branch, or of the range or date it names, what moved it and how each move was settled.**
+
+- (a) A re-pin counts under the first cause that holds, in this order: a remint of its address or of the hashing scheme, its span, the code before it in its function or the attributes that govern it, a followed callee, an import line, the text of its law or clause, any other read, and a span this binary cannot read.
+
+- (b) A re-pin counts with a test when its commit writes a marker of its address, or at law grain of a clause of its law, in test code, new or under its id with a new digest. One with no test, whose cause lies beyond its span and is neither a remint nor an unread span, counts as neither.
+
+- (c) Per ISO week of its commit date, it counts the commits, those that change a line inside the span of a marker, the re-pins by cause, the laws and clauses declared and struck, and the markers added.
+
+- (d) It lists each active law and clause of the tree, drafts aside, that no re-pin of the range reached, and per language the marker and end lines of the tree against its other lines that are not blank.
+
+- (e) A re-pin counts under the id its law carries at the end of the range, followed through every remint.
+
+## Upgrade
+
+A binary installed from a release has no package manager to say that a newer one is out, so the CLI says it, and replaces itself from the same release assets the installer reads. A development build is built from its source and a release would overwrite that work, and a binary swap has no diff a dry run could show. The notice must never cost a command its result: it reads the network at most once a day, gives up fast, and stays silent wherever no person reads stderr.
+
+**§ <a id="g24nqa18j">g24nqa18j</a> `silcrow upgrade` replaces the running binary with the latest GitHub release of `zifeo/silcrow`, or with the release `--version` names.**
+
+- (a) It replaces nothing without a confirm, which `--yes` gives, and it refuses a development build.
+
+- (b) It reads no tree, so it runs anywhere.
+
+- (c) It installs only the archive published under the exact name for its platform, and only when the `.sha256` published beside it matches, failing otherwise, as the installer does.
+
+- (d) When GitHub holds no release by the name it asks for, the latest included, it fails naming that release as not published.
+
+**§ <a id="nfzrg1qsg">nfzrg1qsg</a> When a newer release is out, a command prints one line on stderr that names `silcrow upgrade`.**
+
+- (a) A command keeps its result and its exit code whatever the notice meets, and a fetch that fails or times out stays silent.
+
+- (b) It reads the network at most once a day, and nothing is fetched or printed where no person reads stderr: off a TTY, in CI, in a development build, and for `hook` and `upgrade`.

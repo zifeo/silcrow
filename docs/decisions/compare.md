@@ -1,0 +1,54 @@
+# Comparison
+
+A check on a laptop holds the tree to its own laws. A check in CI and the review in `diff` compare it with a published tree, and this note binds which tree that is and what a comparing check names for the person who merges.
+
+## The comparison point
+
+`check` must pass on a laptop with no remote, in an archive, outside git: it holds the tree to its own laws. The review and a check in CI compare, and what they compare against decides what a person is shown, so the change under review must not be able to choose it. The default branch is therefore named in the block, and the merge target by the forge, never guessed, and a change of that name counts only once the branch it leaves has taken it in. A cut history would read as a whole one that never held a removed law, so a shallow clone fails rather than guess.
+
+**§ <a id="f46qcnawn">f46qcnawn</a> A verb that compares reads the published tree at one comparison point: the fork point of `HEAD` with the default branch, `HEAD` itself on that branch, the tree `--base` names, or for `check` under `CI` the merge-base of the merge target the forge names. Outside git it fails.**
+
+- (a) `check` without `CI` and `--base` holds the tree to itself alone, reads no published tree and runs outside git.
+
+- (b) The default branch is the `default-branch` attribute of the block, the same in every project of the workspace. A block without it fails and names the repair, and no branch name is assumed.
+
+- (c) When a local branch and `origin/<branch>` both exist, the one that holds the other is read, and two that diverged fail.
+
+- (d) A change of `default-branch` applies once the branch it changes away from holds it at its tip, local or as `origin/<branch>`. Until then that branch stays the default branch, so no change to the block chooses the tree it is held to.
+
+- (e) A verb that reads the history of the default branch fails in a shallow clone rather than read a cut history as whole.
+
+## The check in CI
+
+A pin guards code against an unnoticed change, and `accept` is how an agent says a change was meant. Nothing stops an agent from accepting its own change, and nothing has to: the merge is the approval. A check that compares names what a person must see before the merge and fails only on what breaks the graph, so a legitimate `accept` never turns CI red. It names a pin whose digest left, a pin added for a law it held, the text a pin hashes, a deleted or reminted law, a new law or clause, a draft, a public promise made or made plain, and the block that decides the rest. A rewording reaches no reviewer through a pin when no pin moved, so the text is named on its own. One predicate decides a scheme remint for this check and for `diff`, so the two never disagree on what a person must read. A pin can keep its digest while what it reads moved, so the check prints the packet of `diff --md` whenever it holds a change under a law, named or not, and the person who merges reads it in the job summary of a forge that offers one.
+
+The point is the merge-base of the merge target, since a review covers what the merge request brings. A forge names that target in its own variable, so the change never chooses it. A CI clone is often shallow, and a target it does not hold fails rather than fall back to another tree, which no person chose to compare against. A comparing check still fails a head that carries a taken id ([cmx8g7zp2.b](identity.md#cmx8g7zp2)) and a clause written on a burned letter ([s6aqqwvmc.c](grammar.md#s6aqqwvmc)), since each gives a token a second meaning. One project's comparison can move a pin of another, so it reads them all.
+
+A pin pairs with its published self inside its file and its named construct. In a file without a tested grammar, and between twin constructs whose enclosing constructs bear the same names, pins pair by digest alone, and a marker moved between such twins passes.
+
+**§ <a id="j44p1s9z8">j44p1s9z8</a> A `check` that compares names every change to what its comparison point held that a person must see, and passes on it.**
+
+- (a) A pin of the point is named when its address, read through its alias anchors, no longer carries its digest in the same named construct of its file, followed through renames. A pin the tree adds for an address the point held, a draft included, is named as added.
+
+- (b) A pin the point did not hold, inside the span of a pin it held for another address, is named, since the code it takes leaves the outer pin.
+
+- (c) A law of the point is named when the tree deletes it, strikes it, keeps its id only as an alias anchor, changes the text its pins hash, of its head or of a clause it held active, or changes its context, the prose between its head and its clauses that no pin hashes, even when no pin moved.
+
+- (d) Each attribute of a Silcrow block that the tree writes otherwise than the point is named.
+
+- (e) A pin whose only change is a hashing scheme remint, by the predicate of [n4fbh9vd4.d](diff.md#n4fbh9vd4), passes unnamed.
+
+- (f) It reads every project of the workspace, as `--all` does.
+
+- (g) A law or a clause is named when the point held it as no draft and the tree makes it a draft, since the `?` waives its duty, or when it is a draft the point did not hold. A `?` dropped with the markers that pay its duty is named through those pins, by (a).
+
+- (h) Under `CI`, the point is the merge-base of `HEAD` and the merge target the forge names: `GITHUB_BASE_REF`, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `BITBUCKET_PR_DESTINATION_BRANCH`, `SYSTEM_PULLREQUEST_TARGETBRANCH`, `CHANGE_TARGET`, `BUILDKITE_PULL_REQUEST_BASE_BRANCH` or `CI_COMMIT_TARGET_BRANCH`, a branch read as `origin/<branch>`. `--base` names the point anywhere.
+
+- (i) Under `CI` with no merge target and no `--base`, `check` checks coherence and says in one line that it compared nothing.
+
+- (j) A merge target the clone does not hold fails `check`, which names the fetch that brings it.
+
+- (k) It prints a summary of the changes it names, counted per law, then the `diff --md` packet of the comparison whenever that packet holds a law or a change of the block, and appends both to the file `GITHUB_STEP_SUMMARY` names. Its closing list groups the named changes per law.
+
+- (l) A law or a clause the point did not hold, a draft aside, is named, and so is a law whose head the tree makes a public promise or makes plain.
+

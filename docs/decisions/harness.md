@@ -1,0 +1,115 @@
+# Harness
+
+Silcrow is an overlay on the agent CLI a project already uses, and it replaces none of them. An agent reads `AGENTS.md` and a skill before it reads anything else, so that is where Silcrow plugs in. The harness surface has to stay small: a project owns its `AGENTS.md`, a person may keep their own skills at home, and two installs must never fight over a file. The binary owns the long text and prints it on demand through `silcrow agent`, so a pointer on disk never goes stale against the binary that answers it, and no agent tool needs a hook of its own.
+
+## The `AGENTS.md` block
+
+**§ <a id="yymjgaqr0">yymjgaqr0</a> A project plugs Silcrow in through one block at the top of its `AGENTS.md`, and the rest of the file is the project's to edit.**
+
+- (a) The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the whole configuration of the project: `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers` and `note-words`.
+
+- (b) `install` writes all seven attributes in the block, keeping every value it finds and writing the default of each one the block omits.
+
+- (c) When the block names no `default-branch`, `install` writes it from `origin/HEAD`, else from the current branch.
+
+- (d) The block names the decision notes and the CLI usage, and it never copies a law.
+
+- (e) It carries Silcrow's generic engineering principles, which guide an agent and are never parsed, cited or implemented.
+
+- (f) Guidance of the project stays outside the block, and `install` leaves it as it is.
+
+- (g) A block that a commit holds is read in the names and values it was written in.
+
+- (h) The block of the tree writes each of the seven attributes, and `check` fails one it omits, naming each and `install`, which writes them.
+
+- (i) `install` fails on a block whose attributes `check` fails, an attribute it does not know or a value it cannot read, naming each unknown attribute as `check` does, and writes no file.
+
+## The skill
+
+**§ <a id="k3v7hb6mk">k3v7hb6mk</a> Silcrow ships as one skill, a local pointer under `.agents/skills`, and the binary owns its body.**
+
+- (a) The pointer delegates to `silcrow agent`, and the long skill text is not a file.
+
+- (b) It is written only at `.agents/skills/silcrow/SKILL.md`, the one skill file the probe reads. `install` overwrites a file of ours there and leaves any other alone.
+
+- (c) It is written inside the git root, and outside a git repository `install` fails.
+
+- (d) The pointer's frontmatter is its `name` and its `description`, so an agent loads it for every file.
+
+- (e) A file of ours left in a native skill directory stays on disk until `eject` deletes it.
+
+- (f) The pointer is the same file in every build and every repository, and names the binary `silcrow`.
+
+**§ <a id="xyd17m6cv">xyd17m6cv</a> `silcrow agent` prints the index of what an agent can do with this binary, and `silcrow agent <topic>` prints that topic's protocol.**
+
+- (a) A topic carries what `--help` does not say. A command's flags and summary are its `--help`, and no topic repeats them.
+
+- (b) `silcrow agent code` names every follow mark with when to use it, and answers what to do when pins drift too often.
+
+- (c) `silcrow agent adopt` gives an agent adopting an existing project its method: a writer per note in parallel, a verifier of a stronger model or a fresh context that gets the code and the docs but never the writer's conclusions, and a gap finder, reading the promises and the docs first, then the tests, then the code.
+
+- (d) The adoption method makes a law only of a decision someone relies on, whose reason a source independent of the adoption states, never of a value with no source, of a restatement of the code, or of a sentence the adoption wrote.
+
+- (e) The adoption method settles a gap between code and docs by a written rule, a documented promise winning over code that breaks it, and asks the owner only a business choice that no rule settles, with its evidence.
+
+- (f) The adoption method keeps the decided, removed and open lists of its ledger by hand in the project's adoption doc, derives coverage and carriers from `list` and `stats`, and stops when every promise maps to a law and a fresh review finds no false law and no wrong carrier, or at a cap on rounds.
+
+- (g) The adoption method installs hooks only in a checkout whose hooks no other tree shares, and writes only inside the project.
+
+- (h) The adoption method adopts with an empty `docs` list, names the project's public documentation in `docs` once the laws are true and reviewed, marks as public promises only the laws those docs promise, places documentation markers there alone, and keeps a rule that must not be public a plain law.
+
+- (i) The author, code, adopt and review topics give the spec-first workflow: a law or a clause written as a draft, then its code and its marker, then `fix`, which drops the `?`. Adoption writes as a draft a decided promise whose code is not written yet.
+
+An adoption that checks its own work finds what it already believes: a writer that verified its own laws shipped false ones and pass-through carriers, and an independent review caught them. A verifier that holds the code and not the writer's reasoning cannot be talked into agreeing, and a verifier of the writer's own model shares its blind spots. A sentence written for a law proves nothing, so a law rests on a source that existed before the adoption. The method reads promises before code because code says what happens and only the docs and the tests say what is promised. Only the public docs make a promise to a user, so they alone carry documentation markers, and they come last: a doc duty that drives the laws cuts the business rules a project keeps private, and writes public prose to justify the rest. A hand-kept inventory drifts from the tree, which `list` and `stats` read as it stands. It settles a code and docs gap by rule, since a question the philosophy already answers only waits on the owner.
+
+**§ <a id="pdjjwdpt2">pdjjwdpt2</a> `silcrow agent review` gives an agent that reviews another's change its protocol: read the `diff` packet, judge each law against its places, and flag ungoverned changes that carry a rule.**
+
+- (a) Each law of the packet goes to its own finder, and every finding names the clause it breaks and the `path:line` that breaks it.
+
+- (b) Each finding goes to a fresh verifier that gets the law and the code, never the finder's reasoning, and only a finding it confirms is reported.
+
+- (c) A law with no confirmed finding is reported as holding, and the confirmed findings are reported ranked by severity.
+
+- (d) A later round reads only what the last fix touched, and the review stops when a round confirms nothing new, or at a cap on rounds.
+
+A reviewer asked to find problems always finds some, and a judge drifts toward a view it was told. The finder therefore cites a line and a clause a verifier can check without reading its argument, a finding no verifier confirms never reaches the author, and holding is an answer. A loop with no cap on its rounds does not converge, and a round that confirms nothing new is the sign it is done.
+
+Silcrow manages only its own hooks. A hook another tool wrote may run Silcrow through a line its owner added, and nothing Silcrow can read says whether it does, so `check --all` in CI is the gate. A global git template often holds a `pre-commit` that `git init` copied into every repository, which no one in this repository wrote: overwriting it would still be silent, so `install` names it as that copy and leaves the choice to the person.
+
+**§ <a id="hqv22s05t">hqv22s05t</a> `silcrow install` writes the skill pointer, the `AGENTS.md` block, and the hooks into the git root.**
+
+- (a) It names every file it writes, or would write in a dry run, the hooks included, and no file that is already current.
+
+- (b) It never overwrites or counts as installed a git hook Silcrow did not write. It writes every other file, then fails and names each such hook with the line `silcrow hook <event> "$@"` to add to it.
+
+- (c) It names a hook that is the copy `git init` made of the git template as that copy, with the choice to delete it, and a hook a hook manager it knows wrote with that manager.
+
+- (d) A dry run also names each skill named `silcrow` in the home skill directory of an agent, which that agent may load in place of the repository pointer, and leaves it in place.
+
+## What a file states
+
+An agent reads every file of the tree as the product it works on. A promise written as built sends it after code that does not exist, a limit written as a refusal reads as a promise of what is missing, and a plan nobody decided reads as decided. A record that dates itself is the one file that may speak of the past, and it does so as the past. No verb can tell a claim from a fact, so the skill tells the agent, and the index every session reads first carries it.
+
+**§ <a id="zz2kta2ax">zz2kta2ax</a> The skill tells an agent that a file it writes states the product as it is or as it is decided to be, and that a decided promise not built yet is a draft.**
+
+- (a) A dated record, a changelog entry, a research note or a rejected design states the past as past.
+
+- (b) A current limit is written as the supported scope.
+
+- (c) A promise no person decided goes to the tracker, not to the tree.
+
+## Explore
+
+The framework is also argued about. A session that compares designs or brainstorms needs to read the laws as material, not as a judge of the argument, or it can never propose the law that should replace the current one. No verb reads a chat, so explore is guidance, and its home is the skill text.
+
+**§ <a id="ymabg4gp6">ymabg4gp6</a> A session that is designing rather than changing the product is in explore: laws are material to read, not a constraint on the argument, until the session starts declaring or implementing.**
+
+- (a) Explore is a facet of the one skill, printed by `silcrow agent explore`. It does not author and it does not verify.
+
+- (b) In a project checkout a session starts by changing the product, and enters explore when it turns to design.
+
+- (c) Explore ends when the session declares, cites, retires, or writes code or docs that must carry a marker. Then the graph is live.
+
+## Naming a law in a session
+
+How a session names a law to a person, as a link to its note with a short summary in the writer's own words, is guidance: no verb reads a chat. It is prose in the skill text, printed by `silcrow agent cite`.
