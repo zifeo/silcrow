@@ -66,7 +66,7 @@ Example, context only: Alice fixes "bloqué" to "bloquer" in a carrying sentence
 
 Each call reads the whole tree, minutes in a large repository, so a change that drifted many pins is accepted in one call. A partial write would leave the writer to sort what was taken from what was not, so a failing address writes nothing. A remint or a removal changes the ids the other addresses name, so it stays a call of its own.
 
-A refactor in a large repository can drift dozens of pins across several projects, and copying each address from `check` adds no reading. The reading is `diff`, and a comparing `check` names every re-pin for the person who merges, so taking every drifted pin at once is as visible as taking them one by one. In a repository that carries drift nobody has read yet, an agent that changed a few files approves the drift those files caused, and a pin left drifted by someone else is not its to take, so the files it touched choose the pins, by what each pin reads, as `check` reads a change.
+A refactor in a large repository can drift dozens of pins across several projects, and copying each address from `check` adds no reading. The reading is `diff`, and a comparing `check` names every re-pin for the person who merges, so taking every drifted pin at once is as visible as taking them one by one. In a repository that carries drift nobody has read yet, an agent that changed a few files approves the drift those files caused, and a pin left drifted by someone else is not its to take, so the files it touched choose the pins, by what each pin reads, as `check` reads a change. A merge writes bare a marker whose digest alone conflicted, so a drift under it shows only as a bare marker, and it is as much a drift to approve as one under its digest.
 
 **§ <a id="xnsbksxv6">xnsbksxv6</a> `silcrow accept` takes a law or a clause as it now stands: it remints a law whose carrying sentence moved, rewrites every pointer to the old id, and re-pins the markers of the address.**
 
@@ -84,7 +84,7 @@ A refactor in a large repository can drift dozens of pins across several project
 
 - (g) `accept` takes several addresses and re-pins them in one reading of the tree, an address given twice counting once. When one of them fails, or would remint or remove a law, which is accepted alone, it names that address and writes nothing for any.
 
-- (h) `accept --drifted` takes every address with a drifted pin in the project, or with `--all` in every project that is not external, names each pin it re-pins with its address, and writes nothing for any project when one address fails, as several addresses do.
+- (h) `accept --drifted` takes every address with a drifted pin in the project, or with `--all` in every project that is not external, names each pin it re-pins with its address, and writes nothing for any project when one address fails, as several addresses do. A bare marker that drifted since `HEAD`, as [jed5hb8sa.b](cli.md#jed5hb8sa) reads one, is a drifted pin.
 
 - (i) `accept --drifted --path <file>`, repeatable and refused as `check --path` refuses a path, re-pins only the drifted pins that read one of those files, as [kv22y3ap6.k](contract.md#kv22y3ap6) defines the files a pin reads, no other pin of their addresses, and writes nothing when one address fails, as (h) does.
 

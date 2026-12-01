@@ -18,19 +18,15 @@ const PAY: &str = "use crate::same::same_person;
 
 const LIMIT: u32 = 500;
 
-pub fn can_pay(amount: u32, by: &str, who: &str) -> bool {
-    // § +second
+pub fn can_pay(amount: u32, by: &str, who: &str) -> bool {\n    // § +second
     if amount <= LIMIT {
         return true;
-    }
-    // § +second.a
-    let ok = !same_person(by, who);
-    // § end +second.a
+    }\n    // § +second.a
+    let ok = !same_person(by, who);\n    // § end +second.a
     ok
 }
 
-pub fn target(paid_with: &str) -> String {
-    // § +target
+pub fn target(paid_with: &str) -> String {\n    // § +target
     paid_with.to_string()
 }
 

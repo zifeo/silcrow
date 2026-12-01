@@ -1,7 +1,154 @@
 use std::borrow::Cow;
+use std::path::Path;
 
-pub const BINARY_VERSION: u32 = 25;
+/// Each part of the hashing scheme and the version this binary hashes it with, in the order a
+/// trailer names them.
+pub const PARTS: [(&str, u32); 16] = [
+    // § d1bc2zca5.h@0dk35
+    ("core", 25),
+    ("md", 25),
+    ("rust", 26),
+    ("js", 26),
+    ("python", 26),
+    ("html", 25),
+    ("css", 25),
+    ("hcl", 25),
+    ("bash", 25),
+    ("yaml", 26),
+    ("helm", 25),
+    ("cedar", 25),
+    ("dockerfile", 25),
+    ("prisma", 25),
+    ("jsonc", 25),
+    ("fallback", 25),
+];
 pub const SERIALIZATION: &str = "tree-ts-v23";
+
+/// The version of each part of `PARTS`, as a binary hashes or a history records them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scheme([u32; PARTS.len()]);
+
+/// A part whose version moved: its name, the version it moved from and the one it moved to.
+pub type Move = (&'static str, u32, u32);
+
+impl Scheme {
+    pub fn binary() -> Self {
+        Scheme(PARTS.map(|(_, version)| version))
+    }
+
+    /// The scheme a `Silcrow-Scheme` trailer writes. A part this binary does not know concerns
+    /// none of its pins and is passed over.
+    pub fn parse(value: &str) -> anyhow::Result<Self> {
+        // § k2xswz12t.d@7f0kh
+        let bad = || {
+            anyhow::anyhow!(
+                "Silcrow-Scheme trailer `{value}` is not a scheme: a version, then `<part>=<version>` for each part at another"
+            )
+        };
+        let mut words = value.split_whitespace();
+        let base: u32 = words.next().ok_or_else(bad)?.parse().map_err(|_| bad())?;
+        let mut out = Scheme([base; PARTS.len()]);
+        for word in words {
+            let (name, version) = word.split_once('=').ok_or_else(bad)?;
+            let version: u32 = version.parse().map_err(|_| bad())?;
+            if let Some(at) = PARTS.iter().position(|(part, _)| *part == name) {
+                out.0[at] = version;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Each part of `parts` that `self` writes at another version than `to`, in table order.
+    pub fn moved(&self, to: &Scheme, parts: &[&str]) -> Vec<Move> {
+        PARTS
+            .iter()
+            .enumerate()
+            .filter(|(at, (name, _))| parts.contains(name) && self.0[*at] != to.0[*at])
+            .map(|(at, (name, _))| (*name, self.0[at], to.0[at]))
+            .collect()
+    }
+
+    /// Each part that `self` writes at another version than `to`.
+    pub fn moved_all(&self, to: &Scheme) -> Vec<Move> {
+        self.moved(to, &PARTS.map(|(name, _)| name))
+    }
+}
+
+impl std::fmt::Display for Scheme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // § k2xswz12t.d@vskmk
+        let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
+        let base = self
+            .0
+            .iter()
+            .copied()
+            .max_by_key(|&v| (share(v), v))
+            .expect("the scheme has parts");
+        write!(f, "{base}")?;
+        for ((name, _), version) in PARTS.iter().zip(self.0) {
+            if version != base {
+                write!(f, " {name}={version}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The parts of the scheme a pin in the file at `path` reads.
+pub fn parts_of(path: &Path) -> Vec<&'static str> {
+    // § d1bc2zca5.h@7egmj
+    let language: &[&'static str] = match crate::span_lang::lang_for_path(path) {
+        None => &["fallback"],
+        Some(lang) => match lang.id {
+            "markdown" => &[],
+            "javascript" | "typescript" | "tsx" => &["js"],
+            "yaml" if lang.template => &["yaml", "helm"],
+            _ => std::slice::from_ref(&lang.id),
+        },
+    };
+    ["core", "md"]
+        .into_iter()
+        .chain(language.iter().copied())
+        .collect()
+}
+
+/// `moved` in words, the parts that moved alike grouped: `yaml from 25 to 26`, or `every part
+/// from 24 to 25`.
+pub fn describe(moved: &[Move]) -> String {
+    let mut groups: Vec<((u32, u32), Vec<&str>)> = Vec::new();
+    for &(name, from, to) in moved {
+        match groups.iter_mut().find(|(pair, _)| *pair == (from, to)) {
+            Some((_, names)) => names.push(name),
+            None => groups.push(((from, to), vec![name])),
+        }
+    }
+    let phrases: Vec<String> = groups
+        .iter()
+        .map(|((from, to), names)| {
+            let names = match names.len() == PARTS.len() {
+                true => "every part".to_string(),
+                false => join_and(names),
+            };
+            format!("{names} from {from} to {to}")
+        })
+        .collect();
+    join_and(&phrases)
+}
+
+fn join_and<S: AsRef<str>>(items: &[S]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.as_ref().to_string(),
+        [rest @ .., last] => format!(
+            "{} and {}",
+            rest.iter()
+                .map(AsRef::as_ref)
+                .collect::<Vec<_>>()
+                .join(", "),
+            last.as_ref()
+        ),
+    }
+}
 
 pub fn has_block(text: &str) -> bool {
     opening_tag(text).is_some()
@@ -96,6 +243,94 @@ fn attr_in_tag(open: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trailer_reads_every_part_it_omits_at_its_first_version() {
+        let old = Scheme::parse("24").unwrap();
+        assert_eq!(old, Scheme([24; PARTS.len()]));
+        assert_eq!(old.to_string(), "24");
+        assert_eq!(Scheme::parse(" 24 \n").unwrap(), old);
+        let mixed = Scheme::parse("25 yaml=26 core=24 zig=3").unwrap();
+        assert_eq!(mixed.to_string(), "25 core=24 yaml=26");
+        assert_eq!(Scheme::parse(&mixed.to_string()).unwrap(), mixed);
+        // The first version is the one most parts share, the higher on a tie.
+        let mut most = Scheme([30; PARTS.len()]);
+        most.0[..7].fill(31);
+        let written = most.to_string();
+        assert!(written.starts_with("30 core=31 md=31 rust=31"), "{written}");
+        assert_eq!(Scheme::parse(&written).unwrap(), most);
+        most.0[7] = 31;
+        let tie = most.to_string();
+        assert!(tie.starts_with("31 bash=30 yaml=30"), "{tie}");
+        assert_eq!(Scheme::parse(&tie).unwrap(), most);
+        for bad in ["", "yaml=26", "25 yaml", "25 yaml=x", "x"] {
+            assert!(Scheme::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn this_binary_reads_back_the_trailer_it_writes() {
+        let written = Scheme::binary().to_string();
+        assert!(Scheme::binary()
+            .moved_all(&Scheme::parse(&written).unwrap())
+            .is_empty());
+    }
+
+    #[test]
+    fn a_pin_reads_core_md_and_the_parts_of_its_language() {
+        let parts = |path: &str| parts_of(Path::new(path));
+        assert_eq!(parts("src/a.rs"), ["core", "md", "rust"]);
+        assert_eq!(parts("web/a.tsx"), ["core", "md", "js"]);
+        assert_eq!(parts("web/a.mjs"), ["core", "md", "js"]);
+        assert_eq!(parts("docs/a.md"), ["core", "md"]);
+        assert_eq!(parts("docs/a.mdx"), ["core", "md"]);
+        assert_eq!(parts("ci/a.yaml"), ["core", "md", "yaml"]);
+        assert_eq!(
+            parts("chart/templates/a.yaml"),
+            ["core", "md", "yaml", "helm"]
+        );
+        assert_eq!(parts("Dockerfile"), ["core", "md", "dockerfile"]);
+        assert_eq!(parts("tsconfig.json"), ["core", "md", "jsonc"]);
+        assert_eq!(parts("main.go"), ["core", "md", "fallback"]);
+        // Every language maps to parts of the table, and every part is read by some pin.
+        let names = PARTS.map(|(name, _)| name);
+        let mut read: Vec<&str> = vec!["core", "md", "fallback", "helm"];
+        for lang in crate::span_lang::PINNED {
+            let path = format!("x.{}", lang.extensions[0]);
+            let of = parts(&path);
+            assert!(of.iter().all(|part| names.contains(part)), "{path}: {of:?}");
+            read.extend(of);
+        }
+        for name in names {
+            assert!(read.contains(&name), "no pin reads {name}");
+        }
+    }
+
+    #[test]
+    fn a_part_that_moved_alone_is_the_only_one_named() {
+        let binary = Scheme::parse("25 yaml=26").unwrap();
+        let recorded = Scheme::parse("25").unwrap();
+        let rust = parts_of(Path::new("src/a.rs"));
+        let yaml = parts_of(Path::new("ci/a.yml"));
+        assert!(recorded.moved(&binary, &rust).is_empty());
+        assert_eq!(recorded.moved(&binary, &yaml), [("yaml", 25, 26)]);
+        assert_eq!(describe(&recorded.moved_all(&binary)), "yaml from 25 to 26");
+        let md = Scheme::parse("25 md=24").unwrap();
+        assert_eq!(md.moved(&binary, &rust), [("md", 24, 25)]);
+        assert_eq!(
+            describe(&md.moved_all(&binary)),
+            "md from 24 to 25 and yaml from 25 to 26"
+        );
+        let old = Scheme::parse("24").unwrap();
+        assert_eq!(
+            describe(&old.moved(&binary, &rust)),
+            "core, md and rust from 24 to 25"
+        );
+        assert_eq!(
+            describe(&old.moved_all(&Scheme::parse("25").unwrap())),
+            "every part from 24 to 25"
+        );
+    }
 
     #[test]
     fn attr_names_lists_each_attribute_of_the_opening_tag() {

@@ -15,7 +15,7 @@ pub struct LangSpec {
     /// Markdown read as MDX, where a comment is also `{/* */}`.
     pub mdx: bool,
     /// YAML read as a Helm template, whose Go template actions `{{ }}` read as text.
-    template: bool,
+    pub template: bool,
 }
 
 /// How the shape walk finds the local bindings of a span.
@@ -321,7 +321,7 @@ lang! {
 // § end xs2e8kj86.i
 
 pub static PINNED: &[&LangSpec] = &[
-    // § d1bc2zca5.f@cd7qg
+    // § d1bc2zca5.f@hrzab
     &RUST,
     &PYTHON,
     &JAVASCRIPT,
@@ -346,19 +346,20 @@ pub fn lang_for_extension(ext: &str) -> Option<&'static LangSpec> {
 }
 
 pub fn lang_for_path(path: &Path) -> Option<&'static LangSpec> {
-    // § k6rfj5k37.g@8sg4j
+    // § k6rfj5k37.g@p7zd0
     let name = path.file_name()?.to_str()?.to_ascii_lowercase();
     if let Some(lang) = lang_for_name(&name) {
         return Some(lang);
     }
     let ext = path.extension()?.to_str()?;
     let lang = lang_for_extension(&ext.to_ascii_lowercase())?;
-    // § one k6rfj5k37.h@kd1xx
+    // § k6rfj5k37.h@km3mw
     let template = lang.id == "yaml"
         && path
             .parent()
             .is_some_and(|dir| dir.components().any(|c| c.as_os_str() == "templates"));
     Some(if template { &HELM } else { lang })
+    // § end k6rfj5k37.h
 }
 
 /// The grammar a file name picks whatever its extension: a Dockerfile, and the JSON configs
@@ -642,13 +643,13 @@ fn shape_with(
     let locals = match mode {
         WalkMode::Complete => HashMap::new(),
         WalkMode::Shape | WalkMode::Callee => {
+            // § kv22y3ap6.g@ctavr
             let binders: Vec<Range<'_>> = around
                 .unit
                 .map(|(s, e)| (s, e, &[][..]))
                 .into_iter()
                 .collect();
             let mut locals = local_numbers(lang, source, tree, &ranges, &binders);
-            // § kv22y3ap6.g@s2td9
             // Follow names only what it follows: a constant the prefix or the span names, a
             // call of the span, and the decorators of a followed callee.
             let extent = Extent { ranges: &ranges };
@@ -1308,6 +1309,71 @@ pub fn span_bytes(
     span_range(lang, source, &tree?, marker_line)
 }
 
+/// How many statements or members of the construct that holds the marker on 1-based
+/// `marker_line` sit above it, when its span is that whole construct, that its pin reads only
+/// because the span holds them: the prefix of a `§ one` span on the code right below the marker
+/// holds none of them, no `cut` range, a pinned span nested in it, holds them, and none is the
+/// docstring that opens a Python construct.
+pub fn code_above(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    marker_line: usize,
+    cut: &[(usize, usize)],
+) -> usize {
+    // § rr512n5e2.p@evcjw
+    let line = source.lines().nth(marker_line - 1).unwrap_or_default();
+    if crate::marker::is_one(line)
+        || line.trim_start().starts_with("{/*")
+        || spans_below(lang)
+        || lang.id == "markdown"
+        || macro_entry(lang, source, tree, marker_line).is_some()
+        || span_node(lang, source, tree, marker_line).is_none()
+    {
+        return 0;
+    }
+    let Some(comment) = node_on_line(lang, source, tree, marker_line) else {
+        return 0;
+    };
+    let Some(construct) = python_leading_block(lang, comment).or_else(|| comment.parent()) else {
+        return 0;
+    };
+    // Tree-sitter HCL hangs the comments that open a block beside its body, after its labels.
+    if lang.id == "hcl" && construct.kind() != "body" {
+        return 0;
+    }
+    let Some(narrow) = one_span(lang, source, tree, marker_line) else {
+        return 0;
+    };
+    let read = prefix(lang, source, tree, narrow).before;
+    let mut cursor = construct.walk();
+    construct
+        .named_children(&mut cursor)
+        .filter(|n| n.end_byte() <= comment.start_byte())
+        .filter(|n| !(lang.skip_kind)(n.kind()) && n.kind() != "attribute_item")
+        .filter(|n| {
+            !read
+                .iter()
+                .map(|&(s, e, _)| (s, e))
+                .chain(cut.iter().copied())
+                .any(|(s, e)| s <= n.start_byte() && n.end_byte() <= e)
+        })
+        .filter(|n| !is_docstring(lang, *n))
+        .count()
+}
+
+/// A Python string statement that opens its module, class or function body.
+fn is_docstring(lang: &LangSpec, node: Node<'_>) -> bool {
+    // § rr512n5e2.pa@9785f
+    lang.id == "python"
+        && node.kind() == "expression_statement"
+        && node.named_child_count() == 1
+        && node.named_child(0).is_some_and(|c| c.kind() == "string")
+        && node
+            .prev_named_sibling()
+            .is_none_or(|prev| prev.kind() == "comment")
+}
+
 /// The construct that follows the marker on 1-based `marker_line`, past comments and
 /// attributes, when a marker inside it would pin it or it binds a name: its 1-based first line,
 /// and its 1-based last line when it has no body a marker could move into.
@@ -1385,11 +1451,16 @@ fn span_range(
     if let Some(entry) = macro_entry(lang, source, tree, marker_line) {
         return entry;
     }
-    // § one rr512n5e2.m@ra7ps
+    if lang.id == "yaml" && !crate::marker::is_one(line) {
+        if let Some(document) = yaml_document(lang, source, tree, marker_line) {
+            return Some(document);
+        }
+    }
+    // § one rr512n5e2.m@x2x2r
     if crate::marker::is_one(line) || spans_below(lang) {
         return one_span(lang, source, tree, marker_line);
     }
-    // § rr512n5e2.k@ffxbr
+    // § rr512n5e2.k@39gv7
     if matches!(lang.id, "tsx" | "javascript") && line.trim_start().starts_with("{/*") {
         return one_span(lang, source, tree, marker_line);
     }
@@ -1440,6 +1511,35 @@ fn macro_entry(
         arrow = token.kind() == "=>";
     }
     Some(first.zip(last))
+}
+
+/// The mapping of a YAML document when the marker on 1-based `marker_line` sits above its first
+/// key: a marker at the top of a document governs the document, as a manifest is written.
+fn yaml_document(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    marker_line: usize,
+) -> Option<(usize, usize)> {
+    // § rr512n5e2.q@nat26
+    let (start, _) = one_span(lang, source, tree, marker_line)?;
+    let mut pair = tree.root_node().descendant_for_byte_range(start, start)?;
+    while pair.kind() != "block_mapping_pair" || pair.start_byte() != start {
+        pair = pair.parent()?;
+    }
+    let mapping = pair.parent().filter(|m| m.kind() == "block_mapping")?;
+    let top = mapping
+        .parent()
+        .filter(|n| n.kind() == "block_node")
+        .and_then(|n| n.parent())
+        .is_some_and(|n| n.kind() == "document");
+    let mut cursor = mapping.walk();
+    let first = mapping
+        .named_children(&mut cursor)
+        .find(|n| n.kind() != "comment")
+        .is_some_and(|n| n.id() == pair.id());
+    let (from, to) = (mapping.start_byte(), mapping.end_byte());
+    (top && first).then(|| (from, from + source[from..to].trim_end().len()))
 }
 
 /// Whether every marker of `lang` spans the member below it, as a `§ one` marker does: a
@@ -1607,7 +1707,7 @@ fn one_span(
     let ends_construct = match lang.id {
         "markdown" => matches!(node.kind(), "section" | "atx_heading" | "setext_heading"),
         "html" => node.kind() == "end_tag",
-        // § rr512n5e2.k@611md
+        // § rr512n5e2.k@962dy
         "tsx" | "javascript" if parent.kind() == "jsx_element" => !matches!(
             node.kind(),
             "jsx_element" | "jsx_self_closing_element" | "jsx_expression"
@@ -1998,7 +2098,7 @@ fn span_node<'a>(
     tree: &'a Tree,
     marker_line: usize,
 ) -> Option<Node<'a>> {
-    // § d1bc2zca5.f@rw85h
+    // § d1bc2zca5.f@aswe1
     let mut node = node_on_line(lang, source, tree, marker_line)?;
     if let Some(block) = python_leading_block(lang, node) {
         return Some(block);
@@ -4083,6 +4183,71 @@ fn name_and_visibility(node: Node<'_>) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The bodies of the arms before the one that holds the span starting at `start`, of each Rust or
+/// Python `match` and JavaScript or TypeScript `switch` of `chain`, the nodes around the span from
+/// the innermost to its unit, that no loop of `chain` holds: those arms never run before the
+/// span, so the prefix reads their patterns and guards alone. A `switch` case whose last
+/// statement does not leave it, by `break`, `return`, `throw` or `continue`, falls through and
+/// is read whole.
+fn earlier_arms(lang: &LangSpec, chain: &[Node<'_>], start: usize) -> Vec<(usize, usize)> {
+    // § kv22y3ap6.ba@84tjk
+    let mut out = Vec::new();
+    for (at, node) in chain.iter().enumerate() {
+        if chain[at..].iter().any(|n| is_loop_kind(lang, n.kind())) {
+            continue;
+        }
+        let arms = match (lang.id, node.kind()) {
+            ("rust", "match_block") | ("python", "block") => node
+                .parent()
+                .filter(|p| matches!(p.kind(), "match_expression" | "match_statement")),
+            ("javascript" | "typescript" | "tsx", "switch_body") => Some(*node),
+            _ => None,
+        };
+        if arms.is_none() {
+            continue;
+        }
+        let mut cursor = node.walk();
+        for arm in node.named_children(&mut cursor) {
+            if arm.end_byte() > start {
+                break;
+            }
+            let body = match arm.kind() {
+                "match_arm" => arm.child_by_field_name("value").map(|v| vec![v]),
+                "case_clause" => arm.child_by_field_name("consequence").map(|v| vec![v]),
+                "switch_case" | "switch_default" => {
+                    let mut c = arm.walk();
+                    let body: Vec<Node<'_>> = arm.children_by_field_name("body", &mut c).collect();
+                    // A case written as a block leaves it by the last statement of that block.
+                    let mut last = body.last().copied();
+                    while let Some(block) = last.filter(|n| n.kind() == "statement_block") {
+                        let mut c = block.walk();
+                        last = block
+                            .named_children(&mut c)
+                            .filter(|n| !(lang.skip_kind)(n.kind()))
+                            .last();
+                    }
+                    let leaves = last.is_some_and(|last| {
+                        matches!(
+                            last.kind(),
+                            "break_statement"
+                                | "return_statement"
+                                | "throw_statement"
+                                | "continue_statement"
+                        )
+                    });
+                    leaves.then_some(body)
+                }
+                _ => None,
+            };
+            let Some(body) = body.filter(|b| !b.is_empty()) else {
+                continue;
+            };
+            out.push((body[0].start_byte(), body[body.len() - 1].end_byte()));
+        }
+    }
+    out
+}
+
 /// What a span reads around itself, as text with its locals numbered: `before` the span, then
 /// `after` it, and `unit`, the function or top-level statement its locals bind in.
 #[derive(Default)]
@@ -4098,7 +4263,7 @@ struct Around {
 /// no function around, the top-level statement around the span stands for it. The names and the
 /// visibility of the function and of the headers are punched out.
 fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usize)) -> Around {
-    // § kv22y3ap6.b@rv586
+    // § kv22y3ap6.b@rgkbf
     if !matches!(
         lang.id,
         "rust" | "python" | "javascript" | "typescript" | "tsx" | "bash" | "css"
@@ -4115,13 +4280,21 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
     let top_level = |n: &&Node<'_>| n.parent().is_some_and(|p| p.id() == root.id());
     // The outermost unit: a nested function reads the locals of every function around it.
     let function = chain.iter().rposition(|n| is_unit(lang, *n));
-    // § kv22y3ap6.c@bp8bg
-    let Some(at) = function.or_else(|| chain.iter().position(|n| top_level(&n))) else {
+    // § kv22y3ap6.c@6xktk
+    let top = chain.iter().position(|n| top_level(&n));
+    let receiver = match function {
+        Some(_) => None,
+        None => callback_receiver(lang, &chain[..top.unwrap_or(chain.len())]),
+    };
+    let Some(at) = function.or(receiver).or(top) else {
         return Around::default();
     };
     // § end kv22y3ap6.c
     let unit = chain[at];
-    let from = first_byte(source, unit);
+    let from = match receiver {
+        Some(_) => called_name_start(unit),
+        None => first_byte(source, unit),
+    };
     let mut out = Around {
         unit: Some((from, unit.end_byte())),
         ..Around::default()
@@ -4141,14 +4314,16 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
         }
     }
     if from < start {
-        let punch = if function.is_some() {
+        let mut punch = if function.is_some() {
             name_and_visibility(unit)
         } else {
             Vec::new()
         };
+        punch.extend(earlier_arms(lang, &chain[..=at], start));
+        punch.sort_unstable();
         out.before.push((from, start, punch));
     }
-    // § pyw49tg9j.c@akd6f
+    // § pyw49tg9j.c@4042d
     // The call that receives a closure the span sits in reads whole, its arguments after the
     // closure included: a dependency array or a delay decides when the span runs.
     let closure = chain[..at].iter().position(|n| {
@@ -4162,12 +4337,62 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
                 || matches!(n.kind(), "jsx_opening_element" | "jsx_self_closing_element")
         });
     let looping = chain[..=at].iter().filter(|n| is_loop_kind(lang, n.kind()));
-    let to = receiving.chain(looping).map(|n| n.end_byte()).max();
+    let own = receiver.map(|_| &unit).filter(|n| is_call_kind(n.kind()));
+    let to = receiving
+        .chain(looping)
+        .chain(own)
+        .map(|n| n.end_byte())
+        .max();
     if let Some(to) = to.filter(|&to| to > end) {
         out.after.push((end, to, Vec::new()));
     }
     // § end pyw49tg9j.c
     out
+}
+
+/// In JavaScript and TypeScript, the index in `chain`, the nodes around a span from the
+/// innermost, of the call that receives the outermost closure among them as an argument, or of
+/// the object entry that holds it.
+fn callback_receiver(lang: &LangSpec, chain: &[Node<'_>]) -> Option<usize> {
+    // § kv22y3ap6.ca@612n3
+    if !matches!(lang.id, "javascript" | "typescript" | "tsx") {
+        return None;
+    }
+    let closure = chain
+        .iter()
+        .rposition(|n| is_function_kind(lang, n.kind()))?;
+    let call = closure + 2;
+    let receives = chain
+        .get(closure + 1)
+        .is_some_and(|n| n.kind() == "arguments")
+        && chain.get(call).is_some_and(|n| is_call_kind(n.kind()));
+    if receives {
+        return Some(call);
+    }
+    // § end kv22y3ap6.ca
+    // § kv22y3ap6.cb@fcee8
+    // A closure an object entry holds reads from its key, which names when it runs.
+    let entry = closure + 1;
+    chain
+        .get(entry)
+        .is_some_and(|n| n.kind() == "pair")
+        .then_some(entry)
+    // § end kv22y3ap6.cb
+}
+
+/// Where the name of the function a call calls starts: the property of a method call, so a
+/// chain before it is not read, or the callee itself.
+fn called_name_start(call: Node<'_>) -> usize {
+    let callee = call
+        .child_by_field_name("function")
+        .or_else(|| call.child_by_field_name("constructor"));
+    match callee {
+        Some(member) if member.kind() == "member_expression" => member
+            .child_by_field_name("property")
+            .map_or(member.start_byte(), |p| p.start_byte()),
+        Some(callee) => callee.start_byte(),
+        None => call.start_byte(),
+    }
 }
 
 /// The stretches the prefix of the span `extent` reads beyond it, as `pin_shape` reads them,
@@ -5244,7 +5469,7 @@ fn is_python_reference(field: Option<&str>, parent: Option<Node<'_>>) -> bool {
 /// stream. The token names no address: a remint of the nested law moves no pin of another.
 /// A hole only the close of the span follows is dropped once the walk ends.
 fn hole(walk: &mut Walk<'_>, at: usize) {
-    // § rr512n5e2.c@aqhvp
+    // § rr512n5e2.c@306ng
     if !std::mem::replace(&mut walk.holes[at], true) {
         walk.out.push("hole".to_string());
     }
@@ -5286,7 +5511,7 @@ pub(crate) fn line_to_byte(source: &str, line: usize) -> Option<usize> {
 }
 
 pub(crate) fn encode_digest(serialized: &str) -> String {
-    // § d1bc2zca5.b@ycapx
+    // § d1bc2zca5.b@nyap4
     use blake3::Hasher;
     const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
     let mut hasher = Hasher::new();

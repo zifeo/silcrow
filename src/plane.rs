@@ -5,10 +5,10 @@ use crate::workspace::Workspace;
 
 /// What a dry run of `install` names beside the files it would write.
 fn dry_run_notes(ws: &Workspace) {
+    // § hqv22s05t.d@v2qqs
     if let Some(line) = published_rewrite(ws) {
         println!("{line}\n");
     }
-    // § hqv22s05t.d@v2qqs
     let Some(home) = std::env::var_os("HOME") else {
         println!("HOME is unset, so no home skill directory was read.\n");
         return;

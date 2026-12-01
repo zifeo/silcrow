@@ -124,7 +124,7 @@ To continue with installation, please make sure the release exists in:
 $RELEASE_URL
 
 Then set the PLATFORM and VERSION environment variables, and re-run this script:
-$ curl -fsSL $INSTALLER_URL | PLATFORM=x86_64-unknown-linux-musl VERSION=0.2.0 bash
+$ curl -fsSL $INSTALLER_URL | PLATFORM=x86_64-unknown-linux-musl VERSION=0.2.1 bash
 EOF
   exit 1
 fi

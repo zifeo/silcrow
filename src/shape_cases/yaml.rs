@@ -19,7 +19,11 @@ fn a_marker_spans_the_entry_or_item_below_it() {
         Some("- name: app\n          image: nginx:1.25")
     );
     let first = "# pin\na: 1\nb:\n  # pin\n  c: 2\n---\n# pin\nd: &x\n  # pin\n  e: 3\n";
-    assert_eq!(entry(first, 1), Some("a: 1"));
+    assert_eq!(
+        entry(first, 1),
+        Some("a: 1\nb:\n  # pin\n  c: 2"),
+        "a document"
+    );
     assert_eq!(entry(first, 4), Some("c: 2"));
     assert_eq!(entry(first, 7), Some("d: &x\n  # pin\n  e: 3"));
     assert_eq!(entry(first, 9), Some("e: 3"));

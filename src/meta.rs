@@ -126,7 +126,7 @@ fn declared_in(
 /// The age of each draft: the date and age of the earliest commit that adds its head or its
 /// item line as the tree writes it, `None` for a line no commit adds. `None` outside git.
 pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Option<Declared>>> {
-    // § pxmeee9ra.f@rf4x9
+    // § pxmeee9ra.f@z7y0c
     let mut notes: BTreeMap<&Path, String> = BTreeMap::new();
     let lines: Vec<String> = drafts
         .iter()
@@ -142,25 +142,87 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
                 .to_string()
         })
         .collect();
-    let history = patch_walk(
-        root,
-        &[
-            "--format=%x01%ad%x09%ar",
-            "--date=short",
-            "--",
-            "*.md",
-            "*.markdown",
-            "*.mdx",
-        ],
-    )
-    .ok()?;
     let needles: Vec<&str> = lines
         .iter()
         .map(String::as_str)
         .filter(|line| !line.is_empty())
         .collect();
-    let found = declared_in(&needles, || Some(history));
-    Some(lines.iter().map(|line| found.get(line).cloned()).collect())
+    // Each line maps to the date and the id of the commit that first adds it.
+    let walk = || {
+        let history = patch_walk(
+            root,
+            &[
+                "--format=%x01%ad%x09%H",
+                "--date=short",
+                "--",
+                "*.md",
+                "*.markdown",
+                "*.mdx",
+            ],
+        )
+        .ok()?;
+        Some(declared_in(&needles, || Some(history)))
+    };
+    // § faq86xmas.j@ej80z
+    let found = match head_commit(root) {
+        Some(head) => crate::cache::memo(root, &head, &("draft commits", &needles), walk),
+        None => walk(),
+    }?;
+    let ages = commit_ages(
+        root,
+        found.values().filter_map(|(_, commit)| commit.as_deref()),
+    )?;
+    // § end faq86xmas.j
+    Some(
+        lines
+            .iter()
+            .map(|line| {
+                found.get(line).map(|(date, commit)| {
+                    let age = commit.as_ref().and_then(|commit| ages.get(commit));
+                    (date.clone(), age.cloned())
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The commit `HEAD` names in the repository of `root`, none before the first commit or outside
+/// git.
+fn head_commit(root: &Path) -> Option<String> {
+    let out = crate::workspace::git(root)
+        .args(["rev-parse", "--verify", "-q", "HEAD"])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The age of each of `commits` as git writes it now, `3 weeks ago`: it moves with the clock, so
+/// a run reads it again rather than keep it.
+fn commit_ages<'a>(
+    root: &Path,
+    commits: impl Iterator<Item = &'a str>,
+) -> Option<BTreeMap<String, String>> {
+    let commits: BTreeSet<&str> = commits.collect();
+    if commits.is_empty() {
+        return Some(BTreeMap::new());
+    }
+    let out = crate::workspace::git(root)
+        .args(["log", "--no-walk=unsorted", "--format=%H%x09%ar"])
+        .args(&commits)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(commit, age)| (commit.to_string(), age.to_string()))
+            .collect(),
+    )
 }
 
 /// Every commit's patch, oldest first, each opened by its date and age.

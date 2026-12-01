@@ -132,7 +132,7 @@ impl Others {
 /// Check each project on its own and merge the reports. With `prefix`, every finding names its
 /// project path.
 pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Result<CheckReport> {
-    // § egfcsmhyg.b@et2qh
+    // § egfcsmhyg.b@atnya
     let mut report = CheckReport::empty();
     // Projects share no code, so each is checked beside the others and merged in order.
     let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
@@ -195,7 +195,7 @@ pub fn accepted_pins(
         let root = project.dir.as_path();
         let scan = scan_root(root)?;
         let mut found = Vec::new();
-        // § j44p1s9z8.d@56pyj
+        // § j44p1s9z8.d@nr8fe
         let agents = std::fs::read_to_string(root.join("AGENTS.md")).ok();
         let then = crate::published::agents_at(root, base)?;
         for (attr, was, is) in crate::published::block_changes(then.as_deref(), agents.as_deref()) {
@@ -211,7 +211,7 @@ pub fn accepted_pins(
             .iter()
             .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
             .collect();
-        // § j44p1s9z8.a@665h0
+        // § j44p1s9z8.a@rypfm
         let touched = crate::diff::touched(root, base)?;
         let changed_now: BTreeSet<&PathBuf> = touched.values().collect();
         let mut bound_then = bindings_at(root, base, &touched)?;
@@ -236,13 +236,14 @@ pub fn accepted_pins(
             }
         }
         // § end j44p1s9z8.a
-        // § j44p1s9z8.e@b3pmb
+        // § j44p1s9z8.e@6xjt3
         let folded = crate::diff::folded_pins(ws, root, base)?;
         let mut now: BTreeMap<MarkerAddr, PinsByFile> = BTreeMap::new();
         // Each pin nested in a pin of another address: where it sits, its address, and the outer
         // address and digest.
         let mut nested = Vec::new();
         for path in walk::code_files(root)? {
+            // § j44p1s9z8.b@r4zh8
             let text = std::fs::read_to_string(&path)?;
             let rel = path.strip_prefix(root).unwrap_or(&path);
             // A pin `diff` folds as a scheme remint carries the digest it held, for this
@@ -282,7 +283,6 @@ pub fn accepted_pins(
             let Some(markers) = markers else {
                 continue;
             };
-            // § j44p1s9z8.b@7mjw7
             let pinned: Vec<_> = markers
                 .iter()
                 .filter(|m| m.addr.digest.is_some())
@@ -305,7 +305,7 @@ pub fn accepted_pins(
             }
         }
         // § end j44p1s9z8.e
-        // § j44p1s9z8.a@50jmm
+        // § j44p1s9z8.a@q4kz4
         let active = active_addresses(&scan.laws);
         let base_files = crate::published::files_at(root, base)?;
         // The pins no published pin of their address in their file pairs with, while every
@@ -438,7 +438,7 @@ pub fn accepted_pins(
             }
         }
         let mut named_nested = BTreeSet::new();
-        // § j44p1s9z8.b@8c0zv
+        // § j44p1s9z8.b@3xr9p
         for (rel, line, addr, around, held) in nested {
             let published = was
                 .get(&around)
@@ -468,8 +468,9 @@ pub fn accepted_pins(
             }
         }
         found.extend(vanished_pins(project, base)?);
+        found.extend(reminted_pins(root, &folded)?);
         // § end j44p1s9z8.a
-        // § j44p1s9z8.c@k028h
+        // § j44p1s9z8.c@4hwmh
         let published = &point;
         let keys = published.keys();
         for law in &scan.laws {
@@ -854,6 +855,7 @@ fn vanished_pins(project: &ProjectRef, base: &str) -> Result<Vec<String>> {
     let short = crate::published::short(base);
     let mut out = Vec::new();
     for nested in crate::published::projects_at(root, base)? {
+        // § j44p1s9z8.c@4173m
         let held = nested
             .ancestors()
             .filter(|dir| !dir.as_os_str().is_empty())
@@ -878,7 +880,6 @@ fn vanished_pins(project: &ProjectRef, base: &str) -> Result<Vec<String>> {
                 ));
             }
         }
-        // § j44p1s9z8.c@4173m
         for law in crate::published::at(&root.join(&nested), base)?.laws() {
             if hash::is_provisional_id(&law.id) {
                 continue;
@@ -990,8 +991,8 @@ fn active_addresses(laws: &[Law]) -> BTreeSet<String> {
 }
 
 fn push_drift(d: crate::harness::Drift, report: &mut CheckReport) {
-    let text = crate::harness::drift_text(&d);
     // § fgbh1bkcj.b@xcjqt
+    let text = crate::harness::drift_text(&d);
     let ci = crate::notice::ci_job(std::env::var("CI").ok().as_deref());
     if d.versioned && !ci {
         report.harness.push(text);
@@ -1017,6 +1018,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
     // The code parse and its follow index and the provisional scan do not depend on the note
     // scan, so they run beside it. Errors still surface in the order of the sequential steps.
     std::thread::scope(|s| {
+        // § r4dndth75.f@6hq9m
         let code = crate::par::spawn(s, || {
             let code = span::CodeFile::read_all(root)?;
             let follow = crate::follow::FollowIndex::from_files(&code, &policy.tests);
@@ -1025,7 +1027,8 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
         let provisional = s.spawn(|| scan_provisional_references(root));
         let scan = scan_root(root)?;
         let graph = Graph::from_scan(&scan);
-        let scans = ws.law_scans(&project.key)?;
+        let read = siblings_read(ws, &project.key, &scan, &graph);
+        let scans = ws.law_scans_of(&project.key, |key| read.contains(key))?;
         let others = Others::from_scans(&scans);
         let notes = walk::decision_files(root)?.len();
         let files = notes + walk::code_files(root)?.len();
@@ -1044,26 +1047,10 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
         }
         report.errors.extend(follow.mark_errors().iter().cloned());
         let texts = span::PinTexts::for_project(&scan, &scans);
-        // § jed5hb8sa.b@mp7gr
-        let bare: Vec<PathBuf> = code
-            .iter()
-            .filter(|file| {
-                file.marker_lines().any(|(_, line)| {
-                    crate::marker::markers_in_line(line)
-                        .iter()
-                        .any(|m| m.digest.is_none())
-                })
-            })
-            .map(|file| file.rel.clone())
+        let drifted: BTreeMap<(PathBuf, usize), String> = bare_drifts(root, &code, &texts)?
+            .into_iter()
+            .map(|d| ((d.rel.clone(), d.line), d.held_digests()))
             .collect();
-        let drifted: BTreeMap<(PathBuf, usize), String> = match bare.is_empty() {
-            true => BTreeMap::new(),
-            false => span::drifted_bare(root, &span::pin_bare(root, &texts, Some(&bare))?)?
-                .into_iter()
-                .map(|d| ((d.rel.clone(), d.line), d.held_digests()))
-                .collect(),
-        };
-        // § end jed5hb8sa.b
         let checks = crate::par::map(
             code.iter().collect(),
             |f| f.text.len(),
@@ -1093,6 +1080,16 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             );
         }
         report.errors.extend(blocked_errors(&code, blocked));
+        // § wwam5ewba@e10ev
+        let wide = crate::par::map(
+            code.iter()
+                .filter(|f| f.too_deep().is_none() && f.text.contains('§'))
+                .collect(),
+            |f| f.text.len(),
+            |file| crate::stats::wide_pins(file, &follow),
+        );
+        report.warnings.extend(wide.into_iter().flatten());
+        // § end wwam5ewba
         test_code_markers(&code, &policy, &paths.notes, &mut report);
         let forms = crate::par::map(
             code.iter().collect(),
@@ -1102,6 +1099,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
                 check_duplicate_markers(file, &mut part.errors);
                 check_one_lists(file, &mut part.errors);
                 check_marker_form(file, &mut part);
+                check_code_above(file, &mut part.warnings);
                 part
             },
         );
@@ -1114,10 +1112,12 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             .extend(untracked_reads(root, &code, &follow)?);
         let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
         let messages = drift_messages(root, &scan, code, follow, &drifts)?;
-        report.pins = messages
-            .iter()
-            .cloned()
-            .zip(drifts.iter().map(|d| {
+        for pin in report.pins.values_mut() {
+            pin.dir = root.to_path_buf();
+        }
+        report
+            .pins
+            .extend(messages.iter().cloned().zip(drifts.iter().map(|d| {
                 DriftPin {
                     dir: root.to_path_buf(),
                     rel: d.path.clone(),
@@ -1128,11 +1128,9 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
                     .display(),
                     digest: d.pin.digest.clone().unwrap_or_default(),
                 }
-            }))
-            .collect();
+            })));
         report.drifts = messages;
         report.reads = report.drifts.iter().cloned().zip(reads).collect();
-        // § r4dndth75.f@mj59s
         report
             .warnings
             .extend(walk::skipped_files(root)?.iter().map(|path| {
@@ -1145,13 +1143,68 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
     })
 }
 
+/// The other projects whose notes a check of the project `own` reads: each one a reference of
+/// `scan` names, and every one when a reference asks which project declares its id, an
+/// unqualified one `graph` does not resolve or one qualified with a path no project has.
+fn siblings_read<'a>(
+    ws: &'a Workspace,
+    own: &str,
+    scan: &Scan,
+    graph: &Graph,
+) -> BTreeSet<&'a str> {
+    let siblings: BTreeSet<&str> = ws
+        .projects
+        .iter()
+        .map(|project| project.key.as_str())
+        .filter(|key| *key != own)
+        .collect();
+    let references = scan.pointers.iter().chain(&scan.mentions);
+    let asks = references.clone().any(|ptr| {
+        let Target::Stable { id, letter } = &ptr.target else {
+            return false;
+        };
+        match ptr.project.as_deref() {
+            None => {
+                graph.lookup(&ptr.name, &ptr.target).is_none()
+                    && graph
+                        .aliases
+                        .get(id)
+                        .and_then(|current| {
+                            let target = Target::Stable {
+                                id: current.clone(),
+                                letter: letter.clone(),
+                            };
+                            graph.lookup(&ptr.name, &target)
+                        })
+                        .is_none()
+            }
+            Some(project) => project != own && !siblings.contains(project),
+        }
+    });
+    if asks {
+        return siblings;
+    }
+    let named: BTreeSet<&str> = references
+        .filter_map(|ptr| ptr.project.as_deref())
+        .chain(
+            scan.adoptions
+                .iter()
+                .map(|adoption| adoption.project.as_str()),
+        )
+        .collect();
+    siblings
+        .into_iter()
+        .filter(|key| named.contains(key))
+        .collect()
+}
+
 /// Each pin of the project whose digest differs from what its inputs hash to now, as `check`
 /// reads it, with the files it reads as `drift_reads` names them.
 pub fn drifted_pins(
     ws: &Workspace,
     project: &ProjectRef,
 ) -> Result<Vec<(span::Drift, Vec<PathBuf>)>> {
-    // § xnsbksxv6.h@jsgg1
+    // § xnsbksxv6.h@s3wvc
     let root = project.dir.as_path();
     let policy = ProjectPolicy::from_root(root).map_err(anyhow::Error::msg)?;
     let code = span::CodeFile::read_all(root)?;
@@ -1166,12 +1219,48 @@ pub fn drifted_pins(
         |f| f.text.len(),
         |file| span::verify_file_follow(file, scheme::SERIALIZATION, &follow, &texts),
     );
+    let bare = bare_drifts(root, &code, &texts)?.into_iter().map(|d| {
+        let file = code.iter().find(|file| file.rel == d.rel);
+        let bit = file.and_then(|file| file.text.lines().nth(d.line - 1));
+        span::Drift {
+            bit: bit.unwrap_or_default().trim().to_string(),
+            path: d.rel,
+            line: d.line,
+            pin: d.addr,
+        }
+    });
     let drifts: Vec<span::Drift> = checks
         .into_iter()
         .flat_map(|checked| checked.drifts)
+        .chain(bare)
         .collect();
     let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
     Ok(drifts.into_iter().zip(reads).collect())
+}
+
+/// Each bare marker of `code` whose span no longer hashes to a pin `HEAD` held for it there: a
+/// drift whose digest a merge or a hand removed.
+fn bare_drifts(
+    root: &Path,
+    code: &[span::CodeFile],
+    texts: &span::PinTexts,
+) -> Result<Vec<span::DriftedBare>> {
+    // § jed5hb8sa.b@ns1tx
+    let bare: Vec<PathBuf> = code
+        .iter()
+        .filter(|file| {
+            file.marker_lines().any(|(_, line)| {
+                crate::marker::markers_in_line(line)
+                    .iter()
+                    .any(|m| m.digest.is_none())
+            })
+        })
+        .map(|file| file.rel.clone())
+        .collect();
+    match bare.is_empty() {
+        true => Ok(Vec::new()),
+        false => span::drifted_bare(root, &span::pin_bare(root, texts, Some(&bare))?),
+    }
 }
 
 /// The files each drift reads, as absolute paths, in the order of `drifts`: the file of its
@@ -1246,7 +1335,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<String>> {
-    // § z0xqn70bp.a@3ythm
+    // § z0xqn70bp.a@44wg7
     let fallback = || drifts.iter().map(|d| d.message(None)).collect();
     if drifts.is_empty() {
         return Ok(Vec::new());
@@ -1260,7 +1349,12 @@ fn drift_messages(
     let now = crate::diff::Tree::of(code, follow, &scan.laws);
     let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
     let recorded = crate::hook::recorded_scheme_at(root, "HEAD")?;
-    let scheme = recorded.filter(|&recorded| recorded != scheme::BINARY_VERSION);
+    let binary = scheme::Scheme::binary();
+    let bump = |recorded: Option<&scheme::Scheme>, path: &Path| {
+        let moved = recorded?.moved(&binary, &scheme::parts_of(path));
+        (!moved.is_empty())
+            .then(|| format!("the hashing scheme moved for {}", scheme::describe(&moved)))
+    };
     // One git read for the old text of every file with no tested grammar, not one per pin.
     let untested: Vec<PathBuf> = drifts
         .iter()
@@ -1280,49 +1374,61 @@ fn drift_messages(
             .find(|law| d.pin.project.is_none() && law.id == d.pin.id)
             .map_or(&[][..], |law| law.aliases.as_slice())
     };
-    let with_scheme = |cause: String, scheme: Option<u32>| match scheme {
-        Some(recorded) => format!(
-            "{cause}, and the hashing scheme moved from {recorded} to {}",
-            scheme::BINARY_VERSION
-        ),
-        None => cause,
-    };
     let causes = crate::par::map_many(drifts.iter().collect(), |d| {
         let found = match crate::span_lang::lang_for_path(&d.path) {
             None => fallback_cause(root, (&then, &now), d, held[&d.path].as_deref())?,
             Some(_) => drift_cause(&then, &now, d, aliases_of(d), None),
         };
-        anyhow::Ok(found.map(|cause| with_scheme(cause, scheme)))
+        anyhow::Ok(found.map(|cause| match bump(recorded.as_ref(), &d.path) {
+            Some(bump) => format!("{cause}, and {bump}"),
+            None => cause,
+        }))
     });
     // A pin under which nothing moved since HEAD drifted before it: a commit that skipped the
     // hooks, or one that reminted the other pins around it. Its cause is what moved since the
     // commit that wrote its digest, read once per such commit. While the history records
-    // another scheme every pin drifts, so each reads that scheme as its cause instead.
-    let current = recorded == Some(scheme::BINARY_VERSION);
+    // another version of a part a pin reads, that pin drifts, so it reads that part as its cause
+    // instead.
     let mut earlier: BTreeMap<String, crate::diff::Tree> = BTreeMap::new();
     let mut out = Vec::new();
     for (d, found) in drifts.iter().zip(causes) {
         let tested = crate::span_lang::lang_for_path(&d.path).is_some();
-        let message = match found? {
+        let moved = bump(recorded.as_ref(), &d.path);
+        let found = found?;
+        let writer = match (&found, tested && recorded.is_some()) {
+            (None, true) => digest_writer(root, d)?,
+            _ => None,
+        };
+        let written = match &writer {
+            Some(rev) => crate::hook::recorded_scheme_at(root, rev)?,
+            None => None,
+        };
+        // § z0xqn70bp.f@czc8z
+        // A merge can bring a digest that a commit wrote under this binary's scheme while the
+        // history of `HEAD` records another: the scheme then moved nothing under it.
+        let current = written.is_some() && bump(written.as_ref(), &d.path).is_none();
+        // § end z0xqn70bp.f
+        let message = match found {
             Some(cause) => d.message(Some(&cause)),
-            None if scheme.is_some() => d.message(Some(&format!(
-                "the hashing scheme moved from {} to {}",
-                scheme.unwrap_or_default(),
-                scheme::BINARY_VERSION
-            ))),
-            // § one z0xqn70bp.e@9ata7
-            None if tested && current => match digest_writer(root, d)? {
+            None if moved.is_some() && !current => d.message(moved.as_deref()),
+            // § one z0xqn70bp.e@vrmh2
+            None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
                         let tree = crate::diff::Tree::at_reusing(root, &rev, Some(&now))?;
                         earlier.insert(rev.clone(), tree);
                     }
-                    let written = crate::hook::recorded_scheme_at(root, &rev)?;
-                    let then_scheme = written.filter(|&n| n != scheme::BINARY_VERSION);
-                    let since = format!(
-                        "{}, the commit that wrote its digest",
-                        crate::published::short(&rev)
-                    );
+                    let then_scheme = bump(written.as_ref(), &d.path);
+                    let since = match current {
+                        true => format!(
+                            "{}, the commit that wrote its digest under this binary's scheme",
+                            crate::published::short(&rev)
+                        ),
+                        false => format!(
+                            "{}, the commit that wrote its digest",
+                            crate::published::short(&rev)
+                        ),
+                    };
                     let block = Path::new("AGENTS.md");
                     let tag = |text: Option<String>| {
                         text.and_then(|text| {
@@ -1351,6 +1457,69 @@ fn drift_messages(
         out.push(message);
     }
     Ok(out)
+}
+
+/// Each pin of the project at `root` that `diff` folds as a scheme remint, by its file and
+/// 1-based line in `folded`, named with what it reads now: the scheme reads it otherwise.
+fn reminted_pins(root: &Path, folded: &BTreeMap<(PathBuf, usize), String>) -> Result<Vec<String>> {
+    // § d1bc2zca5.i@x2fdd
+    if folded.is_empty() {
+        return Ok(Vec::new());
+    }
+    let code = span::CodeFile::read_all(root)?;
+    let tests = crate::policy::TestPaths::at(root)?;
+    let follow = crate::follow::FollowIndex::from_files(&code, &tests);
+    let mut out = Vec::new();
+    for (path, line) in folded.keys() {
+        let Some(file) = code.iter().find(|file| &file.rel == path) else {
+            continue;
+        };
+        let text = file.text.lines().nth(line - 1).unwrap_or_default();
+        let extent = crate::stats::extent_at(file, &follow, *line);
+        for pin in crate::marker::markers_in_line(text) {
+            let addr = crate::marker::MarkerAddr {
+                digest: None,
+                ..pin
+            };
+            out.push(span::reminted_line(path, *line, &addr.display(), extent));
+        }
+    }
+    Ok(out)
+}
+
+/// One `accept` per project of every drift of `drifts`, by its text in `pins`, so a reader
+/// approves them in one call each and never loops: `-C <dir>` names a project the working
+/// directory does not sit in.
+fn one_accept_lines<'a>(
+    drifts: impl Iterator<Item = &'a String>,
+    pins: &BTreeMap<String, DriftPin>,
+) -> Vec<String> {
+    // § z0xqn70bp.b@sd670
+    let mut by_dir: BTreeMap<&Path, Vec<&str>> = BTreeMap::new();
+    for pin in drifts.filter_map(|text| pins.get(text)) {
+        let addrs = by_dir.entry(pin.dir.as_path()).or_default();
+        if !addrs.contains(&pin.addr.as_str()) {
+            addrs.push(&pin.addr);
+        }
+    }
+    let cwd = std::env::current_dir().ok();
+    let single = by_dir.len() == 1;
+    by_dir
+        .into_iter()
+        .map(|(dir, addrs)| {
+            let here = cwd
+                .as_deref()
+                .is_some_and(|cwd| cwd == dir || (single && cwd.starts_with(dir)));
+            let at = match here {
+                true => String::new(),
+                false => format!("-C {} ", dir.display()),
+            };
+            format!(
+                "Read each drift with `silcrow diff --law <address>`, then accept them in one call: `silcrow {at}accept {}`.",
+                addrs.join(" ")
+            )
+        })
+        .collect()
 }
 
 /// The last commit in the history of `HEAD` that wrote the pin of `d` as it stands, `None`
@@ -1427,7 +1596,7 @@ fn fallback_cause(
     d: &span::Drift,
     old: Option<&str>,
 ) -> Result<Option<String>> {
-    // § z0xqn70bp.a@45bpm
+    // § z0xqn70bp.a@86dnw
     let Some(old) = old else {
         return Ok(None);
     };
@@ -1462,8 +1631,9 @@ fn drift_cause(
     now: &crate::diff::Tree,
     d: &span::Drift,
     aliases: &[String],
-    scheme: Option<u32>,
+    bump: Option<String>,
 ) -> Option<String> {
+    // § z0xqn70bp.c@xpygr
     // A remint the commit does not hold yet left the pin there under an id the law keeps as
     // an alias anchor.
     // Its old text reads under the new id, so the rewrite of the remint alone moves nothing.
@@ -1532,7 +1702,6 @@ fn drift_cause(
         [one] => Some(format!("{one} reads otherwise")),
         [rest @ .., last] => Some(format!("{} and {last} read otherwise", rest.join(", "))),
     };
-    // § z0xqn70bp.c@ga6th
     for (name, decl) in &moved.left {
         let left = format!(
             "the callee `{name}`, declared in {decl} alone, lies outside the directory of {new_rel} and its subdirectories, where an unmarked call follows, so it is followed no more"
@@ -1542,11 +1711,7 @@ fn drift_cause(
             None => left,
         });
     }
-    if let Some(recorded) = scheme {
-        let bump = format!(
-            "the hashing scheme moved from {recorded} to {}",
-            scheme::BINARY_VERSION
-        );
+    if let Some(bump) = bump {
         cause = Some(match cause {
             Some(cause) => format!("{cause}, and {bump}"),
             None => bump,
@@ -1650,7 +1815,7 @@ fn untracked_reads(
     code: &[span::CodeFile],
     follow: &crate::follow::FollowIndex,
 ) -> Result<Vec<String>> {
-    // § pga7yfvm9.d@9xpd0
+    // § pga7yfvm9.d@5875w
     let untracked: BTreeSet<PathBuf> = walk::untracked_files(root)?
         .into_iter()
         .filter_map(|path| path.strip_prefix(root).ok().map(Path::to_path_buf))
@@ -1833,13 +1998,20 @@ fn check_marker_form(file: &span::CodeFile, report: &mut CheckReport) {
             ));
         }
     }
+    for line in literal_markers(file) {
+        report.errors.push(format!(
+            "{}:{line}: this line opens like a marker inside a string, a heredoc or a block scalar, and a marker inside a string is text to the grammar of `.{}`: it pins nothing. Move it out of the string, onto a comment line above the code it names.",
+            file.rel.display(),
+            file.rel.extension().and_then(|e| e.to_str()).unwrap_or("?"),
+        ));
+    }
     for line in trailing_markers(file) {
         report.errors.push(format!(
             "{}:{line}: this comment opens like a marker after other text on its line, and a marker opens its own line: move it to a line of its own above what it names.",
             file.rel.display()
         ));
     }
-    // § n71fgy5xw.b@5q3t8
+    // § n71fgy5xw.b@dzmp8
     let canonical = file.memo(&"canonical pointers", || {
         crate::parse::canonical_pointers(markdown, &file.text)
     });
@@ -1856,6 +2028,72 @@ fn check_marker_form(file: &span::CodeFile, report: &mut CheckReport) {
     // § end n71fgy5xw.b
 }
 
+/// A warning for each bare marker with no `§ end` whose span, the construct that holds it, holds
+/// statements or members above it that its pin reads only because the span holds them.
+fn check_code_above(file: &span::CodeFile, warnings: &mut Vec<String>) {
+    // § rr512n5e2.p@872dv
+    if file.lang.is_none() || !file.text.contains('§') {
+        return;
+    }
+    let markers = file.span_markers();
+    let counts: Vec<usize> = file.memo(&"code above markers", || {
+        let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
+            return Vec::new();
+        };
+        markers
+            .iter()
+            .map(|m| {
+                if m.explicit {
+                    return 0;
+                }
+                let cut: Vec<(usize, usize)> = markers
+                    .iter()
+                    .filter(|o| o.addr.digest.is_some() && (o.start, o.end) != (m.start, m.end))
+                    .filter(|o| m.start <= o.start && o.end <= m.end)
+                    .map(|o| (o.start, o.end))
+                    .collect();
+                crate::span_lang::code_above(lang, &file.text, tree, m.line, &cut)
+            })
+            .collect()
+    });
+    for (m, above) in markers.iter().zip(counts) {
+        if above > 0 {
+            warnings.push(format!(
+                "{}:{}: § {} spans the whole construct that holds it, and its pin reads the {above} statement(s) or member(s) above the marker only because that span holds them. Write it `§ one` on the line above the code it carries, close it with a `§ end`, or move it to the top of the construct.",
+                file.rel.display(),
+                m.line,
+                crate::marker::MarkerAddr {
+                    digest: None,
+                    ..m.addr.clone()
+                }
+                .display()
+            ));
+        }
+    }
+}
+
+/// The 1-based lines of a file in a tested grammar, Markdown aside, that open like a marker
+/// inside a string, a heredoc or a block scalar, where the grammar reads them as a value.
+fn literal_markers(file: &span::CodeFile) -> Vec<usize> {
+    // § xs2e8kj86.n@rbp33
+    if crate::marker::is_markdown(&file.rel) || !file.text.contains('§') {
+        return Vec::new();
+    }
+    file.memo(&"literal markers", || {
+        let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
+            return Vec::new();
+        };
+        let literal = crate::span_lang::literal_lines(lang, &file.text, tree);
+        file.text
+            .lines()
+            .zip(literal)
+            .enumerate()
+            .filter(|(_, (line, literal))| *literal && crate::marker::shaped_as_marker(line))
+            .map(|(idx, _)| idx + 1)
+            .collect()
+    })
+}
+
 /// The 1-based lines of `file` where a comment that opens like a marker follows code. A parsed
 /// file reads its comments from the grammar, so a string that holds `// §` is not one.
 fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
@@ -1863,7 +2101,7 @@ fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
 }
 
 fn trailing_markers_of(file: &span::CodeFile) -> Vec<usize> {
-    // § xs2e8kj86.b@gtmm6
+    // § xs2e8kj86.b@4yen3
     let tree = match file.tree() {
         Some(tree) if !crate::marker::is_markdown(&file.rel) => tree,
         _ => {
@@ -1945,6 +2183,7 @@ fn check_span_pins(
             continue;
         }
         for pin in marker::markers_in_line(line) {
+            // § rr512n5e2.e@va3j3
             // An empty span and a span whose closure cannot be hashed already fail on their
             // own line, and `fix` cannot pin either.
             if pin.digest.is_some()
@@ -1956,12 +2195,12 @@ fn check_span_pins(
                 continue;
             }
             if file.is_pinnable(idx) {
-                // § z0xqn70bp@0jhdf
+                // § z0xqn70bp@edse6
                 let held = drifted.get(&(path.to_path_buf(), idx + 1));
-                report.errors.push(match held {
-                    // § jed5hb8sa.b@dscp2
+                let text = match held {
+                    // § jed5hb8sa.b@s83gg
                     Some(held) => format!(
-                        "{}:{}: § {} is bare, and HEAD pinned it here as {held}, which its span no longer hashes to: it drifted. Read it against its law or clause, then run `silcrow accept {}`.",
+                        "{}:{}: § {} is bare, and HEAD pinned it here as {held}, which its span no longer hashes to: it drifted. Read it against its law or clause with `silcrow diff --law {}`, then accept it with the other drifts you read, in one `silcrow accept <address>...`.",
                         path.display(),
                         idx + 1,
                         pin.display(),
@@ -1974,10 +2213,20 @@ fn check_span_pins(
                         idx + 1,
                         pin.display()
                     ),
-                });
+                };
+                if held.is_some() {
+                    // Its project directory is set where the drifts of the project are read.
+                    let pin = DriftPin {
+                        dir: PathBuf::new(),
+                        rel: path.to_path_buf(),
+                        addr: pin.display(),
+                        digest: String::new(),
+                    };
+                    report.pins.insert(text.clone(), pin);
+                }
+                report.errors.push(text);
                 continue;
             }
-            // § rr512n5e2.e@va3j3
             let repair = match file.construct_below(idx) {
                 Some((at, None)) => {
                     format!("It sits above the construct at line {at}: move it into the body of that construct")
@@ -2030,10 +2279,10 @@ pub fn evaluate(
     }
 
     for law in &scan.laws {
+        // § h36xkjqaa.a@2nwer
         if hash::is_provisional_id(&law.id) {
             continue;
         }
-        // § h36xkjqaa.a@2nwer
         if !hash::verify_id(&law.name, &law.id) {
             errors.push(format!(
                 "{}:{}: § {id} content-hash does not match its carrying sentence. For a change of form run `silcrow accept {id}`. For a change of sense restore it, strike it, and declare a successor.",
@@ -2255,8 +2504,8 @@ fn scan_provisional_references(root: &Path) -> Result<Vec<String>> {
         let rel = path.strip_prefix(root).unwrap_or(&path);
         for (line_no, line) in text.lines().enumerate() {
             for caps in PROVISIONAL_DECLARE_RE.captures_iter(line) {
-                let name = &caps[1];
                 // § z0xqn70bp@n0te3
+                let name = &caps[1];
                 errors.push(format!(
                     "{}:{}: provisional reference § +{name} must be resolved before integration. Run `silcrow fix` to mint it.",
                     rel.display(),
@@ -2587,12 +2836,12 @@ impl Owed<'_> {
 
     /// The law or clause owes a marker in a file `code` matches.
     fn code(&self, id: &str, letter: Option<&str>, loc: &Location, errors: &mut Vec<String>) {
+        // § z0xqn70bp@bah7x
         let key = self.key(id, letter);
         if self.markers.code.contains(&key) {
             return;
         }
         let label = self.label(id, letter);
-        // § z0xqn70bp@bah7x
         let law = MarkerKey {
             letter: None,
             ..key
@@ -2869,22 +3118,29 @@ pub fn named_by_law(named: &[String]) -> Vec<(String, Vec<&String>)> {
 /// The steps that move a workspace from the scheme its history records to `binary`, or `None`
 /// when it records none or this one. `several` adds `--all` where a workspace holds more than one
 /// project.
-pub fn scheme_steps(recorded: Option<u32>, binary: u32, several: bool) -> Option<String> {
-    // § dfkjbzska.a@r6rxx
+pub fn scheme_steps(
+    recorded: Option<&scheme::Scheme>,
+    binary: &scheme::Scheme,
+    several: bool,
+) -> Option<String> {
+    // § dfkjbzska.a@68qv5
     let recorded = recorded.filter(|&recorded| recorded != binary)?;
+    // § dfkjbzska.f@g49cy
+    let moved = scheme::describe(&recorded.moved_all(binary));
     let all = if several { " --all" } else { "" };
     Some(format!(
-        "The history of HEAD records hashing scheme {recorded}, and this binary hashes with scheme {binary}, so a pin that held reads as drifted. Move to scheme {binary} in this order:\n  1. `silcrow fix --remint{all}` rewrites each pin that held under scheme {recorded} and names every other.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept it with `silcrow accept <address>...`, or with `silcrow accept --drifted{all}` once every drift is read.\n\n"
+        "The history of HEAD records hashing scheme {recorded}, and this binary hashes with scheme {binary}: the scheme moved for {moved}, so a pin that reads a part that moved and held reads as drifted. Move to scheme {binary} in this order:\n  1. `silcrow fix --remint{all}` rewrites each pin that held under scheme {recorded} and reads a part that moved, and names every other such pin.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`, or with `silcrow accept --drifted{all}` once every drift is read.\n\n"
     ))
+    // § end dfkjbzska.f
 }
 
 /// The steps for a workspace whose history records no scheme while more pins drift than hold,
 /// as a scheme change leaves them.
 pub fn unrecorded_scheme_steps(several: bool) -> String {
-    // § dfkjbzska.e@n6e8q
+    // § dfkjbzska.e@ggmjx
     let all = if several { " --all" } else { "" };
     format!(
-        "No commit in the history of HEAD records a hashing scheme, as the hooks do with `Silcrow-Scheme`, and more pins drift than hold, as a scheme change leaves them, so another release may have pinned this project. To move it to this binary's scheme:\n  1. `silcrow fix --remint{all}` rewrites each pin nothing it reads moved since the commit that wrote its digest, and names every other.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept it with `silcrow accept <address>...`.\n\n"
+        "No commit in the history of HEAD records a hashing scheme, as the hooks do with `Silcrow-Scheme`, and more pins drift than hold, as a scheme change leaves them, so another release may have pinned this project. To move it to this binary's scheme:\n  1. `silcrow fix --remint{all}` rewrites each pin nothing it reads moved since the commit that wrote its digest, and names every other.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`.\n\n"
     )
 }
 
@@ -2920,7 +3176,7 @@ pub fn print_report(
     warned: bool,
     owned: &Owned,
 ) -> bool {
-    // § cd5y5pa34.a@cyyw2
+    // § cd5y5pa34.a@fc8yd
     if verbose {
         println!("Scanning {} files...\n", report.files);
         for (name, count) in &report.ok {
@@ -2975,7 +3231,19 @@ pub fn print_report(
         }
     }
     // § end j7vy53sbp
-    // § cd5y5pa34.b@znvab
+    let yours = |text: &String| match owned {
+        Owned::By { own, .. } => own.contains(text),
+        _ => true,
+    };
+    let drifted = report.errors.iter().chain(&report.drifts);
+    let accepts = one_accept_lines(drifted.filter(|d| yours(d)), &report.pins);
+    if !accepts.is_empty() {
+        println!();
+        for line in accepts {
+            println!("{line}");
+        }
+    }
+    // § cd5y5pa34.b@esgsb
     if !report.drafts.is_empty() {
         if !report.warnings.is_empty() || !report.errors.is_empty() || !report.drifts.is_empty() {
             println!();
@@ -2990,7 +3258,7 @@ pub fn print_report(
         n => format!(", {n} draft(s)"),
     };
     // § end cd5y5pa34.b
-    // § j44p1s9z8@mm7x2
+    // § j44p1s9z8@jeaff
     if !report.named.is_empty() {
         let above = !report.warnings.is_empty()
             || !report.errors.is_empty()
@@ -3033,7 +3301,7 @@ pub fn print_report(
         println!();
     }
     let closed = report.is_closed();
-    // § awnw08yp4.b@r1bcc
+    // § awnw08yp4.b@mxyb9
     let filtered = filter.map_or(String::new(), |filter| {
         format!(" Filtered by `{filter}`: a finding outside it is neither printed, counted nor failed on.")
     });
@@ -3137,7 +3405,7 @@ pub enum Owned {
 /// The point a change is read against: the comparison point of a comparing check, else the
 /// fork point of `HEAD` with the default branch, with how a heading names it. `Err` says why
 /// none was read.
-fn fork_point(
+pub fn fork_point(
     ws: &Workspace,
     compared: Option<&str>,
 ) -> std::result::Result<(String, String), String> {
@@ -3285,17 +3553,17 @@ fn held_at(ws: &Workspace, base: &str, pins: &[(&String, &DriftPin)]) -> Result<
 /// point and held there, when the change added, deleted or renamed a file or edited a block.
 pub fn read_structure(
     ws: &Workspace,
-    compared: Option<&str>,
+    fork: &std::result::Result<(String, String), String>,
     untagged: &Path,
     report: &mut CheckReport,
 ) {
-    // § j7vy53sbp.e@4n8kt
-    let Ok((base, _)) = fork_point(ws, compared) else {
+    // § j7vy53sbp.e@pfwz9
+    let Ok((base, _)) = fork else {
         return;
     };
     let (Ok(paths), Ok(changed)) = (
-        structure_changes(&ws.root, &base),
-        changed_since(&ws.root, &base),
+        structure_changes(&ws.root, base),
+        changed_since(&ws.root, base),
     ) else {
         return;
     };
@@ -3319,7 +3587,7 @@ pub fn read_structure(
         return;
     }
     // A tree that cannot be read at the fork point leaves the drifts as they read.
-    if let Ok(held) = held_at(ws, &base, &candidates) {
+    if let Ok(held) = held_at(ws, base, &candidates) {
         report.structural = held;
         report.structure_paths = paths;
     }
@@ -3330,12 +3598,13 @@ pub fn read_structure(
 /// edited block moved.
 pub fn owned(
     ws: &Workspace,
-    compared: Option<&str>,
+    fork: &std::result::Result<(String, String), String>,
     untagged: &Path,
     report: &CheckReport,
 ) -> Owned {
-    // § j7vy53sbp@4nwmd
-    let changed = fork_point(ws, compared)
+    // § j7vy53sbp@tgbft
+    let changed = fork
+        .clone()
         .and_then(|(base, label)| Ok((changed_since(&ws.root, &base)?, label)));
     let (changed, point) = match changed {
         Ok(found) => found,
@@ -3412,7 +3681,7 @@ pub fn print_json(
     untagged: Option<&str>,
     owned: &Owned,
 ) -> Result<bool> {
-    // § gbcb9abtz@q2m9x
+    // § gbcb9abtz@05g4x
     let finding = |kind: &str, text: &String| {
         let at = locate(text);
         // § j7vy53sbp.c@2m5s0
@@ -3446,7 +3715,7 @@ pub fn print_json(
         .collect();
     // § end gbcb9abtz.a
     let closed = report.is_closed();
-    // § one gbcb9abtz.c@62q4d
+    // § gbcb9abtz.c@fyqr6
     let object = serde_json::json!({
         "closed": closed,
         "filter": filter,
@@ -3460,6 +3729,7 @@ pub fn print_json(
         "findings": findings,
     });
     println!("{}", serde_json::to_string(&object)?);
+    // § end gbcb9abtz.c
     Ok(closed)
 }
 
@@ -3500,15 +3770,26 @@ mod tests {
 
     #[test]
     fn scheme_steps_name_the_remint_its_commit_and_the_reading_in_order() {
-        assert_eq!(scheme_steps(None, 25, false), None);
-        assert_eq!(scheme_steps(Some(25), 25, true), None);
-        let one = scheme_steps(Some(24), 25, false).unwrap();
+        let s = |value: &str| scheme::Scheme::parse(value).unwrap();
+        let (old, now) = (s("24"), s("25"));
+        assert_eq!(scheme_steps(None, &now, false), None);
+        assert_eq!(scheme_steps(Some(&now), &now, true), None);
+        let one = scheme_steps(Some(&old), &now, false).unwrap();
+        assert!(
+            one.contains("the scheme moved for every part from 24 to 25,"),
+            "{one}"
+        );
         let remint = one.find("`silcrow fix --remint` rewrites").unwrap();
         let commit = one.find("Commit that change alone").unwrap();
         let read = one.find("`silcrow diff --law <address>`").unwrap();
         assert!(remint < commit && commit < read, "{one}");
         assert!(!one.contains("--all"), "{one}");
-        let several = scheme_steps(Some(24), 25, true).unwrap();
+        let parts = scheme_steps(Some(&s("25 md=24 yaml=23")), &s("25 yaml=26"), false).unwrap();
+        assert!(
+            parts.starts_with("The history of HEAD records hashing scheme 25 md=24 yaml=23, and this binary hashes with scheme 25 yaml=26: the scheme moved for md from 24 to 25 and yaml from 23 to 26,"),
+            "{parts}"
+        );
+        let several = scheme_steps(Some(&old), &now, true).unwrap();
         assert!(
             several.contains("`silcrow fix --remint --all`"),
             "{several}"
@@ -4621,6 +4902,53 @@ const X: u8 = 1;
         ] {
             assert_eq!(rows.contains_key(Path::new(path)), test, "{path}: {rows:?}");
         }
+    }
+
+    /// A `mod tests;` under `#[cfg(test)]` loads `tests.rs` or `tests/mod.rs` as Rust does, beside
+    /// a `mod.rs`, `lib.rs` or `main.rs` and under the directory of any other file's stem.
+    #[test]
+    fn a_file_a_test_gated_module_loads_without_a_path_is_test_code() {
+        let file = |path: &str, text: &str| span::CodeFile::new(PathBuf::from(path), text.into());
+        let test_fn = "#[test]\nfn t() {\n    // § x\n}\n";
+        let files = [
+            file(
+                "src/kcl/mod.rs",
+                "pub fn f() {}\n\n#[cfg(test)]\nmod tests;\n",
+            ),
+            file("src/kcl/tests.rs", test_fn),
+            file(
+                "src/svid.rs",
+                "pub fn g() {}\n#[cfg(test)]\nmod tests;\nmod plain;\n",
+            ),
+            file("src/svid/tests/mod.rs", "mod deep;\n"),
+            file("src/svid/tests/deep.rs", test_fn),
+            file("src/svid/plain.rs", "pub fn h() {}\n"),
+        ];
+        let rows = span::test_rows(&files);
+        for (path, test) in [
+            ("src/kcl/tests.rs", true),
+            ("src/svid/tests/mod.rs", true),
+            ("src/svid/tests/deep.rs", true),
+            ("src/svid/plain.rs", false),
+        ] {
+            assert_eq!(rows.contains_key(Path::new(path)), test, "{path}: {rows:?}");
+        }
+    }
+
+    #[test]
+    fn a_test_function_is_test_code_wherever_it_sits() {
+        let rows = |text: &str| {
+            span::CodeFile::new(PathBuf::from("src/lib.rs"), text.to_string()).cfg_test_rows()
+        };
+        for attr in [
+            "#[test]",
+            "#[tokio::test]",
+            "#[tokio::test(flavor = \"multi_thread\")]",
+        ] {
+            let text = format!("pub fn f() {{}}\n\n{attr}\nfn t() {{\n    f();\n}}\n");
+            assert_eq!(rows(&text), vec![(2, 5)], "{attr}");
+        }
+        assert!(rows("#[inline]\nfn f() {}\n#[testing]\nfn g() {}\n").is_empty());
     }
 
     #[test]

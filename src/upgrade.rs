@@ -9,13 +9,13 @@ pub const REPO_OWNER: &str = "zifeo";
 pub const REPO_NAME: &str = "silcrow";
 
 pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result<()> {
+    // § g24nqa18j.a@t468w
     refuse_upgrade(dev_build)?;
     let release = release_of(version, yes)?;
     if version.is_none() && release.version() == cargo_crate_version!() {
         println!("Already up to date.");
         return Ok(());
     }
-    // § g24nqa18j.a@t468w
     let asset = asset_name(release.version(), self_update::get_target());
     // Read before the swap: on Linux the running path names the deleted file after it.
     let exe = std::env::current_exe()?;
@@ -44,7 +44,7 @@ pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result
 /// The steps of a scheme change for the workspace around the working directory, when the binary
 /// installed at `exe` hashes with another scheme than its history records.
 fn scheme_steps_after(exe: &std::path::Path) -> Result<Option<String>> {
-    // § dfkjbzska.c@z25ke
+    // § dfkjbzska.c@v9j2n
     let cwd = std::env::current_dir()?;
     scheme_steps_in(&cwd, exe)
 }
@@ -68,22 +68,17 @@ fn scheme_steps_in(cwd: &std::path::Path, exe: &std::path::Path) -> Result<Optio
     };
     let recorded = crate::hook::recorded_scheme_at(&ws.root, "HEAD")?;
     Ok(crate::check::scheme_steps(
-        recorded,
-        binary,
+        recorded.as_ref(),
+        &binary,
         ws.local().len() > 1,
     ))
 }
 
 /// The hashing scheme a `--version` line names, `None` for a release that names none.
-fn installed_scheme(version: &str) -> Option<u32> {
-    // § dfkjbzska.d@7b6c9
-    version
-        .trim()
-        .rsplit_once("hashing scheme ")?
-        .1
-        .trim()
-        .parse()
-        .ok()
+fn installed_scheme(version: &str) -> Option<crate::scheme::Scheme> {
+    // § dfkjbzska.d@sy1m2
+    let (_, scheme) = version.trim().rsplit_once("hashing scheme ")?;
+    crate::scheme::Scheme::parse(scheme).ok()
 }
 
 fn refuse_upgrade(dev_build: bool) -> Result<()> {
@@ -178,9 +173,14 @@ mod tests {
 
     #[test]
     fn the_installed_scheme_is_read_from_its_version_line() {
+        let s = |value: &str| crate::scheme::Scheme::parse(value).ok();
         assert_eq!(
             installed_scheme("silcrow 0.3.0, hashing scheme 26\n"),
-            Some(26)
+            s("26")
+        );
+        assert_eq!(
+            installed_scheme("silcrow 0.3.0, hashing scheme 26 yaml=27\n"),
+            s("26 yaml=27")
         );
         assert_eq!(installed_scheme("silcrow 0.1.0\n"), None);
     }

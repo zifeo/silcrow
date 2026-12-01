@@ -314,6 +314,7 @@ fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
 
 /// The `note-words` limit a block writes, or the default when it omits it.
 fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
+    // § ht00zbbhg.b@4nkgt
     // § ht00zbbhg.c@ecc33
     let Some(value) = value else {
         return Ok(NoteWords {
@@ -322,7 +323,6 @@ fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
         });
     };
     // § end ht00zbbhg.c
-    // § ht00zbbhg.b@4nkgt
     let written = value.trim();
     let (warn, count) = match written.split_once(':') {
         Some(("error", count)) => (false, Some(count)),

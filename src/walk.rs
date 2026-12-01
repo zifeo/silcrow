@@ -403,7 +403,7 @@ pub fn is_note_in(root: &Path, rel: &Path) -> Result<bool> {
 }
 
 pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § r40mp2y8s@13zrz
+    // § r40mp2y8s@4npp4
     walked("notes", root, || {
         let project = Project::at(root)?;
         let mut out = Vec::new();
@@ -424,7 +424,7 @@ pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub fn code_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@vaewj
+    // § xs2e8kj86.f@wgrnh
     walked("code", root, || {
         read_each(code_candidates(root)?, ReadAs::Text)
     })
@@ -591,7 +591,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Res
 /// The files under `dir` that git tracks or that are untracked and not ignored, none outside
 /// git, where every file counts.
 fn git_listed(dir: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@5xyrn
+    // § r4dndth75.c@ahe5e
     git_ls_files(dir, &["--cached", "--others", "--exclude-standard"])
 }
 
@@ -666,13 +666,13 @@ fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
 
 fn descend(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
     for entry in std::fs::read_dir(dir)? {
+        // § d1bc2zca5.d@2pv7p
         let entry = entry?;
         let path = entry.path();
         if entry.file_name() == ".git" {
             continue;
         }
         let kind = entry.file_type()?;
-        // § d1bc2zca5.d@2pv7p
         // A link may point out of the tree, at a body that differs per machine or is absent.
         if kind.is_symlink() {
             continue;

@@ -93,7 +93,7 @@ fn gather(
     laws: &[String],
     verbose: bool,
 ) -> Result<review::Review> {
-    // § cme63msgx.b@6a17q
+    // § cme63msgx.b@hevk5
     let Some(first) = projects.first() else {
         bail!("silcrow diff found no project to read");
     };
@@ -220,6 +220,7 @@ fn project_piece(
     laws: &[String],
     verbose: bool,
 ) -> Result<Piece> {
+    // § n4fbh9vd4.d@h61x2
     let root = project.dir.as_path();
     let key = (project.key != ".").then(|| project.key.clone());
     let kept = |change: &Change| {
@@ -249,8 +250,6 @@ fn project_piece(
     changes.retain(|change| kept(change));
     changes.sort();
     changes.dedup();
-
-    // § n4fbh9vd4.d@h61x2
     let (folded, sides);
     (changes, folded, sides) = sort_markers(ws, root, base_ref, changes, &files, verbose)?;
     let marked: BTreeSet<String> = changes
@@ -877,13 +876,13 @@ fn side_notes(root: &Path, rev: Option<&str>, dir: &Path) -> Result<Vec<(PathBuf
         .collect();
     let listed: Vec<PathBuf> = match rev {
         Some(rev) => {
+            // § r4dndth75.b@c458v
             let spec = if dir.as_os_str().is_empty() {
                 ".".to_string()
             } else {
                 path_of(&dir)
             };
             let listed = git_lines(root, &["ls-tree", "-r", "--name-only", rev, "--", &spec])?;
-            // § r4dndth75.b@c458v
             let own = dir.join("AGENTS.md");
             let agents: Vec<PathBuf> = listed
                 .iter()
@@ -1661,8 +1660,8 @@ fn clause_changes<'a>(id: &str, old: &'a parse::Law, new: &'a parse::Law) -> Vec
     letters.extend(new_map.keys().copied());
     let mut out = Vec::new();
     for letter in letters {
-        let address = format!("{id}.{letter}");
         // § n4fbh9vd4.a@30kvy
+        let address = format!("{id}.{letter}");
         let live = |clauses: &BTreeMap<&str, &'a parse::Clause>| {
             clauses.get(letter).copied().filter(|c| !c.struck)
         };
@@ -1854,7 +1853,7 @@ fn marker_diff(
     [old, new]: [Option<&str>; 2],
     [old_key, new_key]: [Option<&str>; 2],
 ) -> Vec<Change> {
-    // § n4fbh9vd4@mtbvf
+    // § n4fbh9vd4@g8tep
     let old_map = marker_pins(path, old.unwrap_or(""), old_key);
     let new_map = marker_pins(path, new.unwrap_or(""), new_key);
     let rel = path_of(path);
@@ -2161,11 +2160,12 @@ fn extract_punched(path: &Path, text: &str, marker_line: usize) -> Option<String
 }
 
 fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet<usize>> {
-    // § yjrm4q97t.a@19e4h
+    // § yjrm4q97t.a@eckzv
     let (start, end) = line_span(path, text, marker_line)?;
     let outer = nest_extent(path, text, marker_line)?;
     let mut keep: BTreeSet<usize> = (start..=end).collect();
     for pin in span::pinned_in_text(path, text, None) {
+        // § rr512n5e2.c@fmafp
         if pin.line == marker_line {
             continue;
         }
@@ -2175,7 +2175,6 @@ fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet
         ) else {
             continue;
         };
-        // § rr512n5e2.c@5dpg2
         if span::nests_in(inner, outer) {
             for line in inner_start..=inner_end {
                 keep.remove(&line);
@@ -2442,7 +2441,7 @@ fn sort_markers(
     files: &FileMap,
     verbose: bool,
 ) -> Result<Sorted> {
-    // § n4fbh9vd4.d@2a7jp
+    // § n4fbh9vd4.d@4j08v
     // A pin in a file the comparison did not touch drifts only through a followed callee, which
     // a touched file holds, or through the law or clause text it is pinned to.
     let reworded = changes
@@ -2504,6 +2503,7 @@ fn sort_markers(
     let mut kept = Vec::new();
     let mut folded = Vec::new();
     for change in changes {
+        // § n4fbh9vd4.c@0f9ev
         if !weighed_pin(&change) {
             kept.push(change);
             continue;
@@ -2512,7 +2512,6 @@ fn sort_markers(
         // current scheme reads the same on both sides, is a scheme remint. One whose clause or
         // carrying sentence moved was accepted against new text.
         let digest_moved = change.old_text != change.new_text;
-        // § n4fbh9vd4.c@0f9ev
         // A pin that kept its digest over a text that moved no longer holds, and is a drift.
         let text_moved = match digest_moved {
             true => !texts.unchanged(&change.address)?,
@@ -2586,7 +2585,7 @@ struct SchemeReads<'a> {
     sides: std::cell::RefCell<[Option<SideTokens>; 2]>,
     files: std::cell::RefCell<BTreeMap<(usize, PathBuf), span::PinTokens>>,
     /// The scheme the comparison point records, read on first need.
-    recorded: std::cell::OnceCell<Option<u32>>,
+    recorded: std::cell::OnceCell<Option<crate::scheme::Scheme>>,
 }
 
 struct SideTokens {
@@ -2673,7 +2672,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@wcyfs
+        // § n4fbh9vd4.d@m68cv
         let (
             Some(old_path),
             Some(new_path),
@@ -2699,9 +2698,10 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the digest the comparison point writes held there: the scheme this binary
     /// implements reads it from that side's own code. A comparison point that records another
-    /// scheme wrote digests this binary cannot read, so its pins are taken as held.
+    /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
+    /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@fs1zg
+        // § n4fbh9vd4.d@ay0fb
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -2713,8 +2713,13 @@ impl<'a> SchemeReads<'a> {
             let read = crate::hook::recorded_scheme_at(self.ws_root, &self.ends.old_rev)?;
             let _ = self.recorded.set(read);
         }
-        let recorded = self.recorded.get().copied().flatten();
-        if recorded.is_some_and(|scheme| scheme != crate::scheme::BINARY_VERSION) {
+        let recorded = self.recorded.get().and_then(Option::as_ref);
+        let parts = crate::scheme::parts_of(Path::new(old_path));
+        if recorded.is_some_and(|scheme| {
+            !scheme
+                .moved(&crate::scheme::Scheme::binary(), &parts)
+                .is_empty()
+        }) {
             return Ok(true);
         }
         let address = change.address.as_str();
@@ -2824,6 +2829,7 @@ impl Side {
             |(_, text)| text.len(),
             |(rel, text)| match reuse.and_then(|side| side.files.get(&rel)) {
                 Some(file) if file.text == text => file.clone(),
+                // silcrow:skip
                 _ => span::CodeFile::new(rel, text),
             },
         );
@@ -3025,7 +3031,7 @@ pub fn fallback_moved(
 
 /// What moved under the pin of `address` from `old` to `new`.
 pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<Moved> {
-    // § bx4hdwv3s.a@2kdy0
+    // § bx4hdwv3s.a@b642q
     let side = |(tree, pin): &(&Tree, PinAt)| {
         span_side(pin.path, pin.text, (Some(pin.line), pin.bit), &tree.side)
     };
@@ -3082,7 +3088,7 @@ fn drift_of(
     ) else {
         bail!("§ {} cannot be weighed: a side has no pin", change.address);
     };
-    // § yjrm4q97t.a@shgy3
+    // § yjrm4q97t.a@v8612
     let old_span = span_side(
         old_path,
         side_text(files, old, old_path, true)?,
@@ -3453,13 +3459,14 @@ fn punched_in(
     markers: &[span::SpanMarker],
     marker_line: usize,
 ) -> Option<(String, Extent, Vec<Extent>)> {
+    // § yjrm4q97t.a@600zd
     let lines = |(start, end): (usize, usize)| {
         (end > start).then(|| (byte_line(text, start), byte_line(text, end - 1)))
     };
     let outer = markers.iter().find(|l| l.line == marker_line)?;
     let (start, end) = lines((outer.start, outer.end))?;
     let mut keep: BTreeSet<usize> = (start..=end).collect();
-    // § rr512n5e2.c@8bxxz
+    // § rr512n5e2.c@z5ba4
     let punch = span::punch_of(markers, marker_line);
     for &inner in &punch {
         if let Some((inner_start, inner_end)) = lines(inner) {
@@ -3469,7 +3476,6 @@ fn punched_in(
         }
     }
     // § end rr512n5e2.c
-    // § yjrm4q97t.a@600zd
     keep.insert(marker_line);
     let mut span = String::new();
     for (idx, line) in text.lines().enumerate() {
@@ -3535,8 +3541,11 @@ fn callee_diffs(
         }
     }
     let keys: BTreeSet<&(String, String)> = old.keys().chain(new.keys()).collect();
+    let read = |bodies: &BTreeMap<(String, String), String>, key: &(String, String)| {
+        bodies.get(key).map(|body| strip_digests(body))
+    };
     keys.into_iter()
-        .filter(|key| old.get(*key) != new.get(*key))
+        .filter(|key| read(&old, key) != read(&new, key))
         .map(|(path, name)| CalleeDiff {
             name: name.clone(),
             path: path.clone(),
@@ -3596,6 +3605,7 @@ fn recalls(scan: &Scan, marked: &BTreeSet<String>, changes: &[Change]) -> Vec<Ch
         .collect();
     let mut out = Vec::new();
     for law in &scan.laws {
+        // § n4fbh9vd4.c@k0dvt
         let mut recall = |address: String, path: &Path, text: &str| {
             if marked.contains(&address) && !recalled.contains(address.as_str()) {
                 out.push(Change {
@@ -3611,7 +3621,6 @@ fn recalls(scan: &Scan, marked: &BTreeSet<String>, changes: &[Change]) -> Vec<Ch
                 });
             }
         };
-        // § n4fbh9vd4.c@k0dvt
         recall(law.id.clone(), &law.loc.path, &law.pin_text());
         for al in &law.clauses {
             if let Some(letter) = &al.letter {

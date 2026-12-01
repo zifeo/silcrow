@@ -33,11 +33,11 @@ const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 const LETTERS: &[u8; 22] = b"abcdefghjkmnpqrstvwxyz";
 
 pub fn canonicalise(carrying: &str) -> String {
+    // § nk4k8tqpr.b@yyavk
     // § nk4k8tqpr.a@r5r8x
     let unaliased = strip_aliases(carrying);
     let stripped = SIGN_RE.replace_all(&unaliased, "");
     // § end nk4k8tqpr.a
-    // § nk4k8tqpr.b@yyavk
     let composed: String = stripped.nfc().collect();
     let mut out = String::with_capacity(composed.len());
     for (code, part) in code_spans(&composed) {
@@ -169,12 +169,12 @@ pub fn normalise_id(id: &str) -> String {
 }
 
 pub fn is_crockford_id(id: &str) -> bool {
+    // § n71fgy5xw@rjgf8
     // § nk4k8tqpr.d@gb677
     if id.len() != 9 {
         return false;
     }
     // § end nk4k8tqpr.d
-    // § n71fgy5xw@rjgf8
     let mut chars = id.chars();
     let Some(first) = chars.next() else {
         return false;

@@ -140,6 +140,9 @@ struct FnRec {
     /// Declared outside any function and class, which a bare name of its own file follows
     /// alone.
     top: bool,
+    /// The span of the innermost function around its declaration, where a bare name denotes it
+    /// first.
+    nested_in: Option<(usize, usize)>,
     kind: Kind,
     /// Declared in test code, which only a call from test code reaches.
     test: Option<TestCode>,
@@ -209,6 +212,8 @@ struct SpanRec {
     path: PathBuf,
     line: usize,
     addr: String,
+    /// The project and the id of the law its address names.
+    law: (Option<String>, String),
     start: usize,
     end: usize,
     /// The function this span covers whole, when it opens with no explicit `end`.
@@ -278,6 +283,45 @@ enum Origin {
     /// A Python module or a JavaScript or TypeScript specifier, by its segments, and whether
     /// it is relative.
     Module(Vec<String>, bool),
+    /// A relative Python module or JavaScript or TypeScript specifier, by its path from the
+    /// directory of the importing file, `..` for each step up.
+    Near(Vec<String>),
+}
+
+/// The project path a relative import of the file at `from` names by `near`.
+fn near_path(from: &Path, near: &[String]) -> PathBuf {
+    let mut out: Vec<&str> = from
+        .parent()
+        .into_iter()
+        .flat_map(|p| p.components())
+        .filter_map(|c| c.as_os_str().to_str())
+        .collect();
+    for segment in near {
+        match segment.as_str() {
+            ".." => {
+                out.pop();
+            }
+            segment => out.push(segment),
+        }
+    }
+    out.iter().collect()
+}
+
+/// Whether the file at `path` is the module a relative import names by the project path
+/// `target`: that path with or without its extension, or the package file of that directory.
+fn names_file(path: &Path, target: &Path) -> bool {
+    let bare = |p: &Path| match p.extension().and_then(|e| e.to_str()) {
+        Some("js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "py") => {
+            p.with_extension("")
+        }
+        _ => p.to_path_buf(),
+    };
+    let target = bare(target);
+    let package = matches!(
+        path.file_stem().and_then(|s| s.to_str()),
+        Some("index" | "__init__")
+    );
+    bare(path) == target || (package && path.parent() == Some(target.as_path()))
 }
 
 /// Whether the file at `path` is the one a module segment `unit` names by its text: its stem is
@@ -411,15 +455,16 @@ impl FollowIndex {
     /// The index, reading the calls of every file when `every` asks, and otherwise only those a
     /// pin reads: both answer alike for every span of the tree.
     fn build(files: &[CodeFile], tests: &TestPaths, every: bool) -> Self {
+        // § d1bc2zca5@twp9x
         let test_rows = crate::span::test_rows(files);
         let cfg_rows = crate::span::cfg_rows(files);
         let rows = |table: &BTreeMap<PathBuf, Vec<(usize, usize)>>, f: &CodeFile| {
             table.get(&f.rel).cloned().unwrap_or_default()
         };
         let analyse = |(f, calls): (&CodeFile, bool)| {
+            // § faq86xmas.a@fn6pj
             let (test, cfg, in_tests) =
                 (rows(&test_rows, f), rows(&cfg_rows, f), tests.holds(&f.rel));
-            // § faq86xmas.a@xrn2y
             f.memo(&("file nodes", &test, &cfg, in_tests, calls), || {
                 FileNodes::of(f, test.clone(), cfg.clone(), in_tests, calls)
             })
@@ -558,10 +603,15 @@ impl FollowIndex {
                 .map(|f| (f.start, f.end))
                 .collect();
             for rec in &mut part.functions {
-                rec.top = !rec.member
-                    && !spans_of.iter().any(|&(s, e)| {
+                let around = spans_of
+                    .iter()
+                    .copied()
+                    .filter(|&(s, e)| {
                         s <= rec.start && rec.end <= e && (s, e) != (rec.start, rec.end)
-                    });
+                    })
+                    .min_by_key(|&(s, e)| e - s);
+                rec.top = !rec.member && around.is_none();
+                rec.nested_in = around.filter(|_| !rec.member);
             }
             let path = file.rel.as_path();
             let at = functions.len();
@@ -646,7 +696,7 @@ impl FollowIndex {
                 }
             }
         };
-        // § kv22y3ap6.d@xfmby
+        // § kv22y3ap6.d@2ye0g
         // A function owns the calls it holds outside the functions nested in it, and those of
         // its attributes; a class every call in what it reads; a constant or an enum those of
         // its declaration alone, so two constants one statement names do not join one cycle.
@@ -691,7 +741,7 @@ impl FollowIndex {
         for (idx, &scc) in scc_of.iter().enumerate() {
             members[scc].push(idx);
         }
-        // § d1bc2zca5.a@804q3
+        // § d1bc2zca5.a@4p4gp
         for group in &mut members {
             group.sort_by_key(|&i| (path_key(&functions[i].path), functions[i].start));
         }
@@ -786,6 +836,7 @@ impl FollowIndex {
     /// The shape of the body `idx`, the walk of the stretches it reads with every followed
     /// call named by its callee's supernode hash.
     fn record_shape(&self, file: &CodeFile, idx: usize) -> String {
+        // § faq86xmas.a@hpgj9
         let Some(lang) = file.lang.filter(|_| file.parsed()) else {
             return String::new();
         };
@@ -808,7 +859,6 @@ impl FollowIndex {
         // § end k6rfj5k37.c
         let mut named: Vec<(&usize, &String)> = tokens.iter().collect();
         named.sort();
-        // § faq86xmas.a@301g7
         file.memo(&("callee shape", &rec.reads, &named), || {
             let Some(tree) = file.tree() else {
                 return String::new();
@@ -1316,6 +1366,27 @@ impl FollowIndex {
         })
     }
 
+    /// Whether a call of the span at `start..end` of `path`, outside every `punch` range,
+    /// denotes a boundary whose own marker carries the law of `addr`, whose pin then guards the
+    /// code that acts.
+    pub fn calls_boundary_of(
+        &self,
+        path: &Path,
+        start: usize,
+        end: usize,
+        punch: &[(usize, usize)],
+        addr: &crate::marker::MarkerAddr,
+    ) -> bool {
+        // § rr512n5e2.ga@yp2g2
+        let of_law = |callee: usize| {
+            self.spans.iter().any(|z| {
+                z.boundary_of == Some(callee) && z.law.0 == addr.project && z.law.1 == addr.id
+            })
+        };
+        self.span_calls(path, start, end, punch)
+            .any(|call| call.callees.iter().any(|&c| of_law(c)))
+    }
+
     /// The calls of `path` inside `start..end` and outside every `punch` range: a call in a
     /// nested span is that span's to follow, not its outer span's.
     fn span_calls<'a>(
@@ -1523,7 +1594,27 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
             .collect()
     };
     let mut out = homonyms(place);
-    // § pyw49tg9j.b@b6cda
+    // § pyw49tg9j.ba@mc6wc
+    // Bash defines a nested function for the whole program once its outer one runs.
+    let holds_call = |&i: &usize| {
+        functions[i].path == call.path
+            && functions[i]
+                .nested_in
+                .is_some_and(|(s, e)| s <= call.start && call.end <= e)
+    };
+    if call.scope.is_empty() && call.receiver.is_none() && call.lang != "bash" {
+        let innermost = out
+            .iter()
+            .filter(|i| holds_call(i))
+            .filter_map(|&i| functions[i].nested_in)
+            .min_by_key(|&(s, e)| e - s);
+        if innermost.is_some() {
+            out.retain(|i| holds_call(i) && functions[*i].nested_in == innermost);
+            return out;
+        }
+    }
+    // § end pyw49tg9j.ba
+    // § pyw49tg9j.b@nx716
     // A bare name its own file declares outside any function and class is that declaration,
     // unless an import line of the file spells the name, which may bind it elsewhere.
     let bare = call.scope.is_empty() && call.receiver.is_none();
@@ -1546,7 +1637,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
     if call.receiver.is_none() && outside.holds(call) {
         return Vec::new();
     }
-    // § pyw49tg9j.j@f58t7
+    // § pyw49tg9j.j@w8b7q
     if call.lang == "rust" && call.receiver.is_none() {
         let lines = imports
             .get(&call.path)
@@ -1563,7 +1654,29 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         }
     }
     // § end pyw49tg9j.j
-    // § pyw49tg9j.d@p8fpk
+    // § pyw49tg9j.k@9fsqj
+    if bare {
+        let targets: BTreeSet<PathBuf> = imports
+            .get(&call.path)
+            .into_iter()
+            .flatten()
+            .flat_map(|l| &l.binds)
+            .filter_map(|b| match &b.origin {
+                Origin::Near(near) if b.name == call.name => Some(near_path(&call.path, near)),
+                _ => None,
+            })
+            .collect();
+        if let [target] = Vec::from_iter(targets).as_slice() {
+            let named = |&i: &usize| {
+                names_file(&functions[i].path, target) && !outside.star.contains(&functions[i].path)
+            };
+            if out.iter().any(named) {
+                out.retain(named);
+            }
+        }
+    }
+    // § end pyw49tg9j.k
+    // § pyw49tg9j.d@jv225
     // A qualifier names a module by its own text: the homonyms of the files it names, when one
     // of them declares the name.
     let by_qualifier = |out: &mut Vec<usize>, q: &str| {
@@ -1576,7 +1689,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         by_qualifier(&mut out, q);
     }
     // § end pyw49tg9j.d
-    // § pyw49tg9j.e@zz3hs
+    // § pyw49tg9j.e@xsv2k
     // A qualifier that names no member of that name restricts to nothing: the call names
     // every homonym instead, those of the module a capitalised qualifier names first. A read
     // through a receiver is an instance attribute, read by none.
@@ -1626,6 +1739,9 @@ struct Outside {
     declared: BTreeSet<String>,
     /// The directory of each `Cargo.toml`, with the crate names it declares.
     crates: Vec<(PathBuf, Vec<String>)>,
+    /// Each JavaScript, TypeScript or Python file that re-exports or imports a module with a
+    /// star, whose names any module may then provide.
+    star: HashSet<PathBuf>,
 }
 
 impl Outside {
@@ -1658,13 +1774,21 @@ impl Outside {
                     names.extend(mods);
                     types.extend(declared);
                 }
-                (names, types)
+                let star = file
+                    .lang
+                    .is_some_and(|lang| matches!(family(lang), "javascript" | "python"))
+                    && file.tree().is_some_and(|tree| stars(tree.root_node()));
+                (names, types, star)
             },
         );
         // Every run of consecutive segments of a project path, which a module path may spell.
         let mut provided_runs: HashSet<Vec<String>> = HashSet::new();
         let mut crates = Vec::new();
-        for (file, (names, types)) in files.iter().zip(per_file) {
+        let mut star = HashSet::new();
+        for (file, (names, types, stars)) in files.iter().zip(per_file) {
+            if stars {
+                star.insert(file.rel.clone());
+            }
             if file.rel.file_name().is_some_and(|n| n == "Cargo.toml") {
                 let dir = file.rel.parent().unwrap_or(Path::new(""));
                 crates.push((dir.to_path_buf(), names.clone()));
@@ -1689,6 +1813,7 @@ impl Outside {
                                 && !known.contains(root))
                     }
                     Origin::Module(module, relative) => !relative && !provided(module),
+                    Origin::Near(_) => false,
                 };
                 if outside {
                     external.insert(name.clone());
@@ -1702,6 +1827,7 @@ impl Outside {
         out.known = known;
         out.declared = declared;
         out.crates = crates;
+        out.star = star;
         out
     }
 
@@ -1782,6 +1908,22 @@ impl Outside {
     }
 }
 
+/// Whether a top-level statement under `root` is `export * from ..` or `from .. import *`.
+fn stars(root: Node<'_>) -> bool {
+    let mut cursor = root.walk();
+    let found = root.named_children(&mut cursor).any(|statement| {
+        let mut inner = statement.walk();
+        let star = statement
+            .children(&mut inner)
+            .any(|c| matches!(c.kind(), "*" | "wildcard_import"));
+        star && matches!(
+            statement.kind(),
+            "export_statement" | "import_from_statement"
+        )
+    });
+    found
+}
+
 /// The library and package names a `Cargo.toml` declares, with `-` read as `_`.
 fn cargo_names(text: &str) -> Vec<String> {
     let mut section = String::new();
@@ -1830,7 +1972,7 @@ fn mark_boundaries(
     fns_in: &HashMap<PathBuf, Vec<usize>>,
     spans: Vec<(PathBuf, (SpanMarker, Vec<span_lang::Stretch>))>,
 ) -> Vec<SpanRec> {
-    // § jncrstyg1.a@g84gj
+    // § jncrstyg1.a@xqrzk
     spans
         .into_iter()
         .map(|(path, (z, prefix))| {
@@ -1850,6 +1992,7 @@ fn mark_boundaries(
                 path,
                 line: z.line,
                 addr: z.addr.display(),
+                law: (z.addr.project.clone(), z.addr.id.clone()),
                 start: z.start,
                 end: z.end,
                 boundary_of,
@@ -1961,7 +2104,7 @@ fn reach(
     in_path: &[usize],
     (start, end): (usize, usize),
 ) -> bool {
-    // § jncrstyg1.h@k3cak
+    // § jncrstyg1.h@s2f7h
     let inside = |c: &CallRec, (s, e): (usize, usize)| {
         s <= c.start && c.end <= e && (c.start, c.end) != (s, e)
     };
@@ -2008,7 +2151,7 @@ fn spelled_call(call: &CallRec) -> String {
 
 /// Why the `silcrow:follow` call `call` denotes no single body, and the form that would.
 fn refusal(lookup: &Lookup<'_>, call: &CallRec) -> String {
-    // § z0xqn70bp.d@j685q
+    // § z0xqn70bp.d@h3ne7
     let Lookup {
         functions,
         by_name,
@@ -2158,7 +2301,7 @@ fn methods_named(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
 /// module, `crate_a::ensure(..)` or `rates.fee(..)`, and in Rust a `use` line when the crate the
 /// path starts at tells it apart.
 fn resolving_forms(lookup: &Lookup<'_>, call: &CallRec, target: usize) -> Vec<String> {
-    // § z0xqn70bp.d@7f7w3
+    // § z0xqn70bp.d@mwjsp
     let rec = &lookup.functions[target];
     let denotes = |scope: &[String]| {
         let mut named = call.clone();
@@ -2407,6 +2550,7 @@ impl SourceTree<'_> {
             owner: owner.map(str::to_string),
             member,
             top: false,
+            nested_in: None,
             kind,
             test: self.is_test(node.start_position().row),
             cfg: {
@@ -2486,6 +2630,7 @@ impl FileNodes {
             false => Vec::new(),
         };
         let src = SourceTree {
+            // § pyw49tg9j@rmx1b
             path,
             source,
             lines: &lines,
@@ -2496,7 +2641,6 @@ impl FileNodes {
             classes,
             free_at: free.iter().map(|&(_, start, _)| start).collect(),
             free,
-            // § pyw49tg9j@rmx1b
             in_tests,
             test_rows,
             cfg_rows,
@@ -2676,7 +2820,7 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
                     .push(file.record(node, name, Kind::Value, (owner, member), reads));
             }
         }
-        // § kv22y3ap6.d@y3jax
+        // § kv22y3ap6.d@68z4g
         ("python", "class_definition")
         | ("javascript", "class_declaration" | "abstract_class_declaration") => {
             if let Some(name) = name_field(node, source) {
@@ -3167,7 +3311,7 @@ fn module_reads<'a>(
 /// `from` import, a JavaScript or TypeScript `import`, and a `const`, `let` or `var` whose
 /// value is a `require(..)` call.
 fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine> {
-    // § kv22y3ap6.h@eyb1y
+    // § kv22y3ap6.h@6bbxr
     let kinds: &[&str] = match family(lang) {
         "rust" => &["use_declaration"],
         "python" => &[
@@ -3499,6 +3643,18 @@ fn python_import_binds(node: Node<'_>, source: &str, out: &mut Vec<Bind>) {
             }
         };
         let origin = match &module {
+            // `from ..a import b`: each dot past the first is a step up.
+            Some(module) if relative => {
+                let dots = node
+                    .child_by_field_name("module_name")
+                    .map_or(1, |m| text(m).chars().take_while(|&c| c == '.').count());
+                let mut near = vec!["..".to_string(); dots.saturating_sub(1)];
+                near.extend(module.iter().cloned());
+                match name.kind() {
+                    "aliased_import" => renamed(&Origin::Near(near)),
+                    _ => Origin::Near(near),
+                }
+            }
             Some(module) => Origin::Module(module.clone(), relative),
             None if name.kind() == "aliased_import" => Origin::Module(path, false),
             None => Origin::Module(path.into_iter().take(1).collect(), false),
@@ -3621,32 +3777,42 @@ fn resolve_aliases(files: &[CodeFile], imports: &mut HashMap<PathBuf, Vec<Import
     }
 }
 
-/// The segments of a JavaScript or TypeScript specifier, and whether it is relative.
-fn js_specifier(text: &str) -> (Vec<String>, bool) {
+/// Where a JavaScript or TypeScript specifier says its names come from.
+fn js_specifier(text: &str) -> Origin {
     let spec = text.trim_matches(|c| c == '"' || c == '\'' || c == '`');
+    let segments = |skip: &[&str]| {
+        spec.trim_start_matches("node:")
+            .split('/')
+            .filter(|s| !s.is_empty() && !skip.contains(s))
+            .map(str::to_string)
+            .collect()
+    };
+    if spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../") {
+        return Origin::Near(segments(&["."]));
+    }
     let relative = spec.starts_with('.') || spec.starts_with('/');
-    let segments = spec
-        .trim_start_matches("node:")
-        .split('/')
-        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
-        .map(str::to_string)
-        .collect();
-    (segments, relative)
+    Origin::Module(segments(&[".", ".."]), relative)
 }
 
-/// A name a JavaScript or TypeScript line binds from the module of `segments`.
-fn js_bind(name: String, (segments, relative): &(Vec<String>, bool)) -> Bind {
-    bind(name, Origin::Module(segments.clone(), *relative))
+/// `origin` for a name bound under another name than the one its module declares: a relative
+/// module stays relative and narrows nothing.
+fn renamed(origin: &Origin) -> Origin {
+    match origin {
+        Origin::Near(near) => {
+            Origin::Module(near.iter().filter(|s| *s != "..").cloned().collect(), true)
+        }
+        other => other.clone(),
+    }
 }
 
 /// The names a JavaScript or TypeScript `import` binds, with the specifier each comes from.
 fn js_import_binds(node: Node<'_>, source: &str, out: &mut Vec<Bind>) {
     let text = |n: Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("").to_string();
     for (target, spec) in requires(node, source) {
-        let spec = js_specifier(&text(spec));
+        let spec = renamed(&js_specifier(&text(spec)));
         let mut names = Vec::new();
         binding_names(target, source, &mut names);
-        out.extend(names.into_iter().map(|name| js_bind(name, &spec)));
+        out.extend(names.into_iter().map(|name| bind(name, spec.clone())));
     }
     let Some(spec) = node.child_by_field_name("source") else {
         return;
@@ -3658,16 +3824,18 @@ fn js_import_binds(node: Node<'_>, source: &str, out: &mut Vec<Bind>) {
             "import_clause" => n
                 .named_child(0)
                 .filter(|c| c.kind() == "identifier")
-                .map(text),
-            "namespace_import" => n.named_child(0).map(text),
-            "import_specifier" => n
-                .child_by_field_name("alias")
-                .or_else(|| n.child_by_field_name("name"))
-                .map(text),
+                .map(|c| (text(c), renamed(&spec))),
+            "namespace_import" => n.named_child(0).map(|c| (text(c), renamed(&spec))),
+            "import_specifier" => match n.child_by_field_name("alias") {
+                Some(alias) => Some((text(alias), renamed(&spec))),
+                None => n
+                    .child_by_field_name("name")
+                    .map(|c| (text(c), spec.clone())),
+            },
             _ => None,
         };
-        if let Some(bound) = bound {
-            out.push(js_bind(bound, &spec));
+        if let Some((name, origin)) = bound {
+            out.push(bind(name, origin));
         }
         let mut cursor = n.walk();
         stack.extend(n.named_children(&mut cursor));
@@ -4354,7 +4522,7 @@ mod tests {
         let py = [
             (
                 "app/main.py",
-                "from .rates import fee\n\ndef caller(x):\n    return fee(x)\n",
+                "from app.rates import fee\n\ndef caller(x):\n    return fee(x)\n",
             ),
             ("app/rates.py", "def fee(x):\n    return x * 2\n"),
             ("app/legacy.py", "def fee(x):\n    return x * 3\n"),
@@ -4395,6 +4563,180 @@ mod tests {
             !moves(&half, "fn caller", ("{ 1 }", "{ 3 }")),
             "a homonym under no cfg is no twin"
         );
+    }
+
+    /// A bare name a relative import binds denotes the declaration of the file the import
+    /// names, whatever homonym another file declares, inside the cone or outside it.
+    #[test]
+    fn a_relative_import_narrows_a_name_to_the_file_it_names() {
+        let route = "import { Hono } from \"hono\";\nimport { f } from \"./f.ts\";\n\nexport const routes = new Hono().post(\"/x\", async (c) => {\n  // § abcdefgh1.b\n  if (!await f(1, c.req.param(\"id\"))) {\n    return c.json({ error: \"no\" }, 404);\n  }\n  return c.json({ ok: true });\n});\n";
+        let ts = [
+            ("api/trust/routes.ts", route),
+            (
+                "api/trust/f.ts",
+                "export async function f(a: number, id: string) {\n  return a > 0;\n}\n",
+            ),
+            (
+                "client/lib/f.ts",
+                "export async function f(slug: string, id: string) {\n  return slug === id;\n}\n",
+            ),
+        ];
+        assert!(moves(&ts, "// § abcdefgh1.b", ("a > 0", "a > 1")));
+        assert!(!moves(
+            &ts,
+            "// § abcdefgh1.b",
+            ("slug === id", "slug !== id")
+        ));
+        for spec in ["./f", "./f.js", "../trust/f.ts"] {
+            let other = edited(&ts, ("./f.ts", spec));
+            let other: Vec<(&str, &str)> = other
+                .iter()
+                .map(|(p, s)| (p.as_str(), s.as_str()))
+                .collect();
+            assert!(
+                moves(&other, "// § abcdefgh1.b", ("a > 0", "a > 1")),
+                "{spec}"
+            );
+        }
+        let index = [
+            ts[0],
+            ("api/trust/f/index.ts", ts[1].1),
+            ("api/trust/g.ts", ts[2].1),
+        ];
+        let index = edited(&index, ("./f.ts", "./f"));
+        let index: Vec<(&str, &str)> = index
+            .iter()
+            .map(|(p, s)| (p.as_str(), s.as_str()))
+            .collect();
+        assert!(moves(&index, "// § abcdefgh1.b", ("a > 0", "a > 1")));
+        let py = [
+            (
+                "app/main.py",
+                "from .rates import fee\n\ndef caller(x):\n    return fee(x)\n",
+            ),
+            ("app/rates.py", "def fee(x):\n    return x * 2\n"),
+            ("app/legacy.py", "def fee(x):\n    return x * 3\n"),
+        ];
+        assert!(moves(&py, "def caller", ("x * 2", "x * 4")));
+        assert!(!moves(&py, "def caller", ("x * 3", "x * 4")));
+        let package = [
+            (
+                "app/main.py",
+                "from ..app.rates import fee\n\ndef caller(x):\n    return fee(x)\n",
+            ),
+            ("app/rates/__init__.py", py[1].1),
+            ("app/legacy.py", py[2].1),
+        ];
+        assert!(moves(&package, "def caller", ("x * 2", "x * 4")));
+        assert!(!moves(&package, "def caller", ("x * 3", "x * 4")));
+    }
+
+    /// A span in a callback of a module-level chain reads the call that receives the callback,
+    /// from its name, and not the rest of the chain or the bodies the chain names.
+    #[test]
+    fn a_span_in_a_callback_of_a_chain_reads_its_receiving_call_alone() {
+        let app = "import { Hono } from \"hono\";\nimport { auth } from \"./auth\";\nimport { other } from \"./other\";\n\nexport const app = new Hono()\n  .route(\"/auth\", auth)\n  .use(\"/api/*\", async (c, next) => {\n    const token = c.req.header(\"Authorization\");\n    // § one abcdefgh1\n    if (!mayReach(token)) {\n      return c.json({ error: \"no\" }, 403);\n    }\n    return await next();\n  }, 5)\n  .route(\"/other\", other);\n\nfunction mayReach(token) {\n  return token === \"ok\";\n}\n";
+        let files = [
+            ("src/main.ts", app),
+            (
+                "src/auth.ts",
+                "export const auth = new Hono().get(\"/\", (c) => c.json({ a: 1 }));\n",
+            ),
+            (
+                "src/other.ts",
+                "export const other = new Hono().get(\"/\", (c) => c.json({ b: 2 }));\n",
+            ),
+        ];
+        let span =
+            "    if (!mayReach(token)) {\n      return c.json({ error: \"no\" }, 403);\n    }\n";
+        assert!(
+            !moves_span(&files, span, ("a: 1", "a: 3")),
+            "the chain before"
+        );
+        assert!(
+            !moves_span(&files, span, ("b: 2", "b: 3")),
+            "the chain after"
+        );
+        assert!(!moves_span(&files, span, ("\"/auth\"", "\"/login\"")));
+        assert!(moves_span(&files, span, ("\"ok\"", "\"yes\"")), "a callee");
+        assert!(
+            moves_span(&files, span, ("\"/api/*\"", "\"/*\"")),
+            "the route"
+        );
+        assert!(moves_span(&files, span, (".use(", ".all(")), "the method");
+        assert!(
+            moves_span(&files, span, ("\"Authorization\"", "\"X\"")),
+            "the prefix"
+        );
+        assert!(
+            moves_span(&files, span, ("}, 5)", "}, 6)")),
+            "the arguments after"
+        );
+    }
+
+    /// A span in a closure an object entry of a module-level config holds reads that entry from
+    /// its key, not the rest of the config after it nor the entries before it.
+    #[test]
+    fn a_span_in_a_closure_of_an_object_entry_reads_its_entry_alone() {
+        let auth = "import { betterAuth } from \"better-auth\";\nimport { blocked } from \"./gate\";\n\nexport const auth = betterAuth({\n  session: { age: 1 },\n  hooks: {\n    before: async (user) => {\n      if (await blocked(user.email)) {\n        throw new Error(\"no\");\n      }\n    },\n  },\n  trustedOrigins: [\"a\"],\n});\n";
+        let files = [
+            ("src/auth.ts", auth),
+            (
+                "src/gate.ts",
+                "export async function blocked(email) {\n  return email.endsWith(\"x\");\n}\n",
+            ),
+        ];
+        let span =
+            "      if (await blocked(user.email)) {\n        throw new Error(\"no\");\n      }\n";
+        assert!(
+            !moves_span(&files, span, ("[\"a\"]", "[\"b\"]")),
+            "after the span"
+        );
+        assert!(
+            !moves_span(&files, span, ("age: 1", "age: 2")),
+            "an entry before"
+        );
+        assert!(
+            moves_span(&files, span, ("before: async", "after: async")),
+            "its key"
+        );
+        assert!(
+            moves_span(&files, span, ("endsWith(\"x\")", "endsWith(\"y\")")),
+            "a callee"
+        );
+    }
+
+    /// A span in a later arm reads the patterns and guards of the arms before it, not their
+    /// bodies, which never run before it; inside a loop, and after a `switch` case that falls
+    /// through, those bodies are read.
+    #[test]
+    fn a_span_in_a_later_arm_reads_no_earlier_arm_body() {
+        let rs = "pub fn f(x: u32) -> u32 {\n    match x {\n        1 => {\n            log(1);\n            10\n        }\n        2 if x > 1 => {\n            let y = x * 20;\n            y\n        }\n        _ => 0,\n    }\n}\n";
+        let span = "            let y = x * 20;\n            y\n";
+        let files = |text: &'static str| [("src/f.rs", text)];
+        assert!(!moves_span(&files(rs), span, ("log(1)", "log(2)")));
+        assert!(moves_span(&files(rs), span, ("1 => {", "3 => {")));
+        assert!(moves_span(&files(rs), span, ("if x > 1", "if x > 2")));
+        let looped = "pub fn f(x: u32) -> u32 {\n    for _ in 0..2 {\n        match x {\n            1 => {\n                log(1);\n            }\n            _ => {\n                let y = x * 20;\n                log(y);\n            }\n        }\n    }\n    0\n}\n";
+        let in_loop = "                let y = x * 20;\n                log(y);\n";
+        assert!(moves_span(&files(looped), in_loop, ("log(1)", "log(2)")));
+        let js = "export function f(x) {\n  switch (x) {\n    case 1:\n      a(1);\n      break;\n    case 2:\n      b(2);\n    case 3:\n      return x * 20;\n  }\n}\n";
+        let ts = |text: &'static str| [("src/f.ts", text)];
+        let ret = "      return x * 20;\n";
+        assert!(!moves_span(&ts(js), ret, ("a(1)", "a(9)")));
+        assert!(moves_span(&ts(js), ret, ("b(2)", "b(9)")), "a fall-through");
+        assert!(moves_span(&ts(js), ret, ("case 1:", "case 7:")));
+        let blocks = "export function f(x) {\n  switch (x) {\n    case 1: {\n      a(1);\n      return 1;\n    }\n    case 2: {\n      return x * 20;\n    }\n  }\n}\n";
+        let block_ret = "      return x * 20;\n";
+        assert!(
+            !moves_span(&ts(blocks), block_ret, ("a(1)", "a(9)")),
+            "a block case"
+        );
+        let py = "def f(x):\n    match x:\n        case 1:\n            a(1)\n        case 2:\n            return x * 20\n";
+        let pys = |text: &'static str| [("app/f.py", text)];
+        let pret = "            return x * 20\n";
+        assert!(!moves_span(&pys(py), pret, ("a(1)", "a(9)")));
+        assert!(moves_span(&pys(py), pret, ("case 1:", "case 7:")));
     }
 
     #[test]
@@ -4496,7 +4838,7 @@ mod tests {
 
     #[test]
     fn an_import_formatter_rewrite_stays_and_another_import_moves() {
-        // § kv22y3ap6.h@qvtpb
+        // § kv22y3ap6.h@9hkhw
         type Case<'a> = (
             &'a str,
             &'a str,
@@ -4723,6 +5065,42 @@ mod tests {
             "const helper = () => save(1);\nexport function caller() { [1].map(helper); }\n",
         )];
         assert!(moves(&js, "export function caller", ("save(1)", "save(2)")));
+    }
+
+    /// A bare name that a function around it declares in its body denotes that declaration,
+    /// before a homonym at the top level of another file or of its own: what the nested function
+    /// calls is read, and the homonym is not.
+    #[test]
+    fn a_nested_function_shadows_its_homonyms() {
+        let py = [
+            (
+                "pkg/executor.py",
+                "class Executor:\n    def run(self):\n        def step():\n            self._run()\n\n        call_soon(step)\n\n    def _run(self):\n        return self.ready > 1\n\n    def close(self):\n        self.run()\n",
+            ),
+            ("pkg/step.py", "def step(name):\n    return name + 1\n"),
+        ];
+        assert!(moves(&py, "    def close", ("ready > 1", "ready > 2")));
+        assert!(!moves(&py, "    def close", ("name + 1", "name + 2")));
+        let rs = [(
+            RS,
+            "fn helper() -> u32 { 2 }\nfn work() -> u32 { 7 }\nfn caller() -> u32 {\n    fn helper() -> u32 { work() }\n    helper()\n}\n",
+        )];
+        assert!(moves(&rs, "fn caller", ("{ 7 }", "{ 8 }")));
+        assert!(!moves(&rs, "fn caller", ("{ 2 }", "{ 3 }")));
+        let js = [(
+            "src/a.ts",
+            "function helper() { return 2; }\nfunction work() { return 7; }\nexport function caller() {\n  function helper() { return work(); }\n  return helper();\n}\n",
+        )];
+        assert!(moves(
+            &js,
+            "export function caller",
+            ("return 7", "return 8")
+        ));
+        assert!(!moves(
+            &js,
+            "export function caller",
+            ("return 2", "return 3")
+        ));
     }
 
     #[test]
@@ -5940,9 +6318,10 @@ fn caller() {
         let names = ("app/names.py", "def check_key(k):\n    return k > 1\n");
         let legacy = ("app/legacy.py", "def check_key(k):\n    return k > 2\n");
         let caller = |head: &str| format!("{head}\n\ndef caller(k):\n    return check_key(k)\n");
+        // A relative import of the name under its own name narrows to the module it names.
         let plain = caller("from .names import check_key");
         let files = [("app/run.py", plain.as_str()), names, legacy];
-        assert!(!moves(&files, "def caller", ("k > 1", "k > 7")));
+        assert!(moves(&files, "def caller", ("k > 1", "k > 7")));
         assert!(
             !moves(&files, "def caller", ("k > 2", "k > 7")),
             "a homonym of another module"
@@ -5988,7 +6367,7 @@ fn caller() {
             ("src/names.ts", "export function checkKey(k) { return k > 1; }\n"),
             ("src/legacy.ts", "export function checkKey(k) { return k > 2; }\n"),
         ];
-        assert!(!moves(&js, "export function caller", ("k > 1", "k > 7")));
+        assert!(moves(&js, "export function caller", ("k > 1", "k > 7")));
         assert!(!moves(&js, "export function caller", ("k > 2", "k > 7")));
         let rs = [
             (

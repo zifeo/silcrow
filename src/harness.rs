@@ -77,7 +77,7 @@ pub fn install_skill(root: &Path, dry_run: bool) -> Result<()> {
 
 /// Writes one harness file, or in a dry run prints the diff of what it would write.
 pub fn write_file(root: &Path, path: &Path, old: &str, body: &str, dry_run: bool) -> Result<()> {
-    // § z50y8eyxx.a@jq1td
+    // § z50y8eyxx.a@c9qb3
     if dry_run {
         crate::write::print_diff(path.strip_prefix(root).unwrap_or(path), old, body);
         return Ok(());
@@ -105,17 +105,20 @@ pub struct Drift {
     pub add: Option<String>,
     /// The main checkout whose `install` writes this hook, read from a linked worktree.
     pub install_in: Option<PathBuf>,
+    /// What manages the hooks, where `install` writes none, with the line to add to this one.
+    pub manager: Option<(String, String)>,
 }
 
 /// The `AGENTS.md` block of one project, when it differs. Reads and writes nothing else.
 pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
-    // § fgbh1bkcj@6763t
+    // § fgbh1bkcj@d6tqr
     let Some(branch) = default_branch_attr(project) else {
         return Ok(Some(Drift {
             path: project.join("AGENTS.md"),
             versioned: true,
             add: None,
             install_in: None,
+            manager: None,
         }));
     };
     Ok(agents_restore(project, &branch)?.map(|(path, _)| Drift {
@@ -123,6 +126,7 @@ pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
         versioned: true,
         add: None,
         install_in: None,
+        manager: None,
     }))
 }
 
@@ -155,7 +159,18 @@ pub fn drift_label(d: &Drift) -> String {
 
 /// A drifted component and what fixes it.
 pub fn drift_text(d: &Drift) -> String {
-    // § hqv22s05t.e@3nx7q
+    // § hqv22s05t.e@2wcdg
+    if let Some((manager, line)) = &d.manager {
+        // § hqv22s05t.f@zhtvz
+        let state = match d.path.exists() {
+            true => "runs no Silcrow script of its own",
+            false => "is missing",
+        };
+        return format!(
+            "{} {state}: {manager} manages this repository's git hooks, so `silcrow install` writes none. Add `{line}` to that hook where {manager} runs it.",
+            d.path.display()
+        );
+    }
     match &d.install_in {
         Some(main) => format!(
             "{}. Run `silcrow install` in the main checkout {}, whose hooks this worktree runs.",
@@ -170,7 +185,7 @@ pub fn drift_text(d: &Drift) -> String {
 pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
     // § ave4h4m3g.a@zv354
     let mut out = Vec::new();
-    // § fgbh1bkcj.a@3xqq7
+    // § fgbh1bkcj.a@2k685
     let skill = ws_root.join(SKILL_PATH);
     if ws_root.join(".git").exists()
         && read_if_present(&skill)?.as_deref() != Some(crate::skill::pointer().as_str())
@@ -180,19 +195,32 @@ pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
             versioned: true,
             add: None,
             install_in: None,
+            manager: None,
         });
     }
     let hooks = crate::hook::drift(ws_root)?;
-    let install_in = match hooks.is_empty() {
-        true => None,
-        false => crate::hook::main_checkout(ws_root)?,
+    let (install_in, manager) = match hooks.is_empty() {
+        true => (None, None),
+        false => (
+            crate::hook::main_checkout(ws_root)?,
+            crate::hook::hook_manager(ws_root)?,
+        ),
     };
     for (path, add) in hooks {
+        // § hqv22s05t.f@e29nt
+        let event = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        let manager = manager
+            .clone()
+            .map(|m| (m, crate::hook::call_line(ws_root, event)));
         out.push(Drift {
             path,
             versioned: false,
-            add,
+            add: add.filter(|_| manager.is_none()),
             install_in: install_in.clone(),
+            manager,
         });
     }
     // § end fgbh1bkcj.a

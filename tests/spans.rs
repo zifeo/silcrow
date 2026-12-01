@@ -148,6 +148,24 @@ fn a_span_whose_one_statement_is_an_unfollowed_call_fails() {
     }
 }
 
+/// A call to a boundary whose own marker carries the law of the span is guarded by that
+/// boundary's pin, so the span passes; a boundary of another law still leaves it guarding nothing.
+#[test]
+fn a_span_whose_one_statement_calls_a_boundary_of_its_own_law_passes() {
+    let (dir, _, _) = tree(&format!(
+        "pub fn charge() -> u32 {{\n    // § FEE\n    unit()\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains(INERT).not());
+    let (dir, _, _) = tree(&format!(
+        "pub fn charge(total: u32) -> u32 {{\n    // § FEE\n    capped(total)\n}}\n{REST}"
+    ));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(INERT));
+}
+
 #[test]
 fn an_unfollowed_call_beside_any_other_statement_passes() {
     for other in [
@@ -517,6 +535,251 @@ fn a_marker_above_a_module_level_function_spans_that_function() {
         .stdout(predicate::str::contains(format!(
             "src/d.ts:1: § {fee} is outside every span"
         )));
+}
+
+/// A marker with no `§ end` below statements or members of its construct spans that whole
+/// construct, so where the code before a span on the code right below it would not read them, a
+/// method above it in an `impl` or a class or an attribute above it in a Terraform block,
+/// `check` warns, naming its line and their count. At the top of its construct, as a `§ one` or
+/// with a `§ end`, it does not.
+#[test]
+fn a_marker_below_code_of_its_construct_warns() {
+    let warn = |n: usize| {
+        format!("spans the whole construct that holds it, and its pin reads the {n} statement(s) or member(s) above the marker only because that span holds them")
+    };
+    for (rel, code, line, above) in [
+        (
+            "src/c.rs",
+            "pub struct Plan {\n    n: usize,\n}\n\nimpl Plan {\n    pub fn other(&self) -> usize {\n        self.n * 2\n    }\n\n    /// Drops what no write replaces.\n    // § FEE\n    pub fn fee<'k>(&mut self, own: impl Iterator<Item = &'k String>) {\n        self.n += own.count() + 1;\n    }\n}\n",
+            11,
+            1,
+        ),
+        (
+            "src/a.ts",
+            "export class Plan {\n  other(n: number): number {\n    return n * 2;\n  }\n\n  // § FEE\n  fee(n: number): number {\n    return n + 1;\n  }\n}\n",
+            6,
+            1,
+        ),
+        (
+            "infra/main.tf",
+            "resource \"plan\" \"fee\" {\n  other = 2\n  # § FEE\n  fee = 1\n}\n",
+            3,
+            1,
+        ),
+    ] {
+        let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+        write(dir.path(), rel, &code.replace("FEE", &fee));
+        run(dir.path(), &["fix", "--write"]).success();
+        run(dir.path(), &["check"])
+            .success()
+            .stdout(predicate::str::contains(format!(
+                "{rel}:{line}: § {fee} {}",
+                warn(above)
+            )));
+        let pinned = fs::read_to_string(dir.path().join(rel)).unwrap();
+        let marker = pinned.lines().nth(line - 1).unwrap();
+        for quiet in [
+            pinned.replace(marker, &marker.replace("§ ", "§ one ")),
+            pinned.replacen(&format!("{marker}\n"), "", 1).replacen(
+                "{\n",
+                &format!("{{\n{marker}\n"),
+                if rel == "src/c.rs" { 2 } else { 1 },
+            ),
+        ] {
+            write(dir.path(), rel, &quiet);
+            run(dir.path(), &["check"])
+                .stdout(predicate::str::contains("spans the whole construct").not());
+        }
+    }
+}
+
+/// The code from the outermost function to a span, or with no function from the top-level
+/// statement that holds it, is read wherever its marker sits, so a bare marker below statements
+/// of a function body, a block or an object in it, a top-level object literal, a class
+/// attribute or a constant of an `impl` passes with no warning.
+#[test]
+fn a_marker_below_code_inside_a_function_passes_quietly() {
+    for (rel, code) in [
+        (
+            "src/d.rs",
+            "pub fn fee(n: u32) -> u32 {\n    let a = n + 1;\n    let b = a * 2;\n    // § FEE\n    b - 1\n}\n",
+        ),
+        (
+            "src/e.rs",
+            "pub fn fee(n: u32) -> u32 {\n    let a = n + 1;\n    if a > 2 {\n        let b = a * 2;\n        // § FEE\n        return b - 1;\n    }\n    a\n}\n",
+        ),
+        (
+            "src/f.ts",
+            "export function fee(n: number): number {\n  const a = n + 1;\n  // § FEE\n  return a * 2;\n}\n",
+        ),
+        (
+            "src/g.ts",
+            "export const fee = (n: number) => {\n  const a = n + 1;\n  // § FEE\n  return a * 2;\n};\n",
+        ),
+        (
+            "src/h.ts",
+            "export function plan(n: number) {\n  return {\n    other: n,\n    // § FEE\n    fee: n + 1,\n  };\n}\n",
+        ),
+        (
+            "src/i.py",
+            "def fee(n):\n    a = n + 1\n    # § FEE\n    return a * 2\n",
+        ),
+        (
+            "src/j.ts",
+            "export const PLAN = {\n  other: 2,\n  // § FEE\n  fee: 1,\n};\n",
+        ),
+        (
+            "src/k.py",
+            "class Plan:\n    other = 2\n    # § FEE\n    fee = 1\n",
+        ),
+        (
+            "src/l.rs",
+            "pub struct Plan;\n\nimpl Plan {\n    const OTHER: u32 = 2;\n    // § FEE\n    const FEE: u32 = 1;\n}\n",
+        ),
+    ] {
+        let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+        write(dir.path(), rel, &code.replace("FEE", &fee));
+        run(dir.path(), &["fix", "--write"]).success();
+        let out = run(dir.path(), &["check"]).success();
+        let text = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+        assert!(!text.contains(&format!("{rel}:")), "{rel}: {text}");
+    }
+}
+
+/// The docstring that opens a Python class, and a member a pinned span nested in the construct
+/// already cuts out, are not counted above a marker: only the method in between is.
+#[test]
+fn a_marker_below_a_docstring_or_a_cut_member_counts_neither() {
+    let code = "class Plan:\n    \"\"\"A plan.\"\"\"\n\n    # § one CAP\n    LIMIT = 5\n\n    def other(self):\n        return 2\n\n    # § FEE\n    def fee(self):\n        return self.LIMIT\n\n\nclass Top:\n    \"\"\"A plan.\"\"\"\n\n    # § FEE.b\n    def fee(self):\n        return 1\n";
+    let (dir, fee, cap) = tree(&REST.replacen('\n', "", 1));
+    let rel = "src/plan.py";
+    write(
+        dir.path(),
+        rel,
+        &code.replace("FEE", &fee).replace("CAP", &cap),
+    );
+    run(dir.path(), &["fix", "--write"]).success();
+    let out = run(dir.path(), &["check"]).success();
+    let text = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+    let warn = format!("{rel}:10: § {fee} spans the whole construct that holds it, and its pin reads the 1 statement(s)");
+    assert!(text.contains(&warn), "{text}");
+    assert!(!text.contains(&format!("{rel}:18:")), "{text}");
+}
+
+/// A marker above the first key of a YAML document spans the whole document, as a manifest is
+/// written, in each document of a stream; one above a later or nested entry spans that entry.
+#[test]
+fn a_marker_at_the_top_of_a_yaml_document_spans_the_document() {
+    let manifest = "# § FEE\napiVersion: v1\nkind: Service\nspec:\n  replicas: 2\n---\nkind: Other\n# § CAP\nspec:\n  replicas: 3\n  # § FEE.b\n  port: 80\n  name: web\n";
+    let (dir, fee, cap) = tree(&REST.replacen('\n', "", 1));
+    let text = manifest.replace("FEE", &fee).replace("CAP", &cap);
+    write(dir.path(), "deploy/svc.yaml", &text);
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("deploy/svc.yaml")).unwrap();
+    for (edit, moved, held) in [
+        (("replicas: 2", "replicas: 4"), fee.clone(), cap.clone()),
+        (("kind: Service", "kind: Pod"), fee.clone(), cap.clone()),
+        (
+            ("kind: Other", "kind: Else"),
+            cap.clone(),
+            format!("{fee} "),
+        ),
+        (
+            ("replicas: 3", "replicas: 5"),
+            cap.clone(),
+            format!("{fee} "),
+        ),
+        (
+            ("port: 80", "port: 81"),
+            format!("{fee}.b"),
+            format!("{fee} "),
+        ),
+    ] {
+        write(
+            dir.path(),
+            "deploy/svc.yaml",
+            &pinned.replace(edit.0, edit.1),
+        );
+        let out = run(dir.path(), &["check"]).failure();
+        let text = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+        assert!(text.contains(&format!("§ {moved} changed")), "{text}");
+        assert!(!text.contains(&format!("§ {held} changed")), "{text}");
+    }
+}
+
+/// A pin that reads more than 64 KiB, or follows more than 64 bodies, warns with what it reads;
+/// one just under both bounds does not.
+#[test]
+fn check_warns_on_a_pin_that_reads_far_more_than_the_bulk() {
+    let helpers = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!("fn h{i}() -> u32 {{\n    {i}\n}}\n"))
+            .collect()
+    };
+    let calls = |n: usize| -> String { (0..n).map(|i| format!("h{i}() + ")).collect() };
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    let wide = |n: usize| {
+        format!(
+            "{}pub fn fee() -> u32 {{\n    // § {fee}.a\n    {}0\n}}\n",
+            helpers(n),
+            calls(n)
+        )
+    };
+    write(dir.path(), "src/wide.rs", &wide(64));
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains("far more than the bulk").not());
+    write(dir.path(), "src/wide.rs", &wide(65));
+    run(dir.path(), &["fix", "--write"]);
+    run(dir.path(), &["accept", &format!("{fee}.a"), "--write"]).success();
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "src/wide.rs:197: § {fee}.a reads"
+        )))
+        .stdout(predicate::str::contains(
+            "and follows 65 body(ies), far more than the bulk",
+        ));
+    let big = format!(
+        "pub fn fee() -> u32 {{\n    // § {fee}.a\n    let s = \"{}\";\n    s.len() as u32\n}}\n",
+        "x".repeat(70_000)
+    );
+    write(dir.path(), "src/wide.rs", &big);
+    run(dir.path(), &["accept", &format!("{fee}.a"), "--write"]).success();
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains(
+            "and follows 0 body(ies), far more than the bulk",
+        ));
+}
+
+/// A `§ one` on a binding whose name the function reads again below passes with no warning:
+/// whether it carries the decision is for the reviewer to judge.
+#[test]
+fn a_one_marker_on_a_binding_used_below_passes_quietly() {
+    for (rel, code) in [
+        (
+            "src/a.rs",
+            "pub fn fee(n: u32) -> u32 {\n    // § one FEE.a\n    let fee = n + 1;\n    fee * 2\n}\n",
+        ),
+        (
+            "src/b.ts",
+            "export function fee(n: number): number {\n  // § one FEE.a\n  const total = n + 1;\n  log(1);\n  return total * 2;\n}\n",
+        ),
+        (
+            "src/c.py",
+            "def fee(n):\n    # § one FEE.a\n    total = n + 1\n    return total * 2\n",
+        ),
+    ] {
+        let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+        write(dir.path(), rel, &code.replace("FEE", &fee));
+        run(dir.path(), &["fix", "--write"]).success();
+        let out = run(dir.path(), &["check"]).success();
+        let text = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+        assert!(!text.contains(&format!("{rel}:")), "{rel}: {text}");
+    }
 }
 
 #[test]

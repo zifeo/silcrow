@@ -1,5 +1,6 @@
-//! Every trace of spec/traces through the silcrow binary, a few at a time, then the coverage: each
-//! step kind with each answer the spec gives it must appear in some trace.
+//! Every trace of spec/traces through the silcrow binary, one test per trace so the runner spreads
+//! them, then the coverage: each step kind with each answer the spec gives it must appear in some
+//! trace.
 #[path = "replay/itf.rs"]
 mod itf;
 #[path = "replay/world.rs"]
@@ -7,8 +8,6 @@ mod world;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
 /// (kind, done, why) the traces must cover together.
 const COVERAGE: &[(&str, bool, &str)] = &[
@@ -42,59 +41,95 @@ const COVERAGE: &[(&str, bool, &str)] = &[
     ("merge", false, "collision"),
 ];
 
-#[test]
-fn traces() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("spec/traces");
-    let mut traces: Vec<(String, Vec<itf::State>)> = std::fs::read_dir(&dir)
-        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
-        .map(|e| e.expect("dir entry").path())
-        .filter(|p| p.to_string_lossy().ends_with(".itf.json"))
-        .map(|p| {
-            let name = p
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .trim_end_matches(".itf.json")
-                .to_owned();
-            let v: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(&p).expect("read")).expect("json");
-            (name, itf::states(&v))
-        })
-        .collect();
-    traces.sort_by(|a, b| a.0.cmp(&b.0));
-    assert!(!traces.is_empty(), "no traces in {}", dir.display());
+fn traces_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("spec/traces")
+}
 
-    let next = AtomicUsize::new(0);
-    let seen = Mutex::new(BTreeSet::new());
-    let failures = Mutex::new(vec![]);
-    let workers = std::thread::available_parallelism()
-        .map_or(2, |n| n.get())
-        .min(8);
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::SeqCst);
-                let Some((name, states)) = traces.get(i) else {
-                    break;
-                };
-                match world::World::new().and_then(|mut w| w.replay(states)) {
-                    Ok(steps) => {
-                        eprintln!("ok: {name}, {} steps", steps.len());
-                        seen.lock().unwrap().extend(steps);
-                    }
-                    Err(e) => failures.lock().unwrap().push(format!("{name}: {e}")),
-                }
-            });
+fn states(name: &str) -> Vec<itf::State> {
+    let path = traces_dir().join(format!("{name}.itf.json"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let v: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    itf::states(&v)
+}
+
+fn replay(name: &str) {
+    let states = states(name);
+    match world::World::new().and_then(|mut w| w.replay(&states)) {
+        Ok(steps) => eprintln!("ok: {name}, {} steps", steps.len()),
+        Err(e) => panic!("{name}: {e}"),
+    }
+}
+
+macro_rules! traces {
+    ($($test:ident => $name:literal),+ $(,)?) => {
+        const TRACES: &[&str] = &[$($name),+];
+        $(
+            #[test]
+            fn $test() {
+                replay($name);
+            }
+        )+
+    };
+}
+
+traces! {
+    alias_chain => "aliasChainTest",
+    born_squash => "bornSquashTest",
+    burned_letter => "burnedLetterTest",
+    collision => "collisionTest",
+    compound => "compoundTest",
+    dangling => "danglingTest",
+    deleted => "deletedTest",
+    random_1 => "random-1",
+    random_2 => "random-2",
+    random_3 => "random-3",
+    random_4 => "random-4",
+    random_5 => "random-5",
+    random_6 => "random-6",
+    random_7 => "random-7",
+    random_8 => "random-8",
+    remint_reword => "remintRewordTest",
+    remint => "remintTest",
+    remove => "removeTest",
+    squash_alias => "squashAliasTest",
+    squash_on_main => "squashOnMainTest",
+    strike_join => "strikeJoinTest",
+    tombstone => "tombstoneTest",
+    unresolved => "unresolvedTest",
+}
+
+#[test]
+fn every_trace_has_its_test() {
+    let mut found: Vec<String> = std::fs::read_dir(traces_dir())
+        .unwrap_or_else(|e| panic!("{}: {e}", traces_dir().display()))
+        .map(|e| {
+            e.expect("dir entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter_map(|name| name.strip_suffix(".itf.json").map(str::to_owned))
+        .collect();
+    found.sort();
+    let mut listed: Vec<&str> = TRACES.to_vec();
+    listed.sort();
+    assert_eq!(found, listed);
+}
+
+/// A trace's test passes only when the binary answers each step as the model does, so the steps
+/// the traces record are the steps the binary was seen to take.
+#[test]
+fn the_traces_cover_every_step_kind_and_answer() {
+    let mut seen = BTreeSet::new();
+    for name in TRACES {
+        let states = states(name);
+        assert!(!states.is_empty(), "{name} holds no state");
+        seen.insert(("init".to_string(), true, String::new()));
+        for state in &states[1..] {
+            let step = &state.last;
+            seen.insert((step.kind.clone(), step.done, step.why.clone()));
         }
-    });
-    let failures = failures.into_inner().unwrap();
-    assert!(
-        failures.is_empty(),
-        "{} trace(s) failed:\n{}",
-        failures.len(),
-        failures.join("\n\n")
-    );
-    let seen = seen.into_inner().unwrap();
+    }
     let missing: Vec<_> = COVERAGE
         .iter()
         .filter(|(k, d, w)| !seen.contains(&(k.to_string(), *d, w.to_string())))

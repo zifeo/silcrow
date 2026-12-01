@@ -200,7 +200,7 @@ pub struct Repin {
 /// grain: the re-pins, oldest first, and the full hashes of those where the scheme changed,
 /// which are remints.
 fn digest_changes(root: &Path, family: &BTreeSet<String>) -> Result<(Vec<Repin>, Vec<String>)> {
-    // § s4rc762ft.b@m6r1f
+    // § s4rc762ft.b@9pf0c
     let mut repins: BTreeMap<String, (i64, Repin)> = BTreeMap::new();
     let mut remints = BTreeSet::new();
     for id in family {
@@ -240,7 +240,7 @@ fn id_digest_changes(root: &Path, id: &str) -> Result<(Vec<TimedRepin>, Vec<Stri
             "log",
             "-G",
             id,
-            "--format=%x01%H%x00%h%x00%an%x00%ad%x00%at%x00%(trailers:key=Silcrow-Op,valueonly,separator=%x20)%x00%(trailers:key=Silcrow-Scheme,valueonly,separator=%x20)",
+            "--format=%x01%H%x00%h%x00%an%x00%ad%x00%at%x00%(trailers:key=Silcrow-Op,valueonly,separator=%x20)%x00%(trailers:key=Silcrow-Scheme,valueonly,separator=%x1f)",
             "--date=format:%-d %b %Y",
             "-p",
             "-U0",
@@ -423,18 +423,25 @@ fn show(root: &Path, rev: &str, path: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// What `git log` writes between two `Silcrow-Scheme` trailers of one commit, a byte no value
+/// holds, since a value of several parts holds spaces.
+pub const SCHEME_SEPARATOR: char = '\x1f';
+
 /// A commit changes the scheme when it carries the remint mark, or records a scheme that
-/// differs from the one its parent recorded, and changes nothing but minted tokens.
+/// differs from the one its parent recorded, and changes nothing but minted tokens. `scheme` is
+/// the value of each `Silcrow-Scheme` trailer of the commit, separated by `SCHEME_SEPARATOR`.
 pub fn scheme_changed(root: &Path, commit: &str, op: &str, scheme: &str) -> Result<bool> {
     if is_scheme_remint(root, commit, op)? {
         return Ok(true);
     }
-    let Some(recorded) = scheme.split_whitespace().next_back() else {
+    let Some(recorded) = scheme
+        .split(SCHEME_SEPARATOR)
+        .map(str::trim)
+        .rfind(|value| !value.is_empty())
+    else {
         return Ok(false);
     };
-    let recorded: u32 = recorded.parse().map_err(|_| {
-        anyhow::anyhow!("Silcrow-Scheme trailer `{recorded}` is not a scheme number")
-    })?;
+    let recorded = crate::scheme::Scheme::parse(recorded)?;
     let parent = crate::hook::recorded_scheme_at(root, &format!("{commit}^"))?;
     Ok(parent.is_some_and(|before| before != recorded) && moves_only_tokens(root, commit)?)
 }
@@ -528,8 +535,8 @@ fn expand_family(git: &History<'_>, start: &str) -> Result<BTreeSet<String>> {
 }
 
 fn accept_pairs(git: &History<'_>, id: &str) -> Result<Vec<(String, String)>> {
-    let mut pairs = Vec::new();
     // § s4rc762ft.a@fc300
+    let mut pairs = Vec::new();
     for hit in pickaxe_commits(git, id, true)? {
         let commit = hit.hash;
         let diff = git_show_decisions(git, &commit)?;
@@ -554,8 +561,8 @@ fn collect_steps(git: &History<'_>, family: &BTreeSet<String>, verbose: bool) ->
 
     let mut steps = Vec::new();
     for (hash, hit) in by_commit {
-        let diff = git_show_decisions(git, &hash)?;
         // § s4rc762ft.c@gnk5m
+        let diff = git_show_decisions(git, &hash)?;
         let step = if hit.remint {
             remint_step_from_diff(&diff, family, &hit.author, &hit.date)
         } else {
@@ -832,6 +839,7 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         })?;
         for line in out.lines() {
+            // § d1bc2zca5.f@087pp
             if line.is_empty() {
                 continue;
             }
@@ -840,7 +848,6 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
                 continue;
             }
             let op = parts.get(5).copied().unwrap_or("");
-            // § d1bc2zca5.f@qy3s4
             // § s4rc762ft.c@bfqx9
             let remint = is_scheme_remint(git.root, parts[0], op)?;
             if !verbose && remint {
@@ -945,7 +952,7 @@ impl<'a> History<'a> {
 
 /// Whether `commit` is a scheme remint: it carries the mark and changes nothing else.
 fn is_scheme_remint(root: &Path, commit: &str, op: &str) -> Result<bool> {
-    // § d1bc2zca5.f@q1e4n
+    // § d1bc2zca5.f@shvcb
     Ok(op.trim().eq_ignore_ascii_case("remint") && moves_only_tokens(root, commit)?)
 }
 

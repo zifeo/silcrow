@@ -269,7 +269,7 @@ pub fn resolve_digests(
     projects: &[&crate::workspace::ProjectRef],
     dry_run: bool,
 ) -> Result<BTreeMap<PathBuf, String>> {
-    // § fcknw57x1.c@xwccb
+    // § fcknw57x1.c@v5brk
     let opening = opening_files(ws)?;
     let mut texts = BTreeMap::new();
     for project in projects {
@@ -304,7 +304,7 @@ pub fn resolve_digests(
             key => format!("-C {key} "),
         };
         println!(
-            "Read each against its law or clause with `silcrow diff`, then run `silcrow {run_in}accept {}`.",
+            "Read each against its law or clause with `silcrow diff --law <address>`, then accept them in one call: `silcrow {run_in}accept {}`.",
             addrs.into_iter().collect::<Vec<_>>().join(" ")
         );
     }

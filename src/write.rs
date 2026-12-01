@@ -87,7 +87,7 @@ pub fn apply(plan: &WritePlan, root: &Path, dry_run: bool) -> std::io::Result<()
         if old == new_body {
             continue;
         }
-        // § z50y8eyxx.d@z3tz7
+        // § z50y8eyxx.d@3emae
         if dry_run {
             print_diff(rel, &old, &new_body);
         } else {
@@ -151,7 +151,7 @@ pub fn keep_line_endings(old: &str, new: &str) -> String {
 
 /// Deletes each file, or in a dry run shows it against an empty result.
 pub fn remove(paths: &[PathBuf], root: &Path, dry_run: bool) -> std::io::Result<()> {
-    // § z50y8eyxx.a@ebb05
+    // § z50y8eyxx.a@3j8q6
     for rel in paths {
         let path = root.join(rel);
         if dry_run {

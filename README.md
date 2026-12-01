@@ -135,7 +135,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-Variables on the `bash` side of the pipe change it: `VERSION=0.2.0` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
+Variables on the `bash` side of the pipe change it: `VERSION=0.2.1` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
 
 ```sh
 cargo install silcrow --locked
@@ -190,7 +190,7 @@ The attributes of the opening tag are the whole configuration of a project. `ins
 
 A block that omits an attribute fails `check`, which names it and `install`. An unknown attribute or a value `check` cannot read fails it, and `install` too, which then writes nothing. A block that a commit holds is read in the names and values it was written in, so a comparison and the history read across a rename. Nothing else is configured: no other file or flag sets a project's policy, and what a pin follows is set in the code, by the marks under [Following](#following).
 
-`silcrow upgrade` replaces the binary with the latest release, after a confirm that `--yes` skips, and `--version 0.2.0` picks one. See [How do upgrades work?](#faq) for the release notice.
+`silcrow upgrade` replaces the binary with the latest release, after a confirm that `--yes` skips, and `--version 0.2.1` picks one. See [How do upgrades work?](#faq) for the release notice.
 
 ## Adopt an existing project
 
@@ -585,15 +585,15 @@ The diff of each file it writes follows the list. A hook or skill file that is n
 | Hook | What it does |
 | --- | --- |
 | `pre-commit` | Runs `fix` on the staged files, restages them, then runs `check` on the index, so the commit records what was checked. A bare marker that stands for a pin `HEAD` held, while its span hashes to another digest, stays bare and fails the commit, naming `accept`. It refuses a partially staged file that `fix` would rewrite, and a refused commit writes nothing. On a branch that is not shared, neither the default branch nor one a remote-tracking ref names, as `git branch -r` lists them, it prints each error as a warning and lets the commit through, writing nothing `fix` rewrote. |
-| `commit-msg` | Appends `Silcrow-Scheme: <n>` when history does not already record the scheme of this binary, and `Silcrow-Op: remint` on a commit that only moves digests, ids and alias anchors after a scheme change, so `log` can skip it. |
+| `commit-msg` | Appends `Silcrow-Scheme: <scheme>` when history does not already record the scheme of this binary, and `Silcrow-Op: remint` on a commit that only moves digests, ids and alias anchors after a scheme change, so `log` can skip it. |
 | `pre-merge-commit` | Runs `check` on a merge as the index holds it, before git commits it. It refuses a failing merge into a shared branch, the default branch included, and on a branch that is not shared warns as `pre-commit` does. |
 | `pre-push` | Runs `check` on the commit of each shared branch a push updates, the default branch or one the remote already holds, and refuses the push when one fails. A new branch goes through, for review. |
 | `post-merge` | Runs `check` after a pull or merge, and fails on a law changed by one side and its marker by the other. It reports, it does not roll back. |
 | `post-rewrite` | Runs `check` after a rebase or `commit --amend`. |
 
-So what a branch that is not shared let through reaches the default branch neither by a merge commit nor by a push, and a fast-forward, which runs no hook, is checked by the push that shares it. Each hook is a three-line script that runs `exec silcrow hook <event>`. `install` writes the six files where git reads hooks, in `.git/hooks/` or in `core.hooksPath` when it is set. Every linked worktree runs the hooks of the common git directory, which belong to the main checkout: from a linked worktree, `install` writes the block and the skill pointer and no hook, and names the main checkout to run it in, as `check` does for a hook that differs.
+So what a branch that is not shared let through reaches the default branch neither by a merge commit nor by a push, and a fast-forward, which runs no hook, is checked by the push that shares it. Each hook is a three-line script that runs `exec silcrow hook <event>`. `install` writes the six files in `.git/hooks/`. Where a hook manager runs your hooks, `core.hooksPath` set, a `hook.*` git config entry, or a hook file that hk, husky, lefthook or pre-commit wrote, `install` writes no hook and fails, naming the manager and the line `silcrow hook <event> "$@"` to add for each event, and `install --dry-run` and `check` name the same. Every linked worktree runs the hooks of the common git directory, which belong to the main checkout: from a linked worktree, `install` writes the block and the skill pointer and no hook, and names the main checkout to run it in, as `check` does for a hook that differs.
 
-Silcrow manages only its own hooks. A hook file it did not write is never overwritten and never counts as installed: `install` writes the others, then fails, naming each such file, as the copy of your git template that `git init` made or with its manager, husky, lefthook or pre-commit, and the line `silcrow hook <event> "$@"` to add where that tool runs your hooks. Silcrow cannot tell whether that hook runs it.
+Silcrow manages only its own hooks. A hook file it did not write is never overwritten and never counts as installed: `install` writes the others, then fails, naming each such file with the line `silcrow hook <event> "$@"` to add where that tool runs your hooks, and the copy of your git template that `git init` made as that copy. Silcrow cannot tell whether that hook runs it.
 
 Run Silcrow last, after your formatters and the linters that fix in place (`cargo fmt`, `cargo clippy --fix`, `ruff format`, `ruff check --fix`, Prettier, `eslint --fix`), so it checks the code they leave. With the [pre-commit](https://pre-commit.com) framework, that is the last entry of `.pre-commit-config.yaml`:
 
@@ -612,7 +612,7 @@ A formatter rewrite moves no pin, but for the few [docs/decisions/limits.md](doc
 
 Git runs `pre-commit` only for `git commit`, `commit-msg` for `git commit` and `git merge`, `pre-merge-commit` for a `git merge` that makes a merge commit, `pre-push` for `git push`, and `post-rewrite` for a rebase and `commit --amend`. A `cherry-pick` or a `revert` that applies cleanly, and `git am`, run none of the commit hooks, so the commit they land is not checked until it is pushed: run `silcrow check` after one. The hooks read the index, so a file git does not track is not read there: `check` run by hand warns when a pin follows a body in such a file.
 
-While a conflict is unresolved, a path git holds unmerged or a `<<<<<<<` … `=======` … `>>>>>>>` block, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the merge, rebase or cherry-pick in progress and each conflicted file with its first conflict line. Two branches that each re-pinned one marker conflict on its line alone: `silcrow fix --write` first resolves exactly those blocks, writing each such marker bare and naming its address to read and `accept`, since neither digest may hash the merged code. `git add` each file once it is resolved.
+While a conflict is unresolved, a path git holds unmerged or a `<<<<<<<` … `=======` … `>>>>>>>` block, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the merge, rebase or cherry-pick in progress and each conflicted file with its first conflict line. Two branches that each re-pinned one marker conflict on its line alone: `silcrow fix --write` first resolves exactly those blocks, writing each such marker bare and naming its address to read and `accept`, since neither digest may hash the merged code: never resolve such a conflict by taking one side's `@digest`. Read each with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`. `git add` each file once it is resolved.
 
 Hooks are local to a clone, so run `silcrow check --all` in CI either way. A hook is reported by `check`, which the hooks run, and by `install`, which writes them, never under `CI` or where the git root holds no Silcrow block. `silcrow install --dry-run` lists every hook, block or skill file that differs from this binary, and a skill named `silcrow` in the home directory of an agent, which may load in place of the pointer, and writes nothing.
 
@@ -642,13 +642,32 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.0 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.1 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.2.0` with `version: 0.2.0` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.2.0` holds it for a container job.
+`uses: zifeo/silcrow@v0.2.1` with `version: 0.2.1` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.2.1` holds it for a container job.
 
-The merge is the approval, so the check stays plain. With `CI` set, as CI services set it, `check` compares against the merge-base of `HEAD` and the merge target the forge names: `GITHUB_BASE_REF` on GitHub, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, else `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, on GitLab, `BITBUCKET_PR_DESTINATION_BRANCH`, `SYSTEM_PULLREQUEST_TARGETBRANCH` on Azure Pipelines, `CHANGE_TARGET` on Jenkins, `BUILDKITE_PULL_REQUEST_BASE_BRANCH` and `CI_COMMIT_TARGET_BRANCH` on Woodpecker, a branch read as `origin/<branch>`. `--base <ref>` names the point anywhere. A check that compares reads every project and prints the `diff --md` packet whenever it holds a change under a law, a pin whose digest held while what it reads moved included, and on GitHub appends it to the job summary, where the person who merges reads it. Under the packet comes one line per change a person must see, grouped per law: a pin that moved or was added, a law reworded, deleted or reminted, the context of a law, a new law or clause, a draft, a public promise made or made plain, an attribute of the block. Those pass, and only what breaks the graph fails, so a legitimate `accept` never turns CI red. A head on an id a removed law carried, and a clause on a burned letter, still fail.
+GitLab has no job summary, so `--review-out <file>` writes the packet to a file, empty when there is nothing to review, and the job keeps it as an artifact the merge request links:
+
+```yaml
+silcrow:
+  image: alpine:3
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - apk add --no-cache bash curl git
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.1 OUT_DIR=/usr/local/bin bash
+    - silcrow check --all --review-out silcrow-review.md
+  artifacts:
+    paths: [silcrow-review.md]
+    expose_as: "Silcrow review"
+    when: always
+```
+
+The merge is the approval, so the check stays plain. With `CI` set, as CI services set it, `check` compares against the merge-base of `HEAD` and the merge target the forge names: `GITHUB_BASE_REF` on GitHub, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, else `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, on GitLab, `BITBUCKET_PR_DESTINATION_BRANCH`, `SYSTEM_PULLREQUEST_TARGETBRANCH` on Azure Pipelines, `CHANGE_TARGET` on Jenkins, `BUILDKITE_PULL_REQUEST_BASE_BRANCH` and `CI_COMMIT_TARGET_BRANCH` on Woodpecker, a branch read as `origin/<branch>`. `--base <ref>` names the point anywhere. A check that compares reads every project and prints the `diff --md` packet whenever it holds a change under a law, a pin whose digest held while what it reads moved included, and on GitHub appends it to the job summary, where the person who merges reads it, or writes it to the file `--review-out` names. Under the packet comes one line per change a person must see, grouped per law: a pin that moved or was added, a law reworded, deleted or reminted, the context of a law, a new law or clause, a draft, a public promise made or made plain, an attribute of the block. Those pass, and only what breaks the graph fails, so a legitimate `accept` never turns CI red. A head on an id a removed law carried, and a clause on a burned letter, still fail.
 
 A job with no merge target, a push to `main`, checks coherence and says in one line that it compared nothing. A target the clone does not hold fails and names the fetch, and so does a shallow clone, since the check reads the history of the target for the ids and letters a removed law held: hence `fetch-depth: 0`. `silcrow check --all` also fails on a marker in a file outside every project.
 
@@ -708,12 +727,12 @@ Not one that reviews. A product on top of Silcrow is for later. Today, install t
 `silcrow upgrade` downloads the release asset for your platform from GitHub, fails unless the `.sha256` beside it matches, as the installer does, and replaces the running binary after a confirm. At a terminal, a command checks for a newer release at most once a day, with a two-second timeout. When there is one, it prints one line on stderr, at most once an hour:
 
 ```text
-silcrow: release 0.2.0 is out, this is 0.1.0. Run `silcrow upgrade` to install it.
+silcrow: release 0.2.1 is out, this is 0.2.0. Run `silcrow upgrade` to install it.
 ```
 
 Nothing is checked in CI, when stderr is not a terminal, or in a development build. A failed check never fails the command.
 
-`silcrow --version` names the hashing scheme beside the version, `silcrow 0.2.0, hashing scheme 25`. When a release hashes with another scheme than the last `Silcrow-Scheme` trailer of your history, every pin reads as drifted. `silcrow upgrade`, run inside a project, and every `check` until the change lands print the steps first, and change no finding: run `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read each drift left with `silcrow diff --law <address>` and accept it with `silcrow accept <address>...`, or `silcrow accept --drifted` once every drift is read.
+`silcrow --version` names the hashing scheme beside the version, `silcrow 0.2.1, hashing scheme 25 rust=26 js=26 python=26 yaml=26`. The scheme is versioned by part: `core` for what every pin reads, `md` for law text and Markdown, and one part per language, JavaScript and TypeScript as one, Helm templates under `helm` beside `yaml`, and files with no tested grammar under `fallback`. A pin reads `core`, `md` and the parts of its file's language. The trailer writes the version most parts share, then each part at another, `Silcrow-Scheme: 25 yaml=26`, and the single number of an older release reads as every part at that number. When a release hashes a part with another version than the last `Silcrow-Scheme` trailer of your history, every pin that reads that part reads as drifted, and no other. `silcrow upgrade`, run inside a project, and every `check` until the change lands print the steps first, naming each part that moved, and change no finding: run `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read each drift left with `silcrow diff --law <address>` and accept them all in one call, `silcrow accept <address> <address>...`, or `silcrow accept --drifted` once every drift is read. A pin `--remint` leaves drifted by its code, which no remint settles, and it says so.
 
 **What happens to my existing hooks?**
 Keep your hook manager and add `silcrow hook <event> "$@"` to it. See [Hooks](#hooks).

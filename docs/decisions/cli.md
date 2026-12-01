@@ -22,13 +22,15 @@ Every verb acts on the project around its working directory. A script or an agen
 
 ## Fix
 
-`fix` repairs form: the ids, letters and cite paths a writer may not pick, and the pins of markers nobody has judged yet. A pin that drifted is a behaviour change, and approving one is an act a person answers for, so it belongs to `accept` alone, and deleting its digest so that `fix` pins it again is no way around that. A hashing scheme change is the one event that moves every digest while no code moves, and only the pins that provably held are rewritten for it.
+`fix` repairs form: the ids, letters and cite paths a writer may not pick, and the pins of markers nobody has judged yet. A pin that drifted is a behaviour change, and approving one is an act a person answers for, so it belongs to `accept` alone, and deleting its digest so that `fix` pins it again is no way around that. A hashing scheme change is the one event that moves digests while no code moves, those of every pin that reads a part it bumped, and only the pins that provably held are rewritten for it.
 
 **§ <a id="jed5hb8sa">jed5hb8sa</a> `fix` mints provisional ids, rewrites pointers and cite links, and pins new bare markers, and it never re-pins a pin that drifted.**
 
-- (a) `fix --remint` follows a hashing scheme change. When the history of `HEAD` records another scheme than this binary's, or records none, it rewrites a pin only when it held at `HEAD` and nothing it reads moved since, and names every other pin for `accept`. Otherwise it remints each id that does not hash its sentence.
+- (a) `fix --remint` follows a hashing scheme change. When the history of `HEAD` records another scheme than this binary's, or none, it rewrites a pin of a moved part only when it held at `HEAD` and nothing it reads moved since, and names every other such pin for `accept`. Otherwise it remints each id that does not hash its sentence.
 
-- (b) A bare marker of an address whose pins `HEAD` held in its file, read at its old path when git detects a rename since `HEAD`, are no longer all kept there is pinned only to the digest of one of those lost pins. Otherwise `fix` and the pre-commit hook leave it bare and fail, and `check` names `accept` for it.
+- (b) A bare marker is pinned only to the digest of a pin of its address that `HEAD` held in its file, read at its old path after a rename git detects, and that the file no longer keeps. Otherwise it drifted: `fix` and the pre-commit hook leave it bare and fail, and `check` names `accept` for it, `--drifted` included.
+
+- (c) To `fix --remint`, a history that records no scheme reads as one in which every part of the scheme moved.
 
 A conflict that only marker digests make is resolved by `fix` as [fcknw57x1.c](git.md#fcknw57x1) says.
 
@@ -52,15 +54,21 @@ An agent acts on what a message says. A message that claims more than the tree s
 
 **§ <a id="z0xqn70bp">z0xqn70bp</a> A message states only what the tree shows, and a `check` error that one command can repair names that command.**
 
-- (a) A drifted pin names what moved since the last commit that holds it, under the id it held before a remint, as `diff` reads it: its span or stretch, the code before it, a followed callee by name, an import line, its law or clause text, or the hashing scheme. Otherwise it names every input.
+- (a) A drifted pin names what moved since the last commit that holds it, under the id it held before a remint, as `diff` reads it: its span or stretch, the code before it, a followed callee by name, an import line, its law or clause text, or each moved part of the scheme it reads. Otherwise it names every input.
 
-- (b) A drifted pin names `accept` of its address and asks to read the span against its law or clause first.
+- (b) A drifted pin asks to read its span against its law or clause with `diff --law` of its address first, and a report of drifts names one `accept` of every drifted address it may approve, each once, never one call per address.
 
 - (c) A callee that is no longer followed because its one declaration lies outside the directory of the caller's file and its subdirectories is named with that cause alone, in `check` and in `diff`.
 
 - (d) A refused follow mark names the rule that refuses it, by id, and the form that would pass where one does: per candidate a call path or a `use` line that leaves it alone, a call through its type, or the spelling of a known mark. Otherwise it asks to remove the mark.
 
 - (e) When the history last records this binary's scheme, a drifted pin under which nothing moved since the last commit that holds it names what moved since the commit that wrote its digest.
+
+- (f) A drifted pin whose digest a commit wrote under this binary's scheme names what moved since that commit, and never the scheme, whatever scheme the history of `HEAD` records.
+
+- (g) When `fix --remint` leaves pins that drifted by their code, it says that no remint settles them and names `diff --law` and one `accept` of all their addresses.
+
+A merge of the default branch brought digests written under scheme 25 into a branch whose history recorded 24, and an agent had resolved their conflicts by taking the other side. `check` blamed every drift on the scheme, and `fix --remint` said it had nothing to remint, so the agent had no next step.
 
 ## Reports
 
@@ -100,9 +108,13 @@ A law set grows by clauses and a pin by what it follows, and both cost a reader.
 
 How much of the code the laws govern shows in the share of its lines a span holds and the share a pin reads, the second near twice the first on the projects that adopted Silcrow first. A decision note and `AGENTS.md` are the Markdown the laws live in, not code they govern, so neither counts there. Whether the laws pay for themselves shows in their history: how often a pin moved, what moved it, and whether the commit that re-pinned it changed a test of its clause too. A re-pin that changed neither its own span nor a test is the closest a history comes to an accept by reflex, or a review for nothing. The causes are the reads `diff` shows a reviewer, so the measure and the review agree on why a pin moved, and it reads git alone, as `log` does. A history holds only what was committed: a drift that `check` stopped and the writer fixed before the commit never reaches it, and the measure cannot count the regressions a pin prevented that way.
 
+A scheme migration reaches the first-parent history of a busy branch inside a merge, whose patch also holds the other work it brings, and its own commit often carries a few hand edits beside the digests: read as a whole, neither changes only minted tokens. Each pin it re-minted still reads the same code on both sides, so a re-pin whose reads did not move, in a commit across which the recorded scheme of its language moved, is that remint. A followed callee whose only change is the digest of a marker inside it reads the same code, as a span does.
+
 **§ <a id="bx4hdwv3s">bx4hdwv3s</a> `silcrow stats --history` prints, from git alone, how often each pin of the project moved over the first-parent history of the default branch, or of the range or date it names, what moved it and how each move was settled.**
 
 - (a) A re-pin counts under the first cause that holds, in this order: a remint of its address or of the hashing scheme, its span, the code before it in its function or the attributes that govern it, a followed callee, an import line, the text of its law or clause, any other read, and a span this binary cannot read.
+
+  - (aa) A re-pin is a remint of the hashing scheme when its commit changes nothing but minted tokens and carries the remint mark or records a scheme other than its first parent's, or when nothing it reads moved and the scheme its commit records for its file differs from the one its first parent records.
 
 - (b) A re-pin counts with a test when its commit writes a marker of its address, or at law grain of a clause of its law, in test code, new or under its id with a new digest. One with no test, whose cause lies beyond its span and is neither a remint nor an unread span, counts as neither.
 

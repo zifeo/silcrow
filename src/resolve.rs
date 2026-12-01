@@ -467,6 +467,7 @@ fn refuse_taken_ids(
     scan: &parse::Scan,
     name_to_id: &BTreeMap<String, String>,
 ) -> Result<()> {
+    // § cmx8g7zp2.b@ccg05
     // § cmx8g7zp2.d@rjqe8
     let keepers: BTreeMap<&String, &parse::Law> = scan
         .laws
@@ -493,7 +494,6 @@ fn refuse_taken_ids(
     }
     // § end cmx8g7zp2.d
     let minted: BTreeSet<String> = name_to_id.values().cloned().collect();
-    // § cmx8g7zp2.b@ccg05
     let declared: BTreeSet<String> = scan
         .laws
         .iter()
@@ -617,7 +617,7 @@ fn rewrite_file(
 /// An adoption keeps its qualifier: stripped, it would read as a declaration. An unqualified id
 /// the current project does not declare is qualified with the one other project that does.
 fn repair_qualifiers(rel: &Path, body: &str, around: &Around<'_>) -> Result<(String, Vec<String>)> {
-    // § x2btw6k6f.b@5gq02
+    // § x2btw6k6f.b@0htt5
     let mut actions = Vec::new();
     let mut out = Vec::new();
     let markdown = crate::marker::is_markdown(rel);
@@ -858,14 +858,14 @@ fn apply_planned(
 /// `pins` with each bare marker that drifted since `HEAD` left bare, named for `accept`, since
 /// a deleted digest is no approval, and how many there are.
 fn leave_drifted_bare(root: &Path, pins: write::WritePlan) -> Result<(write::WritePlan, usize)> {
-    // § jed5hb8sa.b@2eeth
+    // § jed5hb8sa.b@eezv9
     let drifted = crate::span::drifted_bare(root, &pins)?;
     if drifted.is_empty() {
         return Ok((pins, 0));
     }
     for d in &drifted {
         crate::say!(
-            "  ERR {}:{}: § {} carried {} at HEAD, and its span hashes to @{} now: it drifted, and `fix` pins no drift. Read it against its law or clause, then run `silcrow accept {}`.",
+            "  ERR {}:{}: § {} carried {} at HEAD, and its span hashes to @{} now: it drifted, and `fix` pins no drift. Read it against its law or clause with `silcrow diff --law {}`, then accept it with the other drifts you read, in one `silcrow accept <address>...`.",
             d.rel.display(),
             d.line,
             d.addr.display(),
@@ -874,6 +874,8 @@ fn leave_drifted_bare(root: &Path, pins: write::WritePlan) -> Result<(write::Wri
             d.addr.display()
         );
     }
+    let addrs: Vec<String> = drifted.iter().map(|d| d.addr.display()).collect();
+    crate::say!("{}", one_accept(&addrs));
     Ok((
         crate::span::leave_bare(root, pins, &drifted)?,
         drifted.len(),
@@ -897,10 +899,10 @@ pub fn project_pin_texts(ws: &Workspace, project: &ProjectRef) -> Result<crate::
 }
 
 pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: bool) -> Result<()> {
-    // § jed5hb8sa@ax57e
+    // § jed5hb8sa@xnpd4
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@tx0a6
+    // § jed5hb8sa.a@v2ygn
     // The pins in the tree were written under the scheme HEAD's history last recorded, which
     // a branch commit records before the published base ever does.
     if scheme_remint {
@@ -908,8 +910,11 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
         // whose inputs held since the commit that wrote its digest proves another scheme wrote it.
         let recorded = crate::hook::recorded_scheme_at(&ws.root, "HEAD")?;
         let has_history = crate::check::has_history(&ws.root);
-        if let Some(recorded) = recorded.filter(|&n| n != crate::scheme::BINARY_VERSION) {
-            return run_remint_digests(ws, project, dry_run, Some(recorded));
+        if let Some(recorded) = recorded
+            .as_ref()
+            .filter(|n| **n != crate::scheme::Scheme::binary())
+        {
+            return run_remint_digests(ws, project, dry_run, Some(recorded.clone()));
         }
         if recorded.is_none() && has_history && plan(ws, project, true)?.writes.writes.is_empty() {
             return run_remint_digests(ws, project, dry_run, None);
@@ -947,7 +952,7 @@ fn run_plan(
     }
     // A pin hashes the id it names: the pins of a reminted law that held before the remint
     // re-pin with it, since nothing they bind but the id moved.
-    // § xnsbksxv6.e@cws0r
+    // § xnsbksxv6.e@xasrr
     let reminted: BTreeSet<String> = if scheme_remint && !plan.writes.writes.is_empty() {
         parse::scan_root(root)?
             .laws
@@ -1028,10 +1033,25 @@ fn run_remint_digests(
     ws: &Workspace,
     project: &ProjectRef,
     dry_run: bool,
-    recorded: Option<u32>,
+    recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@5xk0x
+    // § jed5hb8sa.a@htyr4
     let root = project.dir.as_path();
+    let binary = crate::scheme::Scheme::binary();
+    if let Some(recorded) = &recorded {
+        crate::say!(
+            "  The hashing scheme moved for {}: only the pins that read a part that moved are reminted.",
+            crate::scheme::describe(&recorded.moved_all(&binary))
+        );
+    }
+    // § jed5hb8sa.c@tejg9
+    let reads_moved = |rel: &Path| {
+        recorded.as_ref().is_none_or(|recorded| {
+            !recorded
+                .moved(&binary, &crate::scheme::parts_of(rel))
+                .is_empty()
+        })
+    };
     let scan = parse::scan_root(root)?;
     let scans = ws.law_scans(&project.key)?;
     let now =
@@ -1081,31 +1101,64 @@ fn run_remint_digests(
         reads.push(note);
         crate::published::written_last(&ws.root, &reads, &format!("{addr}@{written}"))
     };
-    let (plan, drifted) =
-        crate::span::remint_digests(root, &head_root, &at_head, &now, &held_since)?;
-    let scheme = match recorded {
+    let (plan, drifted, reminted) =
+        crate::span::remint_digests(root, &head_root, &at_head, &now, &reads_moved, &held_since)?;
+    // § end jed5hb8sa.c
+    let scheme = match &recorded {
         Some(recorded) => format!("scheme {recorded}"),
         None => "another scheme".to_string(),
     };
-    for pin in &drifted {
+    // § z0xqn70bp.g@jm2xe
+    for (pin, _) in &drifted {
         crate::say!(
-            "  DRIFT {pin}: its span, a callee or its clause changed since HEAD, or a file it reads changed after the commit that wrote its digest, so nothing shows that {scheme} pinned it as it stands. It keeps its digest: read it, then run `silcrow accept <address>`."
+            "  DRIFT {pin}: its span, a callee or its clause changed since HEAD, or a file it reads changed after the commit that wrote its digest, so nothing shows that {scheme} pinned it as it stands. Its code moved, which no remint settles: it keeps its digest."
         );
     }
+    let addrs: Vec<String> = drifted.iter().map(|(_, addr)| addr.clone()).collect();
+    let next = match addrs.is_empty() {
+        true => String::new(),
+        false => format!("\n{}", one_accept(&addrs)),
+    };
     if plan.writes.is_empty() {
-        crate::say!("\n✓ No pinned span digests to remint.");
+        match addrs.is_empty() {
+            true => crate::say!("\n✓ No pinned span digests to remint."),
+            false => crate::say!(
+                "\nNo digest to remint: every pin above drifted because its code moved, not the scheme.{next}"
+            ),
+        }
         return Ok(());
     }
+    // § end z0xqn70bp.g
     for (rel, _) in &plan.writes {
         crate::say!("  REMINT-DIGEST {}", rel.display());
     }
+    // § d1bc2zca5.i@svee6
+    for line in &reminted {
+        crate::say!("  REMINT {line}");
+    }
+    // § end d1bc2zca5.i
     write::apply(&plan, root, dry_run)?;
     if dry_run {
-        crate::say!("\nRun with --write to apply.");
+        crate::say!("\nRun with --write to apply.{next}");
     } else {
-        crate::say!("\n✓ Span digest remint complete.");
+        crate::say!("\n✓ Span digest remint complete.{next}");
     }
     Ok(())
+}
+
+/// The next step for `addrs`, drifts no `fix` settles: read each, then one `accept` of them all.
+pub fn one_accept(addrs: &[String]) -> String {
+    // § z0xqn70bp.b@gczjg
+    let mut seen = BTreeSet::new();
+    let once: Vec<&str> = addrs
+        .iter()
+        .map(String::as_str)
+        .filter(|addr| seen.insert(*addr))
+        .collect();
+    format!(
+        "Read each with `silcrow diff --law <address>`, then accept them in one call: `silcrow accept {}`, or `silcrow accept --drifted` once every drift is read.",
+        once.join(" ")
+    )
 }
 
 /// `text` with every pointer to an alias anchor naming the id its law carries now.
@@ -1168,7 +1221,7 @@ fn replacement_pairs(name: &str, id: &str, anchor: bool) -> Vec<(String, String)
 /// `text` with `rewrite` applied to each stretch outside a string, a heredoc or a template, so
 /// a `§ +name` the program holds as a value is no pointer and stays as written.
 fn outside_literals(rel: &Path, text: &str, rewrite: impl Fn(String) -> String) -> String {
-    // § fxas3vhge.d@e9e97
+    // § fxas3vhge.d@7hn5d
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for (start, end) in crate::span::literal_ranges(rel, text) {
@@ -1534,7 +1587,7 @@ fn relative_link_path(from_file: &Path, to_file: &Path) -> String {
 }
 
 fn plan_scheme_remint(root: &Path, base: Option<&str>) -> Result<ResolvePlan> {
-    // § d1bc2zca5.f@mpes3
+    // § d1bc2zca5.f@0aqyp
     let scan = parse::scan_root(root)?;
     let published = match base {
         Some(base) => crate::published::at(root, base)?.keys(),
@@ -1585,13 +1638,13 @@ fn plan_scheme_remint(root: &Path, base: Option<&str>) -> Result<ResolvePlan> {
             .cloned(),
     );
     for law in &scan.laws {
+        // § b73qzqyt9@f98wb
         let Some(new_id) = remap.get(&law.id) else {
             continue;
         };
         if !published.contains(&law.id) && !kept.contains(&law.id) {
             continue;
         }
-        // § b73qzqyt9@f98wb
         let Some((_, text)) = plan
             .writes
             .writes
@@ -1649,7 +1702,7 @@ fn rewrite_project(
     remap: &BTreeMap<String, String>,
     rewrite: Rewrite<'_>,
 ) -> Result<Remap> {
-    // § b73qzqyt9.c@rg03r
+    // § b73qzqyt9.c@m83r9
     let mut writes = Vec::new();
     let mut warnings = Vec::new();
     let mut kept = BTreeSet::new();

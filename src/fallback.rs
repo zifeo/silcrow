@@ -106,7 +106,7 @@ fn prepare(
             continue;
         }
         if let Some(at) = punched_line(line_no, punch) {
-            // § rr512n5e2.c@cvsa0
+            // § rr512n5e2.c@sv960
             if !std::mem::replace(&mut holes[at], true) {
                 kept.push_str(HOLE);
                 kept.push('\n');
