@@ -36,6 +36,10 @@ Reading whole units costs noise rather than a missed read. The README describes 
 
 - (m) In TSX and JSX a marker is also the comment of an expression container, `{/* */}`, the one comment JSX children hold.
 
+- (n) In a file of a tested grammar other than Markdown, a line that opens like a marker inside a string, a heredoc or a YAML block scalar fails `check`, named by its line, since the grammar reads it as text and it pins nothing.
+
+A marker in a YAML `source: |` block carried a digest nothing verified, and `check` passed.
+
 A large host keeps a conformance suite, where a test is the one carrier of a law its compiled module decides, beside unit tests that carry none. One value per project forced it to fail that suite or to admit a marker in every test. Path rules keep one attribute, so the block stays the one place that sets the policy, and `install` keeps them as written.
 
 A Dockerfile instruction later in its stage can override a pinned one, `USER root` after `USER app`, and the pin of one instruction does not read it. The replayed hosts held no pinned Dockerfile, and no such override in their recent hundreds of commits, so the override stays a stated limit rather than a wider read.
@@ -46,7 +50,7 @@ A Dockerfile instruction later in its stage can override a pinned one, `USER roo
 
 - (b) Each `§ end` closes the nearest marker of its address above it, and one that closes none fails `check`.
 
-- (c) A span strictly inside another is cut out of it and leaves one hole token, or none when only the close of the outer span follows it.
+- (c) A pinned span strictly inside another is cut out of it and leaves one hole token, or none when only the close of the outer span follows it, and a bare one stays read by the outer pin until it is pinned.
 
 - (d) An address has at most one marker in a span, and a span that holds no statement once the spans nested in it are cut out fails `check`.
 
@@ -55,6 +59,8 @@ A Dockerfile instruction later in its stage can override a pinned one, `USER roo
 - (f) Two markers whose spans are identical, or overlap without one holding the other, fail `check`, whatever their addresses.
 
 - (g) In Rust, Python, JavaScript and TypeScript, a span fails `check` when every statement it holds outside its nested spans is a call, or a `return` or `await` of one, to a name the project declares and the closure does not follow, with only names or fields of names as receivers and arguments.
+
+  - (ga) A call that denotes a boundary whose own marker carries the law of the span counts for (g) as followed, since that marker's pin guards the code that acts.
 
 - (h) A `§ one` marker spans the statement or member right below it in its construct, its attributes and nested blocks included, and in Markdown the block element below it. With nothing below it in its construct, or in a file with no tested grammar, it fails `check`.
 
@@ -72,6 +78,20 @@ A Dockerfile instruction later in its stage can override a pinned one, `USER roo
 
 - (o) A Rust field initializer and match arm group what they hold: a marker between the name and the value of a field, or before the guard of an arm, spans that field or arm.
 
+- (p) `check` warns on a marker with no `§ end`, other than a `§ one`, below statements or members of its construct that its pin reads only because its span holds them, outside the code before a span on the statement or member right below the marker that [kv22y3ap6](#kv22y3ap6) reads, naming its line and their count.
+
+  - (pa) The docstring that opens a Python module, class or function counts for (p) as no statement.
+
+A marker above a method of an `impl`, a trait or a class, or among the attributes of a Terraform block, reads the whole construct, the members above it included, and an edit of a sibling drifts it. The span stays the construct, as the rule reads it, and the warning shows the read to the person who placed the marker: a `§ one`, a `§ end`, or the top of the construct says what was meant. The code before a span, from the outermost function around it or else from the top-level statement that holds it, as [kv22y3ap6.b](#kv22y3ap6) and [kv22y3ap6.c](#kv22y3ap6) read it, already holds the statements above a marker in a function, the entries above it in a top-level object literal and the attributes and constants above it in a top-level class or `impl`, so moving that marker changes nothing a pin reads.
+
+- (q) In YAML, a marker with no `§ end`, other than a `§ one`, above the first key of a document spans the whole mapping of that document, in place of (m); a marker above any other entry spans that entry.
+
+A span that only calls a boundary of its own law guards that law through the boundary's pin, yet failed as guarding nothing. A Python docstring opens its construct by convention, so a marker right below it sits at its top, and the outer pin never reads a member that a pinned nested span cuts out.
+
+A Kubernetes manifest carries its law above `apiVersion`, and the marker there read that one key, while 0.1 read the document to its end.
+
+The most frequent misplacement an adoption sweep found was a `§ one` on a binding whose value the code below uses: the pin guards the name and not the decision. A name read again below is no sign of that, since a binding that holds the decision is read further down as well, so the review protocol asks the reviewer to judge each such marker.
+
 A React host decides in its JSX what a person sees, and a JSX child holds no statement a marker could name.
 
 **§ <a id="d1bc2zca5">d1bc2zca5</a> A pin is the digest of the closure of its span, and `check` fails when the digest computed now differs from it or cannot be computed.**
@@ -86,11 +106,19 @@ A React host decides in its JSX what a person sees, and a JSX child holds no sta
 
 - (e) `fix` pins a bare marker with a span unless it drifted, and such a bare marker fails `check`.
 
-- (f) The serialisation, the normalisation, the closure rules, the grammars, the digest length and the id function are the hashing scheme. A change to any is a version bump; in a project its remint lands alone in a `Silcrow-Op: remint` commit, and in Silcrow's own repository with the change that makes it.
+- (f) The serialisation, the normalisation, the closure rules, the grammars, the digest length and the id function are the hashing scheme, versioned by part. A change bumps each part whose pins it may move, one language's rules that language alone; in a project its remint lands alone in a `Silcrow-Op: remint` commit, and in Silcrow's own repository with the change.
 
 How a merge conflict marker line reads where no refusal stopped the run is [fcknw57x1.e](git.md#fcknw57x1).
 
 - (g) A key repeated in a YAML mapping that holds or encloses a span fails `check`, naming both lines, since YAML readers disagree on which one wins.
+
+- (h) The parts of the scheme are `core`, which every pin reads, `md` for law text and Markdown, and one part per language or family of languages that share rules, files with no tested grammar among them. A pin reads `core`, `md` and the parts of its file's language, and a Helm template reads `yaml` and `helm`.
+
+- (i) `fix --remint` and a check that compares across a scheme change name each pin the change reminted, with the bytes and the followed bodies it reads now, since a digest that moves with nothing it reads means the new scheme reads it otherwise.
+
+A remint once shrank YAML pins from the rest of a document to one key in silence: the rewrite is a change of what a law guards, and the person who merges reads it. The previous scheme cannot be run again, so a pin names what it reads now, not what it read before.
+
+One version for the whole scheme made a new grammar, or a fix to the rules of one language, move every pin of every repository, and each move is a remint a person commits and a list of drifts to read. A pin of one language reads no rule of another, so a change in one language moves only its pins.
 
 **§ <a id="kv22y3ap6">kv22y3ap6</a> The closure of a span holds at least these units.**
 
@@ -98,7 +126,13 @@ How a merge conflict marker line reads where no refusal stopped the run is [fckn
 
 - (b) In Rust, Python, JavaScript, TypeScript, Bash and CSS: the code from the outermost function around the span to it, and the headers of classes, `impl`s or traits around it.
 
+  - (ba) Of the arms before the one that holds the span, in a Rust or Python `match` and in a JavaScript or TypeScript `switch` that no loop of (b) holds, (b) reads the patterns and guards alone, and a `switch` case whose last statement is no `break`, `return`, `throw` or `continue` whole.
+
 - (c) With no function around the span, (b) reads from its top-level statement, plus the rest of the outermost loop around it or of a call whose closure holds it.
+
+  - (ca) In JavaScript and TypeScript, a span with no function declaration around it inside a closure passed to a call reads, in place of (c), that call from the name it calls, for the outermost such closure: a callback of a module-level chain reads its own route.
+
+  - (cb) In JavaScript and TypeScript, a span with no function declaration around it inside a closure that an object entry holds, the outermost closure around it, reads in place of (c) that entry from its key to the span, and nothing after the span.
 
 - (d) Each project declaration a name of the span or of a followed body denotes, transitively: a function or constant whole, a class by its header, constructors and non-method statements.
 
@@ -116,45 +150,7 @@ How a merge conflict marker line reads where no refusal stopped the run is [fckn
 
 - (k) The files a pin reads are those that hold a unit of its closure: the file of its span, the file of each declaration (d) brings, and the note that declares its law.
 
-**§ <a id="pyw49tg9j">pyw49tg9j</a> A name denotes a declaration of its name in its language, JavaScript and TypeScript as one, and on its side of test code, only when this closed list leaves one.**
-
-- (a) A local of a function around the name, and a method called on one, stay within the span that reads them and denote no declaration. A Bash function name reads as its function.
-
-- (b) A bare name its own file declares at top level denotes that declaration, unless an import line of the file spells it from the project.
-
-- (c) A receiver (`self`, `this`, `cls`, `Self`) narrows to members of the class or `impl` around it, a capitalised qualifier to its type's members, other names to non-members.
-
-- (d) A lowercase qualifier, and a capitalised one (c) leaves empty, narrow to the files their last segment names, as a stem or package directory.
-
-- (e) A narrowing to members or to files applies only when it leaves at least one declaration.
-
-- (f) Rust declarations under a `cfg` other than `test` count as one.
-
-- (g) A Rust type position, a function or class in a refutable pattern, a class read without a call, and a read through a receiver (c) leaves empty keep their text in the digest and denote no declaration.
-
-- (h) A name outside the project by its text keeps its text in the digest and denotes no declaration: a path from `std`, `core`, `alloc` or an undeclared crate, a capitalised qualifier naming no declaration, or a name imported only from those or from no project file.
-
-- (i) A JavaScript or TypeScript import whose specifier opens with a prefix that the nearest `tsconfig.json` `compilerOptions.paths` or `deno.json` `imports` maps, a plain prefix to one relative path, imports from the project path it maps to.
-
-- (j) A Rust path whose head, or the `use` path that binds its head, starts at `crate` or at a crate a `Cargo.toml` of the project names narrows to the files of that crate, those whose nearest `Cargo.toml` is its own.
-
-**§ <a id="jncrstyg1">jncrstyg1</a> Boundaries, the cone and follow marks cut the closure.**
-
-- (a) A function whose own marker spans it whole, other than by a `§ end` stretch, is a boundary: callers do not read it, since its own pin guards it.
-
-- (b) When the pin of a boundary drifts, `check` warns with, and `diff` shows, the laws whose spans reach it without reading it.
-
-- (c) `silcrow:technical` on a declaration: no caller reads it. `silcrow:functional`: every caller reads it, past the cone too. `silcrow:skip` on a call: it denotes nothing. `silcrow:follow`: it reads past a boundary and the cone.
-
-- (d) Precedence: outside the tree, skip, technical, follow, functional, boundary, cone. A `silcrow:follow` method call that denotes nothing denotes the one method of its name, other than one around the call, that the language and test side of [pyw49tg9j](#pyw49tg9j) leave, and with none or several it denotes nothing.
-
-- (e) A mark is a comment on the line above its declaration, past doc comments, attributes and decorators, or above a call line, where it marks each outermost call. One that names no mark or attaches to nothing fails `check`.
-
-- (f) A call that denotes nothing, that a cut stops, or that stays inside its own cycle keeps its name text in the stream.
-
-- (g) The cone: a name reaches a declaration only in the directory of the name's file or below it.
-
-- (h) A `silcrow:follow` call that denotes nothing, a library call or a call on a value, passes the mark to the outermost calls and names it holds, down to those that denote a declaration. A mark that reaches none fails `check`.
+Which declaration a name denotes, and where boundaries, the cone and follow marks cut the closure, are [pyw49tg9j](contract/names.md#pyw49tg9j) and [jncrstyg1](contract/names.md#jncrstyg1).
 
 **§ <a id="m6v1vwnh0">m6v1vwnh0</a> A pin reads exactly its closure.**
 

@@ -297,6 +297,46 @@ fn a_comparing_check_prints_the_packet_for_a_drift_under_a_stable_digest_and_app
     assert!(written.contains("code changed"), "{written}");
 }
 
+/// On GitLab, which names its merge target but has no job summary, `--review-out` writes the
+/// packet to a file a job keeps as an artifact, and empties it when nothing is to review.
+#[test]
+fn a_comparing_check_on_gitlab_writes_the_packet_to_the_review_out_file() {
+    let (dir, _) = published_tree();
+    let root = dir.path();
+    let gitlab = [
+        ("CI", "true"),
+        ("GITLAB_CI", "true"),
+        ("CI_MERGE_REQUEST_TARGET_BRANCH_NAME", "main"),
+    ];
+    write(root, "silcrow-review.md", "stale\n");
+    check(
+        root,
+        &gitlab,
+        &["--all", "--review-out", "silcrow-review.md"],
+    )
+    .success();
+    let written = fs::read_to_string(root.join("silcrow-review.md")).unwrap();
+    assert_eq!(written, "", "nothing to review");
+    let lib = fs::read_to_string(root.join("src/lib.ts")).unwrap();
+    write(
+        root,
+        "src/lib.ts",
+        &lib.replacen("fee(total: number)", "fee(total: bigint)", 1),
+    );
+    commit(root, "a type");
+    let out = check(
+        root,
+        &gitlab,
+        &["--all", "--review-out", "silcrow-review.md"],
+    )
+    .success();
+    let printed = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+    let written = fs::read_to_string(root.join("silcrow-review.md")).unwrap();
+    assert!(written.starts_with("# Silcrow review against"), "{written}");
+    assert!(written.contains("code changed"), "{written}");
+    assert!(printed.contains(&written), "{printed}\n---\n{written}");
+}
+
 /// A new law with its code, a new clause, and a public promise made plain or a plain law made
 /// public are each named and shown.
 #[test]

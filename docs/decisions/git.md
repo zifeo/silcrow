@@ -46,7 +46,7 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 
 **§ <a id="gyhzk1qye">gyhzk1qye</a> Silcrow's git hooks are thin scripts where git runs them, and every rule they apply lives in the binary.**
 
-- (a) They live in the hooks directory git reads: `core.hooksPath` when it is set, and for a linked worktree that of the common git directory, so every worktree shares one script. A tree with no `.git` has no hooks.
+- (a) They live in the `hooks` directory of the common git directory, the one git reads while no `core.hooksPath` is set, so every worktree shares one script, and a tree with no `.git` has none.
 
 - (b) A `.git` file whose hooks directory cannot be resolved fails the verb.
 
@@ -55,6 +55,8 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 - (d) A hook that runs before a commit reads the change, the harness included, from the index and not the worktree, so it judges what the commit records. A project behind a nested `.git` is read from the worktree, since the index holds it at most as a gitlink.
 
 - (e) A hook that runs after git acted, `post-merge` or `post-rewrite`, reports and exits non-zero on failure, and never undoes what git did.
+
+A repository whose hooks a manager runs, through `core.hooksPath` or its own configuration, had Silcrow's scripts written beside the manager's, where git never ran them or where they replaced what the manager wrote. The manager owns the hooks there, and the person adds Silcrow's line to it.
 
 Git runs `pre-commit` only for `git commit`, `commit-msg` for `git commit` and `git merge`, `pre-merge-commit` for a merge that makes a merge commit, and `pre-push` for a push. A `cherry-pick` or a `revert` that applies without a conflict, and `git am`, land a commit through none of the commit hooks, so `pre-push` and `check --all` in CI are the gate for them. A `cherry-pick` resumed with `--continue` after a conflict commits through `git commit`, which runs both.
 
@@ -96,19 +98,21 @@ A merge can be clean for git and still broken for the graph. One parent changes 
 
 - (a) The comparison joins on the project and the law id across every file either parent changed since the merge base. A marker's project is its qualifier, or else the project it sits in.
 
-`log` walks a law across rewordings, and a remint after a scheme change moves every digest at once. A trailer lets `log` tell that commit from a re-pin without reading digests of a scheme no binary implements any longer.
+`log` walks a law across rewordings, and a remint after a scheme change moves every digest of the parts it bumped at once. A trailer lets `log` tell that commit from a re-pin without reading digests of a scheme no binary implements any longer.
 
 **§ <a id="k2xswz12t">k2xswz12t</a> `commit-msg` records the hashing scheme in a trailer and marks a commit that only reminted.**
 
-- (a) It appends `Silcrow-Scheme: <n>` when the scheme of this binary differs from the last one the history of `HEAD` records, or that history records none. It never rewrites the subject.
+- (a) It appends `Silcrow-Scheme: <scheme>` when the scheme of this binary differs from the last one the history of `HEAD` records, or that history records none. It never rewrites the subject.
 
 - (b) It appends `Silcrow-Op: remint` to a staged change that moves only digests, ids and alias anchors while the scheme of this binary differs from one the history records.
 
 - (c) A trailer goes only on a staged change that names a law the workspace declares.
 
+- (d) The trailer writes the version most parts of the scheme share, then `<part>=<version>` for each part at another. A part it omits reads at that first version, so the single number of an older release reads as every part at that number.
+
 The hook cannot read the scheme it replaces, so it cannot tell a remint from an accept that moves only digests, such as a re-pin after a clause of an external project changed. While the scheme differs, both are marked `Silcrow-Op: remint`.
 
-A binary of another scheme reads every pin of a project as drifted at once. A person who meets hundreds of drifts with no word of why accepts them all unread, or one by one for days, and a remint mixed into a change hides the drift that change caused. The trailer already tells which scheme the project was pinned with, so the binary can name the order that keeps the remint a commit of its own and leaves every real drift to be read.
+A binary of another scheme reads every pin of the parts it bumped as drifted at once. A person who meets hundreds of drifts with no word of why accepts them all unread, or one by one for days, and a remint mixed into a change hides the drift that change caused. The trailer already tells which scheme the project was pinned with, so the binary can name the order that keeps the remint a commit of its own and leaves every real drift to be read.
 
 **§ <a id="dfkjbzska">dfkjbzska</a> When the last hashing scheme the history of `HEAD` records differs from this binary's, `check` prints once, before its findings, the steps that move the project to this binary's scheme.**
 
@@ -118,6 +122,8 @@ A binary of another scheme reads every pin of a project as drifted at once. A pe
 
 - (c) `silcrow upgrade`, run inside a project, prints the same steps after it replaced the binary, when the scheme of the new binary differs from the one the history records. When the project cannot be read, it says so on stderr and names `silcrow check`, and its exit status stays that of the upgrade.
 
-- (d) `silcrow --version` names the hashing scheme of the binary beside its version.
+- (d) `silcrow --version` names the hashing scheme of the binary beside its version, written as its trailer.
 
 - (e) When no commit of the history records a scheme and more pins drift than hold, as a scheme change leaves them, `check` prints the same steps once, before its findings, saying that the history records no scheme.
+
+- (f) The steps name each part of the scheme that moved, with its version in the history and in this binary.

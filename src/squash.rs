@@ -169,10 +169,10 @@ fn dangling_pointers(
         .collect();
     let mut out = Vec::new();
     for ptr in scan.pointers.iter().chain(&scan.mentions) {
+        // § b73qzqyt9.b@gnpfg
         let Target::Stable { id, letter } = &ptr.target else {
             continue;
         };
-        // § b73qzqyt9.b@gnpfg
         let law = current.get(id.as_str()).copied().unwrap_or(id);
         let removed = dropped_laws.contains(law)
             || letter

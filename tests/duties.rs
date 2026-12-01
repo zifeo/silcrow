@@ -171,6 +171,43 @@ fn a_test_markers_rule_sets_the_value_for_the_test_files_it_matches() {
         ));
 }
 
+/// A line that opens like a marker inside a YAML block scalar, a string or a heredoc is text to
+/// its grammar, so it fails `check` named by its line instead of pinning nothing.
+#[test]
+fn a_marker_inside_a_string_fails_naming_its_line() {
+    let dir = tree("", "src/fee.rs");
+    let id = law_id(dir.path());
+    run(dir.path(), &["check"]).success();
+    let cases = [
+        (
+            "ci/vector.yaml",
+            format!("x: |\n  # § {id}@abcde\n  .a = 1\n  # § end {id}\n"),
+            2,
+        ),
+        (
+            "app/fee.py",
+            format!("FIXTURE = \"\"\"\n# § {id}\nx = 1\n\"\"\"\n"),
+            2,
+        ),
+        ("bin/fee.sh", format!("cat <<'EOF'\n# § {id}\nEOF\n"), 2),
+        (
+            "web/fee.ts",
+            format!("export const t = `\n// § {id}\n`;\n"),
+            2,
+        ),
+    ];
+    for (rel, text, line) in &cases {
+        write(dir.path(), rel, text);
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "{rel}:{line}: this line opens like a marker inside a string"
+            )));
+        fs::remove_file(dir.path().join(rel)).unwrap();
+    }
+    run(dir.path(), &["check"]).success();
+}
+
 #[test]
 fn a_marker_in_markdown_outside_docs_fails() {
     for doc in ["docs/architecture.md", "README.md", "notes/design.markdown"] {

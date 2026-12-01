@@ -179,13 +179,13 @@ pub fn run(root: &Path, range: Option<&str>, since: Option<&str>, json: bool) ->
 }
 
 fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
-    // § bx4hdwv3s@k8fcv
+    // § bx4hdwv3s@gqsx4
     let since_arg = since.map(|date| format!("--since={date}"));
     let mut args = vec![
         "--first-parent",
         "--diff-merges=first-parent",
         "--relative",
-        "--format=%x01%H%x00%P%x00%cd%x00%(trailers:key=Silcrow-Op,valueonly,separator=%x20)%x00%(trailers:key=Silcrow-Scheme,valueonly,separator=%x20)",
+        "--format=%x01%H%x00%P%x00%cd%x00%(trailers:key=Silcrow-Op,valueonly,separator=%x20)%x00%(trailers:key=Silcrow-Scheme,valueonly,separator=%x1f)",
         "--date=format:%G-W%V",
     ];
     args.extend(since_arg.as_deref());
@@ -200,7 +200,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
             .iter()
             .zip(weigh_all(root, &project, &TestPaths::at(root)?, &commits)?)
     {
-        // § bx4hdwv3s.c@xej53
+        // § bx4hdwv3s.c@j3tfx
         let week = weeks.entry(commit.week.clone()).or_default();
         week.commits += 1;
         week.governed += usize::from(facts.governed);
@@ -216,7 +216,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
         renamed.extend(facts.renamed);
         repins.extend(facts.repins);
     }
-    // § bx4hdwv3s.e@3w26d
+    // § bx4hdwv3s.e@28737
     let current = |addr: &MarkerAddr| {
         let mut addr = addr.clone();
         // A remint never names an id twice, and the bound guards a hand-written cycle.
@@ -233,7 +233,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
     let mut touched: BTreeSet<(String, Option<String>)> = BTreeSet::new();
     for repin in &repins {
         let addr = current(&repin.addr);
-        // § bx4hdwv3s.b@570qr
+        // § bx4hdwv3s.b@z3w6h
         let counts = addresses.entry(addr.display()).or_default();
         counts.causes.add(repin.cause);
         counts.with_test += usize::from(repin.with_test);
@@ -438,7 +438,9 @@ fn weigh(
         let parse = |side: usize, text: &Option<String>| {
             let path = patch.paths[side].as_ref()?;
             let text = text.as_ref().filter(|t| t.contains('§'))?;
-            Some(CodeFile::new(PathBuf::from(path), text.clone()))
+            // silcrow:skip
+            let file = CodeFile::new(PathBuf::from(path), text.clone());
+            Some(file)
         };
         let files = [parse(0, &old), parse(1, &new)];
         touched.push(Touched {
@@ -477,7 +479,7 @@ fn weigh(
                 continue;
             };
             let tests = code.cfg_test_rows();
-            // § one kwxna1ebv.c@q1k7a
+            // § kwxna1ebv.c@qjkty
             let in_tests = test_paths.holds(Path::new(path));
             for row in span::marker_rows(&code.rel, &code.text, code.tree()) {
                 if !file.patch.lines[side].contains(&(row.idx + 1)) {
@@ -493,6 +495,7 @@ fn weigh(
                     });
                 }
             }
+            // § end kwxna1ebv.c
         }
     }
     let [removed, added] = changed;
@@ -506,7 +509,7 @@ fn weigh(
     let mut moved: Vec<(&String, &Pin)> = Vec::new();
     for (address, pins) in &added {
         let before = removed.get(address).map_or(0, Vec::len);
-        // § bx4hdwv3s.c@fd154
+        // § bx4hdwv3s.c@nftkd
         facts.markers_added += pins.len().saturating_sub(before);
         // § end bx4hdwv3s.c
         let old = digests(removed.get(address));
@@ -536,7 +539,7 @@ fn weigh(
     if repinned.is_empty() {
         return Ok(facts);
     }
-    // § bx4hdwv3s.a@z84g7
+    // § bx4hdwv3s.a@mx79n
     let scheme = crate::log::scheme_changed(root, &commit.sha, &commit.op, &commit.scheme)?;
     let needs_trees = !scheme && repinned.iter().any(|(old, new)| old.addr.id == new.addr.id);
     let trees = match (needs_trees, &commit.parent) {
@@ -550,6 +553,22 @@ fn weigh(
         }
         _ => None,
     };
+    // § bx4hdwv3s.aa@d7efb
+    let recorded = match (&trees, &commit.parent) {
+        (Some(_), Some(parent)) => Some((
+            crate::hook::recorded_scheme_at(root, parent)?,
+            crate::hook::recorded_scheme_at(root, &commit.sha)?,
+        )),
+        _ => None,
+    };
+    let reschemed = |pin: &Pin| match &recorded {
+        Some((Some(before), Some(after))) => !before
+            .moved(after, &crate::scheme::parts_of(Path::new(&pin.path)))
+            .is_empty(),
+        Some((None, Some(_))) => true,
+        _ => false,
+    };
+    // § end bx4hdwv3s.aa
     let text_of = |pin: &Pin, side: usize| {
         touched
             .iter()
@@ -572,6 +591,10 @@ fn weigh(
                     _ => Cause::Unread,
                 }
             }
+        };
+        let cause = match cause {
+            Cause::Other if reschemed(new) => Cause::Remint,
+            cause => cause,
         };
         // § end bx4hdwv3s.a
         let with_test = !scheme && tested(&key(&new.addr), &new.addr, &moved, &removed, &key);

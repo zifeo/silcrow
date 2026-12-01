@@ -967,12 +967,13 @@ fn mask_agents_block(path: &Path, text: &str, mask: &mut [bool]) {
 }
 
 pub(crate) fn extract_mentions(path: &Path, text: &str, scan: &mut Scan) {
-    // § mwneg21bd.c@2f8kh
+    // § mwneg21bd.c@bdfd3
     let lines: Vec<&str> = text.lines().collect();
     let mut fence = marker::fenced_lines(true, text);
     mask_agents_block(path, text, &mut fence);
     let mdx = marker::Dialect::of(path) == marker::Dialect::Mdx;
     for (idx, line) in lines.iter().enumerate() {
+        // § szrkbrw70.b@apxdz
         let pointer = marker::is_pointer_line(line);
         let opened = line.trim_start();
         let comment = opened.starts_with("<!--") || (mdx && opened.starts_with("{/*"));
@@ -980,7 +981,6 @@ pub(crate) fn extract_mentions(path: &Path, text: &str, scan: &mut Scan) {
             continue;
         }
         let unquoted = mask_inline_code(line);
-        // § szrkbrw70.b@apxdz
         for caps in QUALIFIED_RE.captures_iter(&unquoted) {
             let id = hash::normalise_id(&caps[2]);
             scan.mentions.push(Pointer {
@@ -1014,7 +1014,7 @@ pub(crate) fn extract_mentions(path: &Path, text: &str, scan: &mut Scan) {
 /// `text` with every marker, end and mention id, and every digest, in canonical form: what
 /// `fix` writes for a pointer read through case or a Crockford homoglyph.
 pub fn canonical_pointers(markdown: bool, text: &str) -> String {
-    // § n71fgy5xw.b@dyp2f
+    // § n71fgy5xw.b@jgtx7
     let fenced = marker::fenced_lines(markdown, text);
     let mut out = String::with_capacity(text.len());
     for (idx, line) in text.split_inclusive('\n').enumerate() {

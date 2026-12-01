@@ -60,7 +60,7 @@ pub fn run(
     paths: &[String],
     json: bool,
 ) -> Result<()> {
-    // § k40z0sght@qe42t
+    // § k40z0sght@5at5f
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;

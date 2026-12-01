@@ -164,7 +164,7 @@ impl Dialect {
         match self {
             // In code `{/*` opens a JSX expression around a comment, not a comment.
             Dialect::Code => !wrapper.starts_with("{/*"),
-            // § one xs2e8kj86.m@8rhfq
+            // § one xs2e8kj86.m@q30j9
             Dialect::Jsx => true,
             // A line that opens with `#` there is a heading.
             Dialect::Markdown => wrapper.starts_with("<!--"),
@@ -515,10 +515,19 @@ pub fn is_markdown(path: &std::path::Path) -> bool {
 /// The 0-based lines of a markdown text inside a code fence, fence lines included, or inside
 /// an indented code block. A text that is not markdown has none.
 pub fn fenced_lines(markdown: bool, text: &str) -> Vec<bool> {
-    let lines: Vec<&str> = text.lines().collect();
     if !markdown {
-        return vec![false; lines.len()];
+        return vec![false; text.lines().count()];
     }
+    // The scan, the form checks and the code file of one markdown file each ask, on threads
+    // of their own, and each answer is a parse.
+    static FENCED: crate::par::Shared<Vec<bool>> = std::sync::OnceLock::new();
+    crate::par::shared(&FENCED, blake3::hash(text.as_bytes()), || {
+        markdown_fenced_lines(text)
+    })
+}
+
+fn markdown_fenced_lines(text: &str) -> Vec<bool> {
+    let lines: Vec<&str> = text.lines().collect();
     let mut out = crate::parse::fence_mask(&lines);
     for row in crate::span_lang::indented_code_lines(text) {
         if let Some(line) = out.get_mut(row) {
@@ -532,7 +541,7 @@ pub fn fenced_lines(markdown: bool, text: &str) -> Vec<bool> {
 /// in markdown a line inside a code fence, and a line whose comment its dialect does not read
 /// a marker in, since `# § id` there is a heading, and in code a line that opens with `{/*`.
 pub fn unmarked_lines(dialect: Dialect, text: &str) -> Vec<bool> {
-    // § xs2e8kj86@8vcdc
+    // § xs2e8kj86@684h3
     let mut out = fenced_lines(dialect.is_markdown(), text);
     for (idx, line) in text.lines().enumerate() {
         out[idx] |= !dialect.opens_with(line.trim_start_matches('\u{feff}').trim_start());
@@ -687,13 +696,7 @@ mod tests {
 
     #[test]
     fn an_end_on_a_one_marker_pairs_with_nothing() {
-        let ends = explicit_ends(
-            false,
-            "// § one c2ptr2t4v
-x
-// § end c2ptr2t4v
-",
-        );
+        let ends = explicit_ends(false, "// § one c2ptr2t4v\nx\n// § end c2ptr2t4v\n");
         assert!(ends.pairs.is_empty());
         assert_eq!(ends.on_one, vec![(2, "c2ptr2t4v".to_string())]);
     }

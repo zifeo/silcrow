@@ -177,9 +177,19 @@ impl Workspace {
     }
 
     pub fn law_scans(&self, own: &str) -> Result<LawScans> {
+        self.law_scans_of(own, |_| true)
+    }
+
+    /// The scans `law_scans` reads, of the projects `read` keeps alone: every other project
+    /// keeps its key with an empty scan, so its notes are never read.
+    pub fn law_scans_of(&self, own: &str, read: impl Fn(&str) -> bool) -> Result<LawScans> {
         let mut scans = BTreeMap::new();
         for project in self.projects.iter().filter(|project| project.key != own) {
-            scans.insert(project.key.clone(), scan_laws(&project.dir)?);
+            let scan = match read(&project.key) {
+                true => scan_laws(&project.dir)?,
+                false => Scan::default(),
+            };
+            scans.insert(project.key.clone(), scan);
         }
         Ok(LawScans {
             own: own.to_string(),
@@ -221,6 +231,7 @@ fn collect_projects(
         });
     }
     for entry in std::fs::read_dir(dir)? {
+        // § r4dndth75.g@q94k5
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
             continue;
@@ -230,7 +241,6 @@ fn collect_projects(
             continue;
         }
         let nested_repo = path.join(".git").exists();
-        // § r4dndth75.g@q94k5
         if nested_repo && !PROJECTPATH_RE.is_match(&relative_key(root, &path)?) {
             continue;
         }

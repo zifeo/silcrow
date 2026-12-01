@@ -26,7 +26,7 @@ pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
 /// Checks a merge as the index holds it before git commits it: a failing merge into a shared
 /// branch is refused, and one into a branch that is not shared warned on, as `pre-commit` does.
 fn pre_merge_commit(ws: &Workspace) -> Result<()> {
-    // § kehczgymw.a@nh29n
+    // § kehczgymw.a@mvsc6
     let index = IndexTree::export(&ws.root)?;
     let outcome = check_index(ws, &index);
     index.remove()?;
@@ -128,7 +128,7 @@ fn commit_passes(ws: &Workspace, rev: &str) -> Result<bool> {
 }
 
 fn pre_commit(ws: &Workspace) -> Result<()> {
-    // § gyhzk1qye.c@e714j
+    // § gyhzk1qye.c@ymxxv
     let staged = staged_paths(&ws.root)?;
     let index = IndexTree::export(&ws.root)?;
     let outcome = fix_and_check_index(ws, &index, &staged);
@@ -177,7 +177,7 @@ fn failed(ws: &Workspace) -> Result<(Outcome, &'static str)> {
 /// Fixes the index copy, carries each rewrite into the index and the worktree, then checks
 /// the copy: the tree the commit records.
 fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Outcome> {
-    // § gyhzk1qye.d@qsj7v
+    // § gyhzk1qye.d@81ddh
     let copy = index_workspace(ws, index)?;
     let unstaged = unstaged_projects(ws, &copy);
     if !unstaged.is_empty() {
@@ -355,7 +355,7 @@ fn staged_harness(ws: &Workspace, copy: &Workspace) -> Result<Vec<String>> {
 /// Each marker or end in a file outside every project, which no project checks. A workspace
 /// with no project has Silcrow installed nowhere, so it has none.
 pub fn stray_markers(ws: &Workspace) -> Result<Vec<String>> {
-    // § r4dndth75.e@cn6wy
+    // § r4dndth75.e@bxwhx
     let mut out = Vec::new();
     if ws.projects.is_empty() {
         return Ok(out);
@@ -812,7 +812,7 @@ fn select_genealogy_ids(
 }
 
 fn commit_msg(root: &Path, args: &[String]) -> Result<()> {
-    // § k2xswz12t.a@zk6zb
+    // § k2xswz12t.a@11yg4
     let Some(msg_path) = args.first() else {
         return Ok(());
     };
@@ -823,7 +823,7 @@ fn commit_msg(root: &Path, args: &[String]) -> Result<()> {
     if staged.is_empty() {
         return Ok(());
     }
-    // § gyhzk1qye.d@e5by9
+    // § gyhzk1qye.d@e3bvg
     // The commit records the index, so the laws it names are read there, not in the worktree.
     let index = IndexTree::export(root)?;
     let named = staged_law_ids(&index.dir, &staged).and_then(|ids| declared_only(&index.dir, ids));
@@ -834,10 +834,10 @@ fn commit_msg(root: &Path, args: &[String]) -> Result<()> {
     }
     // § end k2xswz12t.c
     let recorded = recorded_scheme(root)?;
-    let current = crate::scheme::BINARY_VERSION;
-    // § k2xswz12t.b@xz8xf
-    let alone = match recorded {
-        Some(scheme) if scheme != current => {
+    let current = crate::scheme::Scheme::binary();
+    // § k2xswz12t.b@5989m
+    let alone = match &recorded {
+        Some(scheme) if *scheme != current => {
             let alone = only_minted_tokens_staged(root)?;
             if !alone {
                 eprintln!(
@@ -849,7 +849,7 @@ fn commit_msg(root: &Path, args: &[String]) -> Result<()> {
         _ => false,
     };
     // § end k2xswz12t.b
-    let trailers = scheme_trailers(recorded, current, alone, &body);
+    let trailers = scheme_trailers(recorded.as_ref(), &current, alone, &body);
     if trailers.is_empty() {
         return Ok(());
     }
@@ -863,13 +863,18 @@ fn commit_msg(root: &Path, args: &[String]) -> Result<()> {
 
 /// The trailers that record the scheme: the scheme whenever it differs from the one git
 /// recorded, beside the mark when the change is a remint alone.
-fn scheme_trailers(recorded: Option<u32>, current: u32, remint: bool, body: &str) -> Vec<String> {
-    // § k2xswz12t.a@p84z0
+fn scheme_trailers(
+    recorded: Option<&crate::scheme::Scheme>,
+    current: &crate::scheme::Scheme,
+    remint: bool,
+    body: &str,
+) -> Vec<String> {
+    // § k2xswz12t.a@p26wq
     if body.contains("Silcrow-Scheme:") || recorded == Some(current) {
         return Vec::new();
     }
     let mut out = Vec::new();
-    // § k2xswz12t.b@p88ab
+    // § k2xswz12t.b@wdzd9
     if recorded.is_some() && remint && !body.contains("Silcrow-Op:") {
         out.push("Silcrow-Op: remint".to_string());
     }
@@ -929,13 +934,13 @@ pub fn only_minted_tokens(diff: &str) -> bool {
     gone == came
 }
 
-fn recorded_scheme(root: &Path) -> Result<Option<u32>> {
+fn recorded_scheme(root: &Path) -> Result<Option<crate::scheme::Scheme>> {
     recorded_scheme_at(root, "HEAD")
 }
 
 /// The scheme of the last commit in the history of `rev` that carries `Silcrow-Scheme`.
-pub fn recorded_scheme_at(root: &Path, rev: &str) -> Result<Option<u32>> {
-    // § k2xswz12t.a@fvqn4
+pub fn recorded_scheme_at(root: &Path, rev: &str) -> Result<Option<crate::scheme::Scheme>> {
+    // § k2xswz12t.a@3yyrx
     let born = crate::workspace::git(root)
         .args(["rev-parse", "--verify", "-q", rev])
         .output()?;
@@ -963,11 +968,7 @@ pub fn recorded_scheme_at(root: &Path, rev: &str) -> Result<Option<u32>> {
     else {
         return Ok(None);
     };
-    let value = value.trim();
-    match value.parse() {
-        Ok(n) => Ok(Some(n)),
-        Err(_) => bail!("Silcrow-Scheme trailer `{value}` is not a scheme number"),
-    }
+    crate::scheme::Scheme::parse(value).map(Some)
 }
 
 /// The ids the staged files name, read from `index`, the index written out.
@@ -1025,7 +1026,7 @@ pub fn script(root: &Path, event: &str) -> String {
 /// is the index tree a hook writes inside the git directory. A linked worktree's `.git` is a
 /// file, and its hooks are those of the common git directory.
 pub fn hooks_dir(root: &Path) -> Result<Option<PathBuf>> {
-    // § gyhzk1qye.a@r5d65
+    // § gyhzk1qye.a@46j8d
     let dot_git = root.join(".git");
     if !dot_git.exists() {
         return Ok(None);
@@ -1074,8 +1075,61 @@ const EVENTS: [&str; 6] = [
     "pre-push",
 ];
 
-/// The line a hook of another tool adds to run Silcrow on `event`.
-fn call_line(root: &Path, event: &str) -> String {
+/// What manages the git hooks of the repository at `root`, if anything does: a `core.hooksPath`,
+/// a `hook.*` git config entry, or a file of the hooks directory that a hook manager wrote and
+/// that is not the copy of the git template. Silcrow then writes no hook of its own.
+pub fn hook_manager(root: &Path) -> Result<Option<String>> {
+    // § hqv22s05t.fa@jx21y
+    let path = git_line(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
+    if !path.is_empty() {
+        return Ok(Some(format!("`core.hooksPath` ({path})")));
+    }
+    let out = crate::workspace::git(root)
+        .args(["config", "--name-only", "--get-regexp", r"^hook\."])
+        .output()?;
+    let entry = String::from_utf8_lossy(&out.stdout);
+    if let Some(name) = entry.lines().next() {
+        return Ok(Some(format!("the git config entry `{name}`")));
+    }
+    let Some(dir) = hooks_dir(root)? else {
+        return Ok(None);
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(None);
+    };
+    let mut hooks: Vec<PathBuf> = entries
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "sample"))
+        .collect();
+    hooks.sort();
+    Ok(hooks.into_iter().find_map(|path| {
+        if template_copy(root, &path).is_some() {
+            return None;
+        }
+        let tool = manager_wrote(&std::fs::read(&path).ok()?)?;
+        let shown = path.strip_prefix(root).unwrap_or(&path);
+        Some(format!("{tool} (`{}`)", shown.display()))
+    }))
+}
+
+/// The hook manager that wrote a hook whose text is `text`, among those Silcrow knows.
+fn manager_wrote(text: &[u8]) -> Option<&'static str> {
+    // § hqv22s05t.c@8bjbw
+    let text = String::from_utf8_lossy(text);
+    [
+        ("\"${HK:-1}\"", "hk"),
+        ("husky", "husky"),
+        ("lefthook", "lefthook"),
+        ("pre-commit.com", "pre-commit"),
+        ("pre_commit", "pre-commit"),
+    ]
+    .into_iter()
+    .find(|(needle, _)| text.contains(needle))
+    .map(|(_, tool)| tool)
+}
+
+/// The line `silcrow hook <event> "$@"` to add where a manager runs the hook of `event`.
+pub fn call_line(root: &Path, event: &str) -> String {
     let script = script(root, event);
     let exec = script.lines().last().unwrap_or_default();
     exec.replacen("exec ", "", 1)
@@ -1130,7 +1184,7 @@ fn hook_state(root: &Path, path: &Path, event: &str) -> HookState {
 /// Hooks whose script differs from the one this binary writes, each with the line
 /// `silcrow hook <event> "$@"` to add to it when another tool wrote it.
 pub fn drift(root: &Path) -> Result<Vec<(PathBuf, Option<String>)>> {
-    // § gyhzk1qye.a@fde27
+    // § gyhzk1qye.a@rpfs8
     let Some(dir) = hooks_dir(root)? else {
         return Ok(Vec::new());
     };
@@ -1161,32 +1215,22 @@ pub fn installed(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// Where a hook Silcrow did not write came from, and what to do with it: the copy of the git
-/// template `git init` made, which a person may delete, or the file of a hook manager it knows.
+/// template `git init` made, which a person may delete. The file of a hook manager names that
+/// manager through `hook_manager`.
 pub fn foreign_origin(root: &Path, path: &Path) -> Option<String> {
-    // § hqv22s05t.c@nh2nh
-    let text = std::fs::read(path).ok()?;
-    let event = path.file_name()?.to_str()?;
-    if let Some(dir) = template_dir(root) {
-        if std::fs::read(dir.join("hooks").join(event)).ok().as_deref() == Some(text.as_slice()) {
-            return Some(format!(
-                "it is the copy of `{}` that `git init` made from your git template, not a hook of this repository: delete it and run `silcrow install` again to write Silcrow's, or add the line to keep both",
-                dir.join("hooks").join(event).display()
-            ));
-        }
-    }
-    let text = String::from_utf8_lossy(&text);
-    let tool = [
-        ("husky", "husky"),
-        ("lefthook", "lefthook"),
-        ("pre-commit.com", "pre-commit"),
-        ("pre_commit", "pre-commit"),
-    ]
-    .into_iter()
-    .find(|(needle, _)| text.contains(needle))?
-    .1;
+    // § hqv22s05t.c@xx2am
+    let template = template_copy(root, path)?;
     Some(format!(
-        "{tool} wrote it: add the line where {tool} runs your hooks"
+        "it is the copy of `{}` that `git init` made from your git template, not a hook of this repository: delete it and run `silcrow install` again to write Silcrow's, or add the line to keep both",
+        template.display()
     ))
+}
+
+/// The hook of the git template that the file at `path` is the copy of, byte for byte.
+fn template_copy(root: &Path, path: &Path) -> Option<PathBuf> {
+    let text = std::fs::read(path).ok()?;
+    let template = template_dir(root)?.join("hooks").join(path.file_name()?);
+    (std::fs::read(&template).ok()? == text).then_some(template)
 }
 
 /// The template directory `git init` copies hooks from: `GIT_TEMPLATE_DIR`, else
@@ -1268,7 +1312,7 @@ pub fn main_checkout(root: &Path) -> Result<Option<PathBuf>> {
 /// Writes each hook that is missing or Silcrow's own, then fails on each hook another tool
 /// wrote. A linked worktree leaves the hooks it shares to the main checkout.
 pub fn install(root: &Path, dry_run: bool) -> Result<()> {
-    // § gyhzk1qye.c@xp76r
+    // § gyhzk1qye.c@f9wgh
     let Some(dir) = hooks_dir(root)? else {
         return Ok(());
     };
@@ -1281,9 +1325,30 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
         return Ok(());
     }
     // § end hqv22s05t.e
+    // § hqv22s05t.f@f3wxc
+    if let Some(manager) = hook_manager(root)? {
+        let lines: Vec<String> = EVENTS
+            .iter()
+            .filter(|event| {
+                !matches!(
+                    hook_state(root, &dir.join(event), event),
+                    HookState::Current
+                )
+            })
+            .map(|event| format!("  {event}: {}", call_line(root, event)))
+            .collect();
+        if lines.is_empty() {
+            return Ok(());
+        }
+        bail!(
+            "{manager} manages this repository's git hooks, so `silcrow install` writes none of its own. Add each line to the hook of its event where {manager} runs it, and let `silcrow check --all` in CI be the gate:\n{}",
+            lines.join("\n")
+        );
+    }
+    // § end hqv22s05t.f
     for event in EVENTS {
+        // § hqv22s05t.a@s3jr0
         let path = dir.join(event);
-        // § hqv22s05t.a@wq0nf
         let HookState::Write(old) = hook_state(root, &path, event) else {
             continue;
         };
@@ -1402,7 +1467,10 @@ mod tests {
         commit_msg(dir.path(), &[msg.to_string_lossy().into_owned()]).unwrap();
         assert_eq!(
             std::fs::read_to_string(&msg).unwrap(),
-            format!("law\n\nSilcrow-Scheme: {}\n", crate::scheme::BINARY_VERSION)
+            format!(
+                "law\n\nSilcrow-Scheme: {}\n",
+                crate::scheme::Scheme::binary()
+            )
         );
     }
 
@@ -1452,7 +1520,7 @@ mod tests {
         );
         git(&["add", "."]);
         write("src/lib.rs", "fn f() {\n    go();\n}\n");
-        let current = crate::scheme::BINARY_VERSION;
+        let current = crate::scheme::Scheme::binary();
         assert_eq!(trailers("code\n"), format!("\nSilcrow-Scheme: {current}\n"));
         write(
             "src/lib.rs",
@@ -1478,24 +1546,33 @@ mod tests {
 
     #[test]
     fn a_scheme_that_differs_from_the_record_is_a_remint() {
+        let s = |value: &str| crate::scheme::Scheme::parse(value).unwrap();
+        let (four, five) = (s("4"), s("5"));
         assert_eq!(
-            scheme_trailers(Some(4), 5, true, "upgrade\n"),
+            scheme_trailers(Some(&four), &five, true, "upgrade\n"),
             vec!["Silcrow-Op: remint", "Silcrow-Scheme: 5"]
         );
         assert_eq!(
-            scheme_trailers(Some(4), 5, false, "upgrade and edit\n"),
+            scheme_trailers(Some(&four), &five, false, "upgrade and edit\n"),
             vec!["Silcrow-Scheme: 5"]
         );
-        assert!(scheme_trailers(Some(5), 5, true, "edit\n").is_empty());
+        assert!(scheme_trailers(Some(&five), &five, true, "edit\n").is_empty());
         assert_eq!(
-            scheme_trailers(None, 5, false, "first\n"),
+            scheme_trailers(None, &five, false, "first\n"),
             vec!["Silcrow-Scheme: 5"]
         );
         assert_eq!(
-            scheme_trailers(Some(4), 5, true, "upgrade\n\nSilcrow-Op: remint\n"),
+            scheme_trailers(Some(&four), &five, true, "upgrade\n\nSilcrow-Op: remint\n"),
             vec!["Silcrow-Scheme: 5"]
         );
-        assert!(scheme_trailers(Some(4), 5, true, "x\n\nSilcrow-Scheme: 4\n").is_empty());
+        assert!(scheme_trailers(Some(&four), &five, true, "x\n\nSilcrow-Scheme: 4\n").is_empty());
+        // One part bumped alone is a scheme change, recorded by the part that moved.
+        let yaml = s("5 yaml=6");
+        assert_eq!(
+            scheme_trailers(Some(&five), &yaml, true, "upgrade\n"),
+            vec!["Silcrow-Op: remint", "Silcrow-Scheme: 5 yaml=6"]
+        );
+        assert!(scheme_trailers(Some(&s("5 yaml=6")), &yaml, true, "edit\n").is_empty());
     }
 
     #[test]
@@ -1528,7 +1605,8 @@ mod tests {
             "remint\n\nSilcrow-Op: remint\nSilcrow-Scheme: 4",
         ]);
         git(&["commit", "-q", "--allow-empty", "-m", "edit"]);
-        assert_eq!(recorded_scheme(dir.path()).unwrap(), Some(4));
+        let s = |value: &str| Some(crate::scheme::Scheme::parse(value).unwrap());
+        assert_eq!(recorded_scheme(dir.path()).unwrap(), s("4"));
         git(&[
             "commit",
             "-q",
@@ -1536,7 +1614,38 @@ mod tests {
             "-m",
             "remint\n\nSilcrow-Scheme: 5",
         ]);
-        assert_eq!(recorded_scheme(dir.path()).unwrap(), Some(5));
+        assert_eq!(recorded_scheme(dir.path()).unwrap(), s("5"));
+        // A history that mixes the single number and parts reads its last trailer.
+        git(&[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "remint\n\nSilcrow-Op: remint\nSilcrow-Scheme: 5 yaml=6 rust=7",
+        ]);
+        git(&["commit", "-q", "--allow-empty", "-m", "edit"]);
+        let mixed = recorded_scheme(dir.path()).unwrap().unwrap();
+        assert_eq!(mixed.to_string(), "5 rust=7 yaml=6");
+        assert_eq!(
+            mixed.moved_all(&crate::scheme::Scheme::parse("5").unwrap()),
+            [("rust", 7, 5), ("yaml", 6, 5)]
+        );
+        git(&[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "pinned by an older release\n\nSilcrow-Scheme: 24",
+        ]);
+        assert_eq!(recorded_scheme(dir.path()).unwrap(), s("24"));
+        git(&[
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x\n\nSilcrow-Scheme: 24 yaml",
+        ]);
+        assert!(recorded_scheme(dir.path()).is_err());
     }
 
     fn scratch_git(dir: &Path) -> impl Fn(&[&str]) -> String + '_ {

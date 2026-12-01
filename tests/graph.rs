@@ -201,7 +201,7 @@ fn diff_reads_a_drifted_pin() {
         .assert()
         .failure()
         .stdout(predicates::str::contains(format!(
-            "then run `silcrow accept {id}.a`"
+            "`silcrow diff --law {id}.a`, then accept it with the other drifts you read"
         )));
     com()
         .current_dir(dir.path())
@@ -483,6 +483,24 @@ fn monorepo() -> tempfile::TempDir {
     git(root, &["add", "."]);
     git(root, &["commit", "--no-verify", "-m", "init"]);
     dir
+}
+
+#[test]
+fn a_check_reads_the_notes_of_another_project_only_when_a_reference_needs_them() {
+    let dir = monorepo();
+    let root = dir.path();
+    let path = root.join("packages/billing/async/docs/decisions/unread.md");
+    fs::write(&path, b"# Unread\n\n\xff\xfe\n").unwrap();
+    run(&root.join("packages/billing"), &["check"]).success();
+    let queue = law_id(root, "packages/billing/async/docs/decisions/queue.md");
+    write(
+        root,
+        "packages/billing/src/once.rs",
+        &format!("pub fn once() {{\n    // § packages/billing/async:{queue}\n    run();\n}}\n"),
+    );
+    run(&root.join("packages/billing"), &["check"])
+        .failure()
+        .stderr(predicates::str::contains("unread.md"));
 }
 
 #[test]
@@ -775,14 +793,17 @@ fn check_prints_the_steps_of_a_scheme_change_once_before_its_findings() {
         ],
     );
     let text = stdout_of(&run(root, &["check"]).failure());
-    let steps =
-        "The history of HEAD records hashing scheme 24, and this binary hashes with scheme 25";
+    let steps = format!(
+        "The history of HEAD records hashing scheme 24, and this binary hashes with scheme {}",
+        binary_scheme()
+    );
+    let steps = steps.as_str();
     assert!(text.starts_with(steps), "{text}");
     assert_eq!(text.matches(steps).count(), 1, "{text}");
     for step in [
         "1. `silcrow fix --remint` rewrites each pin that held under scheme 24",
         "2. Commit that change alone",
-        "3. Read each drift left with `silcrow diff --law <address>`, then accept it with `silcrow accept <address>...`, or with `silcrow accept --drifted` once every drift is read.",
+        "3. Read each drift left with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`, or with `silcrow accept --drifted` once every drift is read.",
     ] {
         assert!(text.contains(step), "{step}: {text}");
     }
@@ -800,7 +821,7 @@ fn check_prints_the_steps_of_a_scheme_change_once_before_its_findings() {
             "--allow-empty",
             "-q",
             "-m",
-            "chore: remint\n\nSilcrow-Scheme: 25",
+            &format!("chore: remint\n\nSilcrow-Scheme: {}", binary_scheme()),
         ],
     );
     assert_eq!(
@@ -1235,6 +1256,63 @@ fn drift_run(dir: &std::path::Path) {
     .unwrap();
 }
 
+/// After a merge, a tree can hold digests a commit wrote under this binary's scheme while the
+/// history of `HEAD` records another, last: a drift there moved by its code, not the scheme.
+/// `check` names what moved since that commit, `fix --remint` says no remint settles it, and
+/// both name one `accept` of every drift.
+#[test]
+fn a_drift_under_a_digest_this_scheme_wrote_names_its_code_and_one_accept() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let msg = format!("init\n\nSilcrow-Scheme: {}", binary_scheme());
+    git(root, &["commit", "--amend", "--no-verify", "-qm", &msg]);
+    let older = "the other side\n\nSilcrow-Scheme: 1";
+    git(
+        root,
+        &["commit", "--allow-empty", "--no-verify", "-qm", older],
+    );
+    git(root, &["checkout", "-qb", "work"]);
+    drift_run(root);
+    git(root, &["commit", "-qam", "merge", "--no-verify"]);
+    let out = stdout_of(&run(root, &["check"]).failure());
+    let line = out
+        .lines()
+        .find(|l| l.contains(&format!("§ {id}.a changed")))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(!line.contains("hashing scheme moved"), "{line}");
+    assert!(
+        line.contains("the commit that wrote its digest under this binary's scheme"),
+        "{line}"
+    );
+    assert!(
+        line.contains(&format!("`silcrow diff --law {id}.a`")),
+        "{line}"
+    );
+    assert!(
+        !line.contains(&format!("run `silcrow accept {id}.a`")),
+        "{line}"
+    );
+    assert!(
+        out.contains(&format!(
+            "accept them in one call: `silcrow accept {id}.a {id}.b`."
+        )),
+        "{out}"
+    );
+    let out = stdout_of(&run(root, &["fix", "--remint", "--write"]).success());
+    assert!(
+        out.contains(&format!("DRIFT src/lib.rs:2: § {id}.a")),
+        "{out}"
+    );
+    assert!(out.contains("which no remint settles"), "{out}");
+    assert!(!out.contains("No pinned span digests to remint"), "{out}");
+    assert!(
+        out.contains(&format!(
+            "accept them in one call: `silcrow accept {id}.a {id}.b`, or `silcrow accept --drifted`"
+        )),
+        "{out}"
+    );
+}
+
 /// `src/lib.rs` with the digest of every marker of `id` cut off.
 fn strip_digests(dir: &std::path::Path, id: &str) -> String {
     read(dir, "src/lib.rs")
@@ -1260,7 +1338,7 @@ fn fix_leaves_a_drifted_bare_marker_to_accept_and_a_comparing_check_names_it() {
             "src/lib.rs:2: § {id}.a is bare, and HEAD pinned it here as @"
         )))
         .stdout(predicates::str::contains(format!(
-            "then run `silcrow accept {id}.a`."
+            "`silcrow diff --law {id}.a`, then accept it with the other drifts you read"
         )))
         .stdout(predicates::str::contains("Run `silcrow fix` to pin it").not());
     run(dir.path(), &["fix", "--write"])
@@ -1291,6 +1369,65 @@ fn fix_leaves_a_drifted_bare_marker_to_accept_and_a_comparing_check_names_it() {
             "src/lib.rs:2: § {id}.a carries @"
         )))
         .stdout(predicates::str::contains("it was re-pinned"));
+}
+
+/// A marker whose digest a merge or a hand removed, over a span that drifted since `HEAD`, is a
+/// drift: `accept --drifted` takes it, with `--path` too, as it takes a pinned one.
+#[test]
+fn accept_drifted_takes_a_bare_marker_that_drifted() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    drift_run(root);
+    write(root, "src/lib.rs", &strip_digests(root, &id));
+    for args in [
+        &["accept", "--drifted", "--path", "src/lib.rs", "--write"][..],
+        &["accept", "--drifted", "--write"][..],
+    ] {
+        let out = stdout_of(&run(root, args).success());
+        for addr in [format!("{id}.a"), format!("{id}.b")] {
+            assert!(out.contains(&format!("§ {addr}\n")), "{out}");
+        }
+        let lib = read(root, "src/lib.rs");
+        assert!(lib.contains(&format!("§ {id}.a@")), "{lib}");
+        assert!(lib.contains(&format!("§ {id}.b@")), "{lib}");
+        run(root, &["check"]).success();
+        write(root, "src/lib.rs", &strip_digests(root, &id));
+    }
+}
+
+/// The one `accept` a report names lists each address once, however many of its markers drifted.
+#[test]
+fn fix_names_each_drifted_address_once_in_its_accept() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    write(
+        root,
+        "src/lib.rs",
+        &read(root, "src/lib.rs").replace(
+            "pub fn extra() {\n",
+            &format!("pub fn extra() {{\n    // § {id}.a\n"),
+        ),
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["commit", "-qam", "two markers", "--no-verify"]);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    write(
+        root,
+        "src/lib.rs",
+        &read(root, "src/lib.rs").replace("    retry();\n}", "    retry(); log();\n}"),
+    );
+    write(root, "src/lib.rs", &strip_digests(root, &id));
+    let out = stdout_of(&run(root, &["fix", "--write"]).failure());
+    assert_eq!(
+        out.matches(&format!("§ {id}.a carried @")).count(),
+        2,
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("`silcrow accept {id}.a {id}.b`,")),
+        "{out}"
+    );
 }
 
 /// A file `git mv` moved keeps the pins `HEAD` held at its old path, so a stripped digest over
@@ -1909,15 +2046,16 @@ fn a_grammar_gap_closed_in_a_function_fails_only_the_pins_that_read_it() {
         )));
 }
 
-/// The scheme this binary implements, as `src/scheme.rs` declares it.
-fn binary_scheme() -> u32 {
-    include_str!("../src/scheme.rs")
-        .split("pub const BINARY_VERSION: u32 = ")
-        .nth(1)
-        .and_then(|rest| rest.split(';').next())
+/// The scheme this binary implements, as `--version` writes it.
+fn binary_scheme() -> String {
+    let out = com().arg("--version").output().unwrap();
+    String::from_utf8(out.stdout)
         .unwrap()
-        .parse()
+        .trim()
+        .rsplit_once("hashing scheme ")
         .unwrap()
+        .1
+        .to_string()
 }
 
 #[test]
@@ -1994,7 +2132,7 @@ fn remint_digests_never_repins_a_drifted_span() {
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "run `silcrow accept {id}.a`"
+            "`silcrow diff --law {id}.a`"
         )));
 }
 
@@ -2073,6 +2211,200 @@ fn with_no_recorded_scheme_every_pin_drifted_prints_the_steps_and_remints() {
     assert!(!out.contains("records a hashing scheme"), "{out}");
 }
 
+/// `closed_tree` with a third clause pinned in a YAML file beside the two Rust pins, committed.
+fn rust_and_yaml_tree() -> (tempfile::TempDir, String) {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let note = read(root, "docs/decisions/graph.md");
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &format!("{note}\n- (c) Deploy with retries.\n"),
+    );
+    write(
+        root,
+        "ci/deploy.yaml",
+        &format!("deploy:\n  # § {id}.c\n  retries: 3\n  image: app\n"),
+    );
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-qm", "deploy"]);
+    (dir, id)
+}
+
+/// Writes every pin of `files` as another release wrote it, committed under the trailer `scheme`.
+fn pinned_under(root: &std::path::Path, files: &[&str], scheme: &str) {
+    for rel in files {
+        let old: String = read(root, rel)
+            .lines()
+            .map(|line| match line.split_once('@') {
+                Some((head, _)) => format!("{head}@00000\n"),
+                None => format!("{line}\n"),
+            })
+            .collect();
+        write(root, rel, &old);
+    }
+    git(
+        root,
+        &[
+            "commit",
+            "--no-verify",
+            "-qam",
+            &format!("pinned by another release\n\nSilcrow-Scheme: {scheme}"),
+        ],
+    );
+}
+
+/// A bump of the YAML part alone moves no Rust pin: the steps name YAML alone, `fix --remint`
+/// rewrites the YAML pin and leaves the Rust pins, here written by no scheme, as they are, and
+/// their drift names no scheme.
+#[test]
+fn a_yaml_bump_alone_remints_only_the_yaml_pins() {
+    let (dir, id) = rust_and_yaml_tree();
+    let root = dir.path();
+    let others: Vec<String> = binary_scheme()
+        .split(' ')
+        .filter(|part| !part.starts_with("yaml="))
+        .map(str::to_string)
+        .collect();
+    let scheme = format!("{} yaml=1", others.join(" "));
+    pinned_under(root, &["src/lib.rs", "ci/deploy.yaml"], &scheme);
+    let out = stdout_of(&run(root, &["check"]).failure());
+    assert!(
+        out.contains(&format!(
+            "records hashing scheme {scheme}, and this binary hashes with scheme {}: the scheme moved for yaml from 1 to ",
+            binary_scheme()
+        )),
+        "{out}"
+    );
+    let yaml = out
+        .lines()
+        .find(|line| line.contains("ci/deploy.yaml"))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(
+        yaml.contains("the hashing scheme moved for yaml from 1 to "),
+        "{yaml}"
+    );
+    let out = stdout_of(&run(root, &["fix", "--remint", "--write"]).success());
+    assert!(out.contains("REMINT-DIGEST ci/deploy.yaml"), "{out}");
+    let reminted = format!("REMINT ci/deploy.yaml:2: § {id}.c was reminted");
+    assert!(out.contains(&reminted), "{out}");
+    assert!(
+        out.contains("byte(s) and 0 followed body(ies) now"),
+        "{out}"
+    );
+    assert!(!out.contains("src/lib.rs"), "{out}");
+    assert!(!read(root, "ci/deploy.yaml").contains("@00000"));
+    assert_eq!(read(root, "src/lib.rs").matches("@00000").count(), 2);
+    let out = stdout_of(&run(root, &["check"]).failure());
+    assert!(!out.contains("ci/deploy.yaml"), "{out}");
+    for clause in ["a", "b"] {
+        let line = out
+            .lines()
+            .find(|line| line.contains(&format!("§ {id}.{clause} changed")))
+            .unwrap_or_else(|| panic!("{out}"));
+        assert!(!line.contains("hashing scheme"), "{line}");
+    }
+    // A check that compares across the remint names the pin it rewrote, with what it reads now.
+    let msg = format!(
+        "remint\n\nSilcrow-Op: remint\nSilcrow-Scheme: {}",
+        binary_scheme()
+    );
+    git(root, &["commit", "--no-verify", "-qam", &msg]);
+    let out = stdout_of(&run(root, &["check", "--base", "HEAD~1"]).failure());
+    assert!(
+        out.contains(&format!("ci/deploy.yaml:2: § {id}.c was reminted")),
+        "{out}"
+    );
+}
+
+/// Every pin hashes the text of its law, so a bump of the Markdown part remints the Rust pins
+/// and the YAML pin alike.
+#[test]
+fn a_markdown_bump_remints_every_pin_whose_law_text_it_reads() {
+    let (dir, id) = rust_and_yaml_tree();
+    let root = dir.path();
+    let scheme = format!("{} md=1", binary_scheme());
+    pinned_under(root, &["src/lib.rs", "ci/deploy.yaml"], &scheme);
+    let out = stdout_of(&run(root, &["check"]).failure());
+    let rust = out
+        .lines()
+        .find(|line| line.contains(&format!("§ {id}.a changed")))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(
+        rust.contains("the hashing scheme moved for md from 1 to "),
+        "{rust}"
+    );
+    run(root, &["fix", "--remint", "--write"])
+        .success()
+        .stdout(predicates::str::contains("DRIFT").not());
+    assert!(!read(root, "src/lib.rs").contains("@00000"));
+    assert!(!read(root, "ci/deploy.yaml").contains("@00000"));
+    run(root, &["check"]).success();
+}
+
+/// The single number older releases wrote reads as every part at that number.
+#[test]
+fn an_old_single_number_trailer_reads_as_every_part_at_that_number() {
+    let (dir, _) = rust_and_yaml_tree();
+    let root = dir.path();
+    pinned_under(root, &["src/lib.rs", "ci/deploy.yaml"], "1");
+    let out = stdout_of(&run(root, &["check"]).failure());
+    assert!(
+        out.starts_with("The history of HEAD records hashing scheme 1,"),
+        "{out}"
+    );
+    let moved = out
+        .lines()
+        .next()
+        .and_then(|line| line.split_once("the scheme moved for "))
+        .unwrap_or_else(|| panic!("{out}"))
+        .1;
+    for part in ["core", "md", "rust", "js", "python", "yaml", "fallback"] {
+        assert!(moved.contains(part), "{part}: {out}");
+    }
+    assert!(moved.contains(" from 1 to "), "{out}");
+    run(root, &["fix", "--remint", "--write"]).success();
+    run(root, &["check"]).success();
+}
+
+/// A history that records the single number first and parts later reads its last trailer: the
+/// Rust pins that the first remint settled stay, the YAML pin a later bump moved remints, and
+/// `log` and `stats --history` read both trailers.
+#[test]
+fn a_mixed_history_reads_its_last_trailer() {
+    let (dir, id) = rust_and_yaml_tree();
+    let root = dir.path();
+    pinned_under(root, &["src/lib.rs", "ci/deploy.yaml"], "1");
+    run(root, &["fix", "--remint", "--write"]).success();
+    git(
+        root,
+        &[
+            "commit",
+            "--no-verify",
+            "-qam",
+            &format!(
+                "remint\n\nSilcrow-Op: remint\nSilcrow-Scheme: {}",
+                binary_scheme()
+            ),
+        ],
+    );
+    run(root, &["check"]).success();
+    let rust = read(root, "src/lib.rs");
+    pinned_under(
+        root,
+        &["ci/deploy.yaml"],
+        &format!("{} yaml=1", binary_scheme()),
+    );
+    let out = stdout_of(&run(root, &["fix", "--remint", "--write"]).success());
+    assert!(out.contains("REMINT-DIGEST ci/deploy.yaml"), "{out}");
+    assert_eq!(read(root, "src/lib.rs"), rust);
+    run(root, &["check"]).success();
+    run(root, &["log", &id]).success();
+    run(root, &["stats", "--history"]).success();
+}
+
 /// A commit that runs no hook, `--no-verify`, a cherry-pick or `git am`, can leave `HEAD` with a
 /// pin that drifted under the scheme that wrote it: `HEAD` alone cannot tell, so a pin whose span
 /// changed after the commit that wrote its digest keeps it, named for `accept`.
@@ -2091,7 +2423,7 @@ fn remint_digests_never_repins_a_span_that_drifted_in_a_commit_with_no_hook() {
     run(root, &["check"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "run `silcrow accept {id}.a`"
+            "`silcrow diff --law {id}.a`"
         )));
 }
 
@@ -2982,7 +3314,7 @@ fn fix_pins_a_go_marker_with_the_fallback_and_check_warns_then_fails_on_an_edit(
     run(root, &["check"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "run `silcrow accept {id}.a`"
+            "`silcrow diff --law {id}.a`"
         )));
     run(root, &["accept", &format!("{id}.a"), "--write"]).success();
     run(root, &["check"]).success();
@@ -3029,7 +3361,7 @@ fn accept_repins_a_scala_fallback_pin() {
     run(root, &["check"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "run `silcrow accept {id}.a`"
+            "`silcrow diff --law {id}.a`"
         )));
     run(root, &["accept", &format!("{id}.a"), "--write"])
         .success()
@@ -3556,7 +3888,7 @@ fn accept_of_an_alias_clause_that_check_names_re_pins_it_under_its_spelling() {
             "§ {old}.a changed since its pin @aaaaa"
         )))
         .stdout(predicates::str::contains(format!(
-            "run `silcrow accept {old}.a`"
+            "`silcrow diff --law {old}.a`"
         )));
     run(root, &["accept", &format!("{old}.a"), "--write"])
         .success()
@@ -4295,19 +4627,33 @@ fn tree_with_a_marker_in_a_string() -> (tempfile::TempDir, String) {
         "src/lib.rs",
         &format!("{lib}\npub fn sample() -> &'static str {{\n    r\"\n// § {id}.a@aaaaa\n// § end {id}.a\n\"\n}}\n"),
     );
-    run(dir.path(), &["check"]).success();
+    fails_on_the_string_alone(dir.path(), &["check"]);
     git(dir.path(), &["commit", "-qam", "sample", "--no-verify"]);
     (dir, id)
 }
 
+/// `check` with `args` fails only on the lines that open like a marker inside a string: they
+/// pin nothing, so no pin drifts or stays bare through them.
+fn fails_on_the_string_alone(root: &std::path::Path, args: &[&str]) {
+    let out = stdout_of(&run(root, args).failure());
+    let errors: Vec<&str> = out.lines().filter(|l| l.contains("ERR ")).collect();
+    assert!(!errors.is_empty(), "{out}");
+    assert!(
+        errors
+            .iter()
+            .all(|l| l.contains("opens like a marker inside a string")),
+        "{out}"
+    );
+}
+
 #[test]
-fn a_marker_line_inside_a_string_is_no_pin_to_a_comparing_check_diff_or_log() {
-    let (dir, id) = tree_with_a_marker_in_a_string();
+fn a_marker_line_inside_a_string_is_no_pin_to_a_comparing_check_or_diff() {
+    let (dir, _) = tree_with_a_marker_in_a_string();
     let root = dir.path();
     git(root, &["checkout", "-q", "-b", "work"]);
     let lib = read(root, "src/lib.rs");
     write(root, "src/lib.rs", &lib.replace("@aaaaa", "@bbbbb"));
-    run(root, &["check", "--base", "main"]).success();
+    fails_on_the_string_alone(root, &["check", "--base", "main"]);
     git(root, &["commit", "-qam", "edit the sample", "--no-verify"]);
     let diff = diff_json(root, &["diff", "main"]);
     assert_eq!(diff["laws"], serde_json::json!([]), "{diff}");
@@ -4323,9 +4669,6 @@ fn a_marker_line_inside_a_string_is_no_pin_to_a_comparing_check_diff_or_log() {
             .contains("bbbbb"),
         "{diff}"
     );
-    run(root, &["log", &id])
-        .success()
-        .stdout(predicates::str::contains("re-pin 0"));
 }
 
 #[test]
@@ -4371,7 +4714,7 @@ fn fix_leaves_a_provisional_reference_inside_a_string() {
     let script = read(root, "src/a.rb");
     assert!(script.contains(&format!("# § {id}.a@")), "{script}");
     assert!(script.contains("y = \"§ +workload\""), "{script}");
-    run(root, &["check"]).success();
+    fails_on_the_string_alone(root, &["check"]);
 }
 
 #[test]
@@ -4463,7 +4806,7 @@ fn fix_never_re_pins_an_edited_span_and_check_still_names_accept() {
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "then run `silcrow accept {id}.a`"
+            "`silcrow diff --law {id}.a`, then accept it with the other drifts you read"
         )));
 }
 
@@ -4517,7 +4860,7 @@ fn a_drift_whose_names_literals_and_calls_read_alike_is_named_as_any_drift() {
     for addr in [format!("{id}.a"), format!("{id}.b")] {
         assert!(
             line(&addr).ends_with(&format!(
-                "Read it against its law or clause with `silcrow diff`, then run `silcrow accept {addr}`."
+                "Read it against its law or clause with `silcrow diff --law {addr}`, then accept it with the other drifts you read, in one `silcrow accept <address>...`."
             )),
             "{out}"
         );

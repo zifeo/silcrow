@@ -58,7 +58,7 @@ pub fn run_drifted(
     label: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
-    // § xnsbksxv6.h@sgach
+    // § xnsbksxv6.h@s9xbk
     let tagged = projects.len() > 1;
     let mut plans = Vec::new();
     for project in projects {
@@ -215,7 +215,7 @@ fn step<'a>(
 /// rewrite every pointer, and keep the published id as an alias anchor in the head.
 /// Then re-pin every marker of the clause.
 fn run_one(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> Result<()> {
-    // § xnsbksxv6.b@wkp59
+    // § xnsbksxv6.b@kcb64
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let law = match step(ws, project, &scan, addr)? {
@@ -378,7 +378,7 @@ fn run_one(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
     if alias {
         println!("  ALIAS {} keeps #{id}", law.loc.path.display());
     }
-    // § z50y8eyxx.e@dj7ve
+    // § z50y8eyxx.e@bvs63
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
@@ -518,7 +518,7 @@ pub(crate) fn sentence_held(
     old: &BTreeMap<String, String>,
     of: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<BTreeSet<(std::path::PathBuf, usize)>> {
-    // § xnsbksxv6.e@bm62e
+    // § xnsbksxv6.e@acjat
     let mut held = span::held_pins(&q.dir, resolve::project_pin_texts(ws, q)?, of)?;
     if !old.is_empty() {
         let texts = span::PinTexts::with_sentences(
@@ -763,10 +763,10 @@ fn write_repins(
     again: &str,
     done: &str,
 ) -> Result<()> {
+    // § xnsbksxv6.f@0qsc2
     for line in &repins.named {
         println!("{line}");
     }
-    // § xnsbksxv6.f@0qsc2
     if repins.plan.writes.is_empty() {
         println!("✓ Every pin of {} already matches.", shown(addrs));
         return Ok(());
@@ -796,7 +796,7 @@ fn plan_lines(
     lines: &BTreeSet<(PathBuf, usize)>,
     mode: Mode,
 ) -> Result<Repins> {
-    // § xnsbksxv6.i@tfnh2
+    // § xnsbksxv6.i@nvbxe
     let root = project.dir.as_path();
     let texts = resolve::project_pin_texts(ws, project)?;
     let of = |p: &MarkerAddr| addrs.contains(&p.display());

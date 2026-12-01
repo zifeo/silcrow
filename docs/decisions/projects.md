@@ -58,6 +58,12 @@ A marker sits on the code that decides its law. When a test marker paid the code
 
 - (c) The follow, the coverage of `stats` and the history of `stats --history` read test code by this one rule.
 
+- (d) In Rust, a function under `#[test]`, or under an attribute whose path ends in `::test`, is test code wherever it sits.
+
+- (e) A Rust `mod <name>;` item compiled only for tests makes test code of the whole file it loads, `<name>.rs` or `<name>/mod.rs` where Rust looks for it or the file its `#[path]` names, and of the files their own `mod` items load.
+
+An out-of-line `#[cfg(test)] mod tests;` read as test code only with a `#[path]`, so a marker in its `#[test]` functions passed under `test-markers="error"`.
+
 ## Qualified references
 
 **§ <a id="szrkbrw70">szrkbrw70</a> A reference to a law of another project qualifies the id with that project's path, `<projectpath>:<id>`, and resolves only in that project.**

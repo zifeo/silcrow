@@ -16,7 +16,7 @@ struct Store {
     dir: PathBuf,
     /// The directory of every build's entries.
     builds: PathBuf,
-    /// The hash of the running binary, so a build never reads what another derived.
+    /// The build of the running binary, so a build never reads what another derived.
     build: blake3::Hash,
     verify: bool,
 }
@@ -28,7 +28,7 @@ const KEPT_BUILDS: usize = 2;
 /// Marks the entries of this build as used now, and removes those of every build but the
 /// `KEPT_BUILDS` other ones a run used last.
 fn drop_other_builds(store: &Store) {
-    // § faq86xmas.h@5c021
+    // § faq86xmas.h@ks4vr
     let used = store.dir.join("used");
     if std::fs::create_dir_all(&store.dir).is_err() || std::fs::write(&used, b"").is_err() {
         return;
@@ -59,11 +59,11 @@ static STORE: OnceLock<Option<Store>> = OnceLock::new();
 static ENTRIES: OnceLock<Mutex<HashMap<blake3::Hash, Arc<Entry>>>> = OnceLock::new();
 
 /// Opens the store of the repository that holds `root`, once per run. A run outside git, one
-/// with `SILCROW_CACHE=off`, and one whose binary cannot be read keep no store.
+/// with `SILCROW_CACHE=off` keep no store.
 pub fn open(root: &Path) {
-    // § faq86xmas.b@zfaf8
+    // § faq86xmas.b@1kbz8
     STORE.get_or_init(|| {
-        // § one faq86xmas.f@t0g4p
+        // § one faq86xmas.f@qz675
         if std::env::var_os("SILCROW_CACHE").is_some_and(|v| v == "off") {
             return None;
         }
@@ -75,8 +75,7 @@ pub fn open(root: &Path) {
             return None;
         }
         let common = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-        let binary = std::fs::read(std::env::current_exe().ok()?).ok()?;
-        let build = blake3::hash(&binary);
+        let build = blake3::Hash::from_hex(env!("SILCROW_BUILD")).expect("build.rs writes a hash");
         let builds = common.join("silcrow").join("cache");
         Some(Store {
             dir: builds.join(&build.to_hex()[..16]),
@@ -109,8 +108,8 @@ impl std::fmt::Debug for Entry {
 /// The entry of the file at `rel` holding `text`, shared by every reader of the run, or none
 /// without a store.
 pub fn entry(rel: &Path, text: &str) -> Option<Arc<Entry>> {
-    // § faq86xmas.a@5vrk5
-    let key = key(&store()?.build, crate::scheme::BINARY_VERSION, rel, text);
+    // § faq86xmas.a@6jsyp
+    let key = key(&store()?.build, rel, text);
     let entries = ENTRIES.get_or_init(Default::default);
     let mut entries = entries.lock().expect("cache entries");
     Some(Arc::clone(entries.entry(key).or_insert_with(|| {
@@ -123,13 +122,12 @@ pub fn entry(rel: &Path, text: &str) -> Option<Arc<Entry>> {
     })))
 }
 
-/// The key of the entry of the file at `rel` holding `text`, read by the binary `build` under
-/// the hashing scheme `scheme`.
-fn key(build: &blake3::Hash, scheme: u32, rel: &Path, text: &str) -> blake3::Hash {
+/// The key of the entry of the file at `rel` holding `text`, read by the build `build`, whose
+/// sources hold the hashing scheme too.
+fn key(build: &blake3::Hash, rel: &Path, text: &str) -> blake3::Hash {
     let mut hasher = blake3::Hasher::new();
     hasher.update(FORMAT);
     hasher.update(build.as_bytes());
-    hasher.update(&scheme.to_le_bytes());
     let rel = rel.to_string_lossy();
     hasher.update(&(rel.len() as u64).to_le_bytes());
     hasher.update(rel.as_bytes());
@@ -243,7 +241,7 @@ const KEPT_UNUSED: std::time::Duration = std::time::Duration::from_secs(7 * 24 *
 /// holds several times what the run used: a file edited many times leaves one entry per text.
 /// An entry another run still reads is derived again by it, which costs it time only.
 fn collect_garbage(store: &Store, live: &HashSet<String>) {
-    // § faq86xmas.h@gmen7
+    // § faq86xmas.h@z0mkx
     let Ok(dirs) = std::fs::read_dir(&store.dir) else {
         return;
     };
@@ -277,7 +275,7 @@ fn collect_garbage(store: &Store, live: &HashSet<String>) {
 /// What an earlier run of this binary left under `name` to start from, which a run only uses
 /// where any start gives the same result, none without a store or such a run.
 pub fn hint(name: &str) -> Option<Vec<u8>> {
-    // § faq86xmas.g@h6rgh
+    // § faq86xmas.g@93m4e
     let store = store()?;
     let key = hint_key(store, name);
     decode(&std::fs::read(hint_path(store, &key)).ok()?, &key)?.remove(name.as_bytes())
@@ -378,25 +376,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_key_moves_with_the_binary_the_scheme_the_path_and_the_text() {
+    fn a_key_moves_with_the_build_the_path_and_the_text() {
         let build = blake3::hash(b"one build");
-        let at = |build: &blake3::Hash, scheme: u32, rel: &str, text: &str| {
-            key(build, scheme, Path::new(rel), text)
-        };
-        let base = at(&build, 25, "src/a.rs", "fn a() {}");
+        let at = |build: &blake3::Hash, rel: &str, text: &str| key(build, Path::new(rel), text);
+        let base = at(&build, "src/a.rs", "fn a() {}");
         assert_ne!(
             base,
-            at(&blake3::hash(b"another build"), 25, "src/a.rs", "fn a() {}")
+            at(&blake3::hash(b"another build"), "src/a.rs", "fn a() {}")
         );
-        assert_ne!(base, at(&build, 26, "src/a.rs", "fn a() {}"));
-        assert_ne!(base, at(&build, 25, "src/b.rs", "fn a() {}"));
-        assert_ne!(base, at(&build, 25, "src/a.rs", "fn b() {}"));
+        assert_ne!(base, at(&build, "src/b.rs", "fn a() {}"));
+        assert_ne!(base, at(&build, "src/a.rs", "fn b() {}"));
         // The path and the text do not run into each other.
-        assert_ne!(
-            at(&build, 25, "src/a.rs", "x"),
-            at(&build, 25, "src/a.r", "sx")
-        );
-        assert_eq!(base, at(&build, 25, "src/a.rs", "fn a() {}"));
+        assert_ne!(at(&build, "src/a.rs", "x"), at(&build, "src/a.r", "sx"));
+        assert_eq!(base, at(&build, "src/a.rs", "fn a() {}"));
     }
 
     #[test]

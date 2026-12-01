@@ -20,17 +20,19 @@ Refunds send money out of the company, so a large one needs a second pair of eye
 
 **§ +target A refund goes back to the payment method the customer paid with.**
 EOF
-cat >src/refunds.ts <<'EOF'
+# A marker inside this heredoc would be text to Bash, so `$m` writes its comment.
+m='// §'
+cat >src/refunds.ts <<EOF
 const LIMIT = 500;
 
 export function canPay(refund: Refund): boolean {
-  // § +second-approval
+  $m +second-approval
   if (refund.amount <= LIMIT) {
     return true;
   }
-  // § +second-approval.a
+  $m +second-approval.a
   const approvers = refund.approvals.filter((who) => !samePerson(who, refund.requestedBy));
-  // § end +second-approval.a
+  $m end +second-approval.a
   return approvers.length >= 1;
 }
 
@@ -39,7 +41,7 @@ function samePerson(a: string, b: string): boolean {
 }
 
 export function refundTarget(order: { paidWith: string }): string {
-  // § +target
+  $m +target
   return order.paidWith;
 }
 EOF

@@ -50,4 +50,6 @@ A pin pairs with its published self inside its file and its named construct. In 
 
 - (k) It prints a summary of the changes it names, counted per law, and of the shared causes of the packet with their `accept` commands, then the `diff --md` packet whenever it holds a law or a change of the block, and appends both to the file `GITHUB_STEP_SUMMARY` names. Its closing list groups the named changes per law.
 
+  - (ka) With `--review-out <file>`, it writes the summary and the packet it appends to `GITHUB_STEP_SUMMARY` to that file, empty when it names no change, so a forge with no job summary, GitLab among them, keeps the packet as an artifact the person who merges opens.
+
 - (l) A law or a clause the point did not hold, a draft aside, is named, and so is a law whose head the tree makes a public promise or makes plain.

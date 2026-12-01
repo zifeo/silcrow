@@ -185,12 +185,13 @@ pub struct Held {
 /// stays the default one: a change of `default-branch` never chooses the comparison it is held
 /// to.
 pub fn held_branch(root: &Path, projects: &[&Path]) -> Result<Held> {
-    // § f46qcnawn.d@x4d5k
+    // § f46qcnawn.d@cv89a
     let named = branch(projects)?;
     require_history(root)?;
+    let head = git(root, &["rev-parse", "--verify", "-q", "HEAD"]).ok();
     let mut held: Option<(String, String)> = None;
     for dir in projects {
-        let Some((before, at)) = unlanded(dir)? else {
+        let Some((before, at)) = unlanded(dir, head.as_deref())? else {
             continue;
         };
         if let Some((other, _)) = held.as_ref().filter(|(other, _)| *other != before) {
@@ -214,39 +215,26 @@ pub fn held_branch(root: &Path, projects: &[&Path]) -> Result<Held> {
 
 /// The oldest change of `default-branch` in the block of the project at `dir`, by the worktree or
 /// by a commit of the first-parent history of `HEAD`, that has not landed: the value before it
-/// and where it was made.
-fn unlanded(dir: &Path) -> Result<Option<(String, String)>> {
+/// and where it was made. `head` is the commit `HEAD` names.
+fn unlanded(dir: &Path, head: Option<&str>) -> Result<Option<(String, String)>> {
     let now = std::fs::read_to_string(dir.join("AGENTS.md"))
         .ok()
         .and_then(|text| crate::scheme::attr_from_agents(&text, "default-branch"));
-    let mut batch = Batch::start(dir)?;
-    let mut value_at = |rev: &str| -> Result<Option<String>> {
-        Ok(match batch.read(&format!("{rev}:./AGENTS.md"))? {
-            Some(object) if object.kind == "blob" => crate::scheme::attr_from_agents(
-                &crate::scheme::at_commit(&String::from_utf8_lossy(&object.body)),
-                "default-branch",
-            ),
-            _ => None,
+    // § faq86xmas.j@pdy9d
+    let kept = head.and_then(|head| {
+        crate::cache::memo(dir, head, &"default-branch history", || {
+            branch_history(dir).ok()
         })
+    });
+    let (at_head, commits) = match kept {
+        Some(history) => history,
+        None => branch_history(dir)?,
     };
-    let mut changes = vec![(None, value_at("HEAD")?, now)];
-    let log = git(
-        dir,
-        &[
-            "log",
-            "--first-parent",
-            "--format=%H",
-            "HEAD",
-            "--",
-            "AGENTS.md",
-        ],
-    )?;
-    for commit in log.lines().filter(|l| !l.is_empty()) {
-        let after = value_at(commit)?;
-        let before = value_at(&format!("{commit}^1"))?;
-        changes.push((Some(commit.to_string()), before, after));
+    // § end faq86xmas.j
+    let mut changes = vec![(None, at_head, now)];
+    for (commit, before, after) in commits {
+        changes.push((Some(commit), before, after));
     }
-    batch.finish()?;
     let mut found = None;
     for (commit, before, after) in changes {
         let Some(before) = before.filter(|before| Some(before) != after.as_ref()) else {
@@ -266,6 +254,47 @@ fn unlanded(dir: &Path) -> Result<Option<(String, String)>> {
     Ok(found)
 }
 
+/// The value of `default-branch` in the block of the project at `dir` at `HEAD`, and each commit
+/// of the first-parent history of `HEAD` that changed that `AGENTS.md`, with the value before it
+/// and after it.
+fn branch_history(dir: &Path) -> Result<BranchHistory> {
+    let mut batch = Batch::start(dir)?;
+    let mut value_at = |rev: &str| -> Result<Option<String>> {
+        Ok(match batch.read(&format!("{rev}:./AGENTS.md"))? {
+            Some(object) if object.kind == "blob" => crate::scheme::attr_from_agents(
+                &crate::scheme::at_commit(&String::from_utf8_lossy(&object.body)),
+                "default-branch",
+            ),
+            _ => None,
+        })
+    };
+    let at_head = value_at("HEAD")?;
+    let log = git(
+        dir,
+        &[
+            "log",
+            "--first-parent",
+            "--format=%H",
+            "HEAD",
+            "--",
+            "AGENTS.md",
+        ],
+    )?;
+    let mut commits = Vec::new();
+    for commit in log.lines().filter(|l| !l.is_empty()) {
+        let after = value_at(commit)?;
+        let before = value_at(&format!("{commit}^1"))?;
+        commits.push((commit.to_string(), before, after));
+    }
+    batch.finish()?;
+    Ok((at_head, commits))
+}
+
+type BranchHistory = (
+    Option<String>,
+    Vec<(String, Option<String>, Option<String>)>,
+);
+
 /// The history reads fail in a shallow clone rather than read a cut history as the whole.
 pub fn require_history(root: &Path) -> Result<()> {
     // § f46qcnawn.e@fysxm
@@ -282,7 +311,7 @@ pub fn require_history(root: &Path) -> Result<()> {
 /// none, whose patch adds a line holding it. A merge combines two trees no digest was written
 /// for, so it never is.
 pub fn written_last(root: &Path, paths: &[PathBuf], pin: &str) -> Result<bool> {
-    // § jed5hb8sa.a@syt3j
+    // § jed5hb8sa.a@6cccv
     let mut args = vec![
         "--literal-pathspecs".to_string(),
         "log".into(),
@@ -607,12 +636,12 @@ pub fn at(root: &Path, base: &str) -> Result<Published> {
 /// The decision notes of the project at `root` as `base` holds them, each path relative to
 /// `root`.
 pub fn notes_at(root: &Path, base: &str) -> Result<Vec<(PathBuf, String)>> {
+    // § jysxdrpj5@fymvk
     let mut git = Batch::start(root)?;
     // A ref that names nothing would read as two absent directories, so it must name a tree.
     if git.read(&format!("{base}^{{tree}}"))?.is_none() {
         bail!("`{base}` names no tree: name a commit, a branch or a tag");
     }
-    // § jysxdrpj5@fymvk
     let agents = match git.read(&format!("{base}:./AGENTS.md"))? {
         Some(object) if object.kind == "blob" => Some(String::from_utf8(object.body)?),
         Some(object) => bail!("{base}:AGENTS.md is not a blob: {}", object.kind),
@@ -739,6 +768,7 @@ fn collect_notes(
     list: &walk::Notes,
     notes: &mut Vec<(PathBuf, String)>,
 ) -> Result<()> {
+    // § r4dndth75.b@sw38f
     if object.kind != "tree" {
         let name = path.to_string_lossy();
         if !list.holds(&path) {
@@ -772,7 +802,6 @@ fn collect_notes(
         rest = &rest[nul + 1 + id_len..];
         entries.push((mode, name, id));
     }
-    // § r4dndth75.b@sw38f
     if !path.as_os_str().is_empty() {
         for (mode, name, id) in &entries {
             if name != "AGENTS.md" || mode == "160000" {

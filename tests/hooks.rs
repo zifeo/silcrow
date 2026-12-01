@@ -247,7 +247,9 @@ fn fix_writes_bare_a_marker_whose_conflict_is_only_its_digest() {
             "{style}: {stdout}"
         );
         assert!(
-            stdout.contains(&format!("then run `silcrow accept {clause}`.")),
+            stdout.contains(&format!(
+                "then accept them in one call: `silcrow accept {clause}`."
+            )),
             "{style}: {stdout}"
         );
         let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
@@ -933,7 +935,10 @@ fn remint_digests_pairs_two_pins_of_one_address_by_rank_under_a_bump() {
         .stdout(predicate::str::contains(format!(
             "DRIFT pay.py:7: § {id}.a"
         )))
-        .stdout(predicate::str::contains("pay.py:2").not());
+        .stdout(predicate::str::contains(format!(
+            "REMINT pay.py:2: § {id}.a was reminted"
+        )))
+        .stdout(predicate::str::contains("DRIFT pay.py:2").not());
     let now = read(root, "pay.py");
     let first = pinned.lines().nth(1).unwrap();
     assert!(now.contains(first), "{now}");
@@ -1114,26 +1119,34 @@ fn a_merge_and_a_rebase_through_the_hooks_leave_a_struck_unpublished_law_in_its_
 }
 
 #[test]
-fn install_writes_the_hooks_into_core_hooks_path_and_check_reads_them_there() {
+fn install_writes_no_hook_under_core_hooks_path_and_check_reads_the_hooks_there() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     git(root, &["init", "-q", "-b", "main", "--template="]);
     git(root, &["config", "core.hooksPath", "custom/hooks"]);
     run(root, &["install", "--write"])
-        .success()
-        .stderr(predicate::str::contains("custom/hooks/pre-commit"));
-    for event in ["pre-commit", "commit-msg", "post-merge", "post-rewrite"] {
-        assert!(root.join("custom/hooks").join(event).is_file(), "{event}");
-    }
+        .failure()
+        .stderr(predicate::str::contains(
+            "`core.hooksPath` (custom/hooks) manages this repository's git hooks",
+        ));
+    assert!(!root.join("custom/hooks/pre-commit").exists());
     assert!(!root.join(".git/hooks/pre-commit").exists());
+    fs::create_dir_all(root.join("custom/hooks")).unwrap();
+    for event in ["pre-commit", "commit-msg", "post-merge", "post-rewrite"] {
+        let path = root.join("custom/hooks").join(event);
+        let script = format!("#!/bin/sh\nset -e\nexec silcrow hook {event} \"$@\"\n");
+        fs::write(&path, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
     run(root, &["check"])
         .success()
-        .stdout(predicate::str::contains("WRN").not());
-    fs::remove_file(root.join("custom/hooks/post-merge")).unwrap();
-    run(root, &["check"])
-        .success()
+        .stdout(predicate::str::contains("custom/hooks/commit-msg").not())
         .stdout(predicate::str::contains(
-            "custom/hooks/post-merge is missing",
+            "custom/hooks/pre-push is missing: `core.hooksPath` (custom/hooks) manages",
         ));
 }
 
@@ -1255,7 +1268,7 @@ fn install_names_a_hook_the_git_template_copied_and_one_a_hook_manager_wrote() {
     with_template(&["install", "--write"])
         .failure()
         .stderr(predicate::str::contains(
-            "husky wrote it: add the line where husky runs your hooks",
+            "husky (`.git/hooks/pre-commit`) manages this repository's git hooks",
         ));
     fs::remove_file(root.join(".git/hooks/pre-commit")).unwrap();
     with_template(&["install", "--write"]).success();

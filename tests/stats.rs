@@ -17,19 +17,16 @@ fn helper(x: u32) -> u32 {
     x + LIMIT
 }
 
-pub fn pay(x: u32) -> u32 {
-    // § abcdefgh1@00000
+pub fn pay(x: u32) -> u32 {\n    // § abcdefgh1@00000
     helper(x)
 }
 
 pub fn other(x: u32) -> u32 {
-    let y = x;
-    // § abcdefgh1.a@00000
+    let y = x;\n    // § abcdefgh1.a@00000
     helper(y)
 }
 
-pub fn bare() -> u32 {
-    // § abcdefgh1.c
+pub fn bare() -> u32 {\n    // § abcdefgh1.c
     1
 }
 ";
@@ -180,22 +177,19 @@ const NOTE: &str = "**§ aaaaaaaa1 A refund is paid once.**
 const CODE: &str = "mod helper;
 IMPORT
 
-pub fn span_fn(x: u32) -> u32 {
-    // § aaaaaaaa1.a@0000a
+pub fn span_fn(x: u32) -> u32 {\n    // § aaaaaaaa1.a@0000a
     SPAN
 }
 
 pub fn prefix_fn(x: u32) -> u32 {
     PREFIX
-    if y > 1 {
-        // § aaaaaaaa1.b@0000b
+    if y > 1 {\n        // § aaaaaaaa1.b@0000b
         return y + 1;
     }
     y
 }
 
-pub fn callee_fn(x: u32) -> u32 {
-    // § aaaaaaaa1.c@0000c
+pub fn callee_fn(x: u32) -> u32 {\n    // § aaaaaaaa1.c@0000c
     local(x)
 }
 
@@ -203,13 +197,11 @@ fn local(x: u32) -> u32 {
     CALLEE
 }
 
-pub fn import_fn(x: u32) -> u32 {
-    // § aaaaaaaa1.d@0000d
+pub fn import_fn(x: u32) -> u32 {\n    // § aaaaaaaa1.d@0000d
     step(x)
 }
 
-pub fn log_fn(x: u32) -> u32 {
-    // § bbbbbbbb2@aaaaa
+pub fn log_fn(x: u32) -> u32 {\n    // § bbbbbbbb2@aaaaa
     x
 }
 ";
@@ -465,8 +457,7 @@ fn helper(x: u32) -> u32 {
     x + LIMIT
 }
 
-pub fn pay(x: u32) -> u32 {
-    // § abcdefgh1@00000
+pub fn pay(x: u32) -> u32 {\n    // § abcdefgh1@00000
     helper(x)
 }
 
@@ -629,4 +620,98 @@ fn coverage_leaves_out_the_decision_notes_and_agents_md() {
         .map(|r| r["lines"].as_u64().unwrap())
         .collect();
     assert_eq!(markdown, [2]);
+}
+
+/// A scheme migration that a merge brings, whose own commit also edits other code, counts each
+/// pin it re-minted as a remint: nothing those pins read moved, and the recorded scheme did. A
+/// callee that changed only the digest of a marker inside it moved nothing. A re-pin that moved
+/// nothing it reads, with no scheme move, still counts as another read.
+#[test]
+fn history_counts_a_scheme_migration_a_merge_brings_as_a_remint() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let lib = |a: &str, b: &str| {
+        format!(
+            "pub fn caller(x: u32) -> u32 {{\n    // § aaaaaaaa1.a@{a}\n    helper(x)\n}}\n\nfn helper(x: u32) -> u32 {{\n    let y = x + 1;\n    // § aaaaaaaa1.b@{b}\n    let z = y * 2;\n    // § end aaaaaaaa1.b\n    z\n}}\n"
+        )
+    };
+    let commit = |date: &str, msg: &[&str]| {
+        git(root, date, &["add", "-A"]);
+        let mut args = vec!["commit", "-q"];
+        for part in msg {
+            args.extend(["-m", part]);
+        }
+        git(root, date, &args);
+    };
+    git(
+        root,
+        "2026-01-05T12:00:00Z",
+        &["init", "-q", "-b", "main", "--template="],
+    );
+    write(
+        "AGENTS.md",
+        "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\">\n</silcrow>\n",
+    );
+    write(
+        "docs/decisions/pay.md",
+        "**§ aaaaaaaa1 A refund is paid once.**\n\n- (a) Caller clause.\n\n- (b) Helper clause.\n",
+    );
+    write("src/lib.rs", &lib("aaaaa", "aaaaa"));
+    write("src/other.rs", "pub fn other() -> u32 {\n    1\n}\n");
+    commit("2026-01-05T12:00:00Z", &["declare", "Silcrow-Scheme: 24"]);
+
+    write("src/lib.rs", &lib("aaaaa", "ccccc"));
+    commit("2026-01-06T12:00:00Z", &["a digest by hand"]);
+
+    git(
+        root,
+        "2026-01-07T12:00:00Z",
+        &["checkout", "-q", "-b", "migrate"],
+    );
+    write("src/lib.rs", &lib("bbbbb", "ddddd"));
+    write("src/other.rs", "pub fn other() -> u32 {\n    2\n}\n");
+    commit(
+        "2026-01-07T12:00:00Z",
+        &["migrate to scheme 25", "Silcrow-Scheme: 25"],
+    );
+    git(root, "2026-01-08T12:00:00Z", &["checkout", "-q", "main"]);
+    write("src/free.rs", "pub fn free() -> u32 {\n    1\n}\n");
+    commit("2026-01-08T12:00:00Z", &["an edit under no marker"]);
+    git(
+        root,
+        "2026-01-09T12:00:00Z",
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "merge the migration",
+            "migrate",
+        ],
+    );
+
+    let stats = history(root, &[]);
+    assert_eq!(stats["range"]["commits"], 4, "{stats:#}");
+    let address = |id: &str| -> Value {
+        stats["addresses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["address"] == id)
+            .unwrap_or_else(|| panic!("{id} in {stats:#}"))
+            .clone()
+    };
+    let a = address("aaaaaaaa1.a");
+    assert_eq!(a["repins"], 1, "{a:#}");
+    assert_eq!(a["causes"]["remint"], 1, "{a:#}");
+    let b = address("aaaaaaaa1.b");
+    assert_eq!(b["repins"], 2, "{b:#}");
+    assert_eq!(b["causes"]["other"], 1, "{b:#}");
+    assert_eq!(b["causes"]["remint"], 1, "{b:#}");
+    assert_eq!(stats["total"]["neither"], 1, "{stats:#}");
 }

@@ -326,6 +326,27 @@ fn a_rebase_that_moves_head_reads_as_a_fresh_run_reads_it() {
 }
 
 #[test]
+fn a_draft_committed_after_a_check_reads_its_commit_as_a_fresh_run_reads_it() {
+    let dir = tree();
+    let root = dir.path();
+    let note = fs::read_to_string(root.join("docs/decisions/fees.md")).unwrap();
+    write(
+        root,
+        "docs/decisions/fees.md",
+        &format!("{note}\n**§? +audit Every charge is logged.**\n"),
+    );
+    let (out, code) = run(root, &["fix", "--write"], &[]);
+    assert_eq!(code, Some(0), "{out}");
+    let out = same_as_fresh(root, &["check", "--json"]);
+    assert!(out.contains("(not committed)"), "{out}");
+    // An age in seconds moves between the runs it compares.
+    let date = "--date=2026-01-02T12:00:00Z";
+    git(root, &["commit", "-q", "--no-verify", date, "-am", "draft"]);
+    let out = same_as_fresh(root, &["check", "--json"]);
+    assert!(out.contains("(since 2026-01-02, "), "{out}");
+}
+
+#[test]
 fn every_verb_that_reads_the_tree_prints_what_a_fresh_run_prints() {
     let dir = tree();
     let root = dir.path();

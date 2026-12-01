@@ -184,11 +184,11 @@ pub fn run(
     };
     let target = sandbox.as_ref().map_or(ws, |s| &s.ws);
     for (key, files) in &plans {
+        // § vw7bmw3s3.d@rwbpz
         let project = match &sandbox {
             Some(s) => s.project(projects[key])?,
             None => projects[key],
         };
-        // § vw7bmw3s3.d@rwbpz
         let red_before = red(target, project)?;
         let writes = files
             .iter()
@@ -443,8 +443,8 @@ fn repin_moved(
                 let addr = marker_address(&m);
                 let n = seen.entry(addr.clone()).or_default();
                 if moved.contains(&(rel.clone(), addr.clone(), *n)) {
-                    take = true;
                     // § z50y8eyxx.g@8p59c
+                    take = true;
                     println!(
                         "  {} [{}] {} § {addr}: the removal moved its span or a callee it follows",
                         if dry_run { "would REPIN" } else { "REPIN" },

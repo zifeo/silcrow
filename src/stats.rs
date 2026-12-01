@@ -18,7 +18,7 @@ use crate::workspace::{ProjectRef, Workspace};
 const TOP_CALLEES: usize = 10;
 
 pub fn run(ws: &Workspace, project: &ProjectRef, json: bool) -> Result<()> {
-    // § a432vkc9m@k8yn3
+    // § a432vkc9m@mcweg
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -175,8 +175,8 @@ fn note_stats(scan: &Scan) -> BTreeMap<String, NoteStats> {
         let note = out.entry(law.loc.path.display().to_string()).or_default();
         note.laws += 1;
         if !law.struck {
-            note.bytes += law.pin_text().len();
             // § pxmeee9ra.e@2ggss
+            note.bytes += law.pin_text().len();
             note.drafts += usize::from(law.draft);
             note.public += usize::from(law.public);
             note.active_laws += usize::from(!law.draft);
@@ -246,7 +246,7 @@ impl LawPins {
 }
 
 fn pin_stats(scan: &Scan, code: &[CodeFile], follow: &FollowIndex) -> PinStats {
-    // § a432vkc9m@82vh1
+    // § a432vkc9m@zmsns
     let alias: HashMap<&str, &str> = scan
         .laws
         .iter()
@@ -274,22 +274,8 @@ fn pin_stats(scan: &Scan, code: &[CodeFile], follow: &FollowIndex) -> PinStats {
         }
         let markers = file.span_markers();
         for m in markers.iter().filter(|m| m.addr.digest.is_some()) {
-            let punch = span::punch_of(&markers, m.line);
-            let prefix = file.prefix(m.start, m.end);
-            let callees = follow.followed_callees(&file.rel, m.start, m.end, &punch, &prefix);
-            let mut bodies: BTreeMap<Body, Vec<(usize, usize)>> = BTreeMap::new();
-            for callee in callees {
-                bodies
-                    .entry((callee.name, callee.path))
-                    .or_default()
-                    .push((callee.start, callee.end));
-            }
-            let mut read = (m.end - m.start) - covered(punch);
-            for (start, end, holes) in prefix {
-                read += (end - start) - covered(holes);
-            }
+            let (read, bodies) = pin_read(file, follow, &markers, m);
             for ((name, path), stretches) in &bodies {
-                read += covered(stretches.clone());
                 let first = stretches
                     .iter()
                     .map(|s| s.0)
@@ -310,6 +296,73 @@ fn pin_stats(scan: &Scan, code: &[CodeFile], follow: &FollowIndex) -> PinStats {
         }
     }
     out
+}
+
+/// What the pin of `m`, one of the span markers `markers` of `file`, reads: the bytes of its span,
+/// of the code before it and of the bodies it follows, and those bodies with their stretches.
+fn pin_read(
+    file: &CodeFile,
+    follow: &FollowIndex,
+    markers: &[span::SpanMarker],
+    m: &span::SpanMarker,
+) -> (usize, BTreeMap<Body, Vec<(usize, usize)>>) {
+    let punch = span::punch_of(markers, m.line);
+    let prefix = file.prefix(m.start, m.end);
+    let callees = follow.followed_callees(&file.rel, m.start, m.end, &punch, &prefix);
+    let mut bodies: BTreeMap<Body, Vec<(usize, usize)>> = BTreeMap::new();
+    for callee in callees {
+        bodies
+            .entry((callee.name, callee.path))
+            .or_default()
+            .push((callee.start, callee.end));
+    }
+    let mut read = (m.end - m.start) - covered(punch);
+    for (start, end, holes) in prefix {
+        read += (end - start) - covered(holes);
+    }
+    for stretches in bodies.values() {
+        read += covered(stretches.clone());
+    }
+    (read, bodies)
+}
+
+/// The bytes past which a pin reads far more than the bulk of pins.
+pub const WIDE_BYTES: usize = 64 * 1024;
+/// The followed bodies past which a pin reads far more than the bulk of pins.
+pub const WIDE_BODIES: usize = 64;
+
+/// A warning for each pin of `file` that reads more than `WIDE_BYTES` or follows more than
+/// `WIDE_BODIES`, with what it reads.
+pub fn wide_pins(file: &CodeFile, follow: &FollowIndex) -> Vec<String> {
+    // § wwam5ewba@cb944
+    let markers = file.span_markers();
+    let mut out = Vec::new();
+    for m in markers.iter().filter(|m| m.addr.digest.is_some()) {
+        let (read, bodies) = pin_read(file, follow, &markers, m);
+        if read > WIDE_BYTES || bodies.len() > WIDE_BODIES {
+            let addr = MarkerAddr {
+                digest: None,
+                ..m.addr.clone()
+            };
+            out.push(format!(
+                "{}:{}: § {} reads {read} byte(s) and follows {} body(ies), far more than the bulk of pins: an edit in any of them drifts it. Narrow its span with a `§ end` or a `§ one` on the code that carries its law.",
+                file.rel.display(),
+                m.line,
+                addr.display(),
+                bodies.len()
+            ));
+        }
+    }
+    out
+}
+
+/// The bytes the pin of the marker on 1-based `line` of `file` reads and the bodies it follows,
+/// for each address that line names.
+pub fn extent_at(file: &CodeFile, follow: &FollowIndex, line: usize) -> Option<(usize, usize)> {
+    let markers = file.span_markers();
+    let m = markers.iter().find(|m| m.line == line)?;
+    let (read, bodies) = pin_read(file, follow, &markers, m);
+    Some((read, bodies.len()))
 }
 
 /// The bytes the union of `ranges` covers.
@@ -335,7 +388,7 @@ fn coverage(
     tests: &crate::policy::TestPaths,
     project: &crate::walk::Project,
 ) -> BTreeMap<(&'static str, bool), Coverage> {
-    // § a432vkc9m.a@1jvnm
+    // § a432vkc9m.a@gze2n
     let mut zoned: HashMap<&Path, Vec<(usize, usize)>> = HashMap::new();
     let mut read: HashMap<PathBuf, Vec<(usize, usize)>> = HashMap::new();
     for file in code {
@@ -365,7 +418,7 @@ fn coverage(
         }
         let zoned = union_stretches(zoned.remove(file.rel.as_path()).unwrap_or_default());
         let read = union_stretches(read.remove(&file.rel).unwrap_or_default());
-        // § one kwxna1ebv.c@wka2m
+        // § kwxna1ebv.c@268vq
         let in_tests = tests.holds(&file.rel);
         let test_rows = file.cfg_test_rows();
         let lang = file.lang.map_or("other", |lang| lang.id);
@@ -382,6 +435,7 @@ fn coverage(
             entry.zoned += usize::from(touches_line(&zoned, line));
             entry.read += usize::from(touches_line(&read, line));
         }
+        // § end kwxna1ebv.c
     }
     out
 }

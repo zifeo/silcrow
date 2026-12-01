@@ -168,11 +168,11 @@ impl Ids {
     }
 }
 
-/// The address each line of `out` names as drifted since its pin, with the `accept` it names.
+/// The address each line of `out` names as drifted since its pin, with the `diff --law` it names.
 fn drifted(out: &str) -> Vec<String> {
     out.lines()
         .filter(|l| l.contains("changed since its pin"))
-        .filter_map(|l| l.split("silcrow accept ").nth(1))
+        .filter_map(|l| l.split("silcrow diff --law ").nth(1))
         .filter_map(|rest| rest.split('`').next())
         .map(str::to_string)
         .collect()

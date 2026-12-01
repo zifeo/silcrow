@@ -1,4 +1,5 @@
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The stack of every thread that walks a syntax tree: the walks recurse once per level, and a
 /// tree of `span_lang::MAX_DEPTH` levels fits with room to spare. Pages are only committed
@@ -75,4 +76,20 @@ pub fn map<T: Send, R: Send>(
     });
     done.sort_by_key(|(idx, _)| *idx);
     done.into_iter().map(|(_, r)| r).collect()
+}
+
+/// What a run derived once per key, for every thread that asks for it.
+pub type Shared<T> = OnceLock<Mutex<HashMap<blake3::Hash, Arc<OnceLock<T>>>>>;
+
+/// What `derive` gives for `key`, derived once per run: the readers of a file run on several
+/// threads at once, and one that asks while another derives it waits for that answer.
+pub fn shared<T: Clone>(memo: &Shared<T>, key: blake3::Hash, derive: impl FnOnce() -> T) -> T {
+    let cell = Arc::clone(
+        memo.get_or_init(Default::default)
+            .lock()
+            .expect("shared results")
+            .entry(key)
+            .or_default(),
+    );
+    cell.get_or_init(derive).clone()
 }

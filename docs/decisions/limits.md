@@ -10,7 +10,7 @@ The proof needs only an injective, deterministic serialisation, Merkle hashing o
 
 ## What an auditor checks
 
-- **A1 Closure.** For each rule, the code reads at least the units it states, and narrows only by the closed lists of [pyw49tg9j](contract.md#pyw49tg9j) and [jncrstyg1](contract.md#jncrstyg1). A mutation of one token in a listed unit drifts the pin.
+- **A1 Closure.** For each rule, the code reads at least the units it states, and narrows only by the closed lists of [pyw49tg9j](contract/names.md#pyw49tg9j) and [jncrstyg1](contract/names.md#jncrstyg1). A mutation of one token in a listed unit drifts the pin.
 - **A2 Normalisation.** Two different programs that hash alike are a defect unless an equal form or an erasure of [k6rfj5k37](contract/normalisation.md#k6rfj5k37) covers them. A form left unnormalised is noise, not a defect.
 - **A3 Fail closed.** A unit of the closure that cannot be computed and does not fail.
 - **A4 Encoding and determinism.** The serialisation is injective, and the digest is the same across operating systems, line endings, path order, index or worktree, and symbolic links.
@@ -35,11 +35,11 @@ These lie outside the closure, and a change to them moves no pin:
 - a Rust struct, an instance attribute or field, and a type named only;
 - an update of a constant inside a function, a class body or another file, or through another name or a spread, and a call in a top-level statement a constant brings, read as text;
 - the body a renaming or default import binds, since the call follows the name it binds;
-- a module system: re-exports, globs and star imports, `#[path]`, `export`, `__all__`, `cfg` and the segments of a Rust `use` path after its crate choose nothing, so they leave every homonym a candidate, and a file's own declaration of a name a star import also binds is read alone;
+- a module system beyond the relative import of [pyw49tg9j](contract/names.md#pyw49tg9j): re-exports, globs and star imports, `#[path]`, `export`, `__all__`, `cfg`, a module path that is not relative and the segments of a Rust `use` path after its crate choose nothing, so they leave every homonym a candidate, and a file's own declaration of a name a star import also binds is read alone;
 - a dependency named like a project module, read as that module;
 - a `macro_rules!` body, a name inside a Rust attribute, read as text, `build.rs`, and a constant named only inside a format string;
 - data read at run time: `include_str!`, a JSON import, a file a program opens, the environment;
-- a path alias other than a plain prefix of [pyw49tg9j.i](contract.md#pyw49tg9j): a pattern with `*` inside, several targets, a `tsconfig.json` it `extends`, a config that is not plain JSON, and a bundler's own alias;
+- a path alias other than a plain prefix of [pyw49tg9j.i](contract/names.md#pyw49tg9j): a pattern with `*` inside, several targets, a `tsconfig.json` it `extends`, a config that is not plain JSON, and a bundler's own alias;
 - in TypeScript, a name or a closing bracket followed at once by `<`, text a type argument may hold, `>` and a template, read as a tagged template whose type arguments are erased, as ``a<b ? {x} : y > `t` `` is;
 - dynamic `import()`, `eval`, `setattr` or `globals()` with a computed name, a decorator at run time, and a name read at run time such as `__name__`;
 - in Bash, variables, `source`, aliases and which shell runs the script;

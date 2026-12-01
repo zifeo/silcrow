@@ -98,6 +98,12 @@ Silcrow manages only its own hooks. A hook another tool wrote may run Silcrow th
 
 - (e) In a linked git worktree, whose git directory is not the common one, `install` writes the skill pointer and the block and no hook, and names the main checkout, where the shared hooks are installed, as `check` does for a hook that differs.
 
+- (f) While a hook manager runs the hooks, `install` writes no hook and fails, naming the manager and, for each hook Silcrow does not run, the line `silcrow hook <event> "$@"` to add to it, and `install --dry-run` and `check` name the same.
+
+  - (fa) A hook manager runs the hooks while `core.hooksPath` is set, while the git config holds a `hook.*` entry, or while a file of the hooks directory is one that hk, husky, lefthook or pre-commit wrote and not the copy of the git template.
+
+A manager's configuration file in the tree says how its hooks would run once installed, not that they run: the pre-commit framework is often configured for CI alone, with Silcrow's own scripts in the hooks directory. A manager runs the hooks once its install wrote them, as files of the hooks directory or as git config entries, or pointed git elsewhere. A pre-commit shim that `git init` copied from a global template into every repository is that copy, which (c) names with the choice to delete it.
+
 Every worktree of a repository runs the hooks of its common git directory. An agent in a worktree of its own runs `install` there, and the hooks it would write replace those of every other worktree and of the main checkout, with the script of whatever binary that agent holds. So the hooks belong to the main checkout, and a worktree writes only what git versions.
 
 ## What a file states

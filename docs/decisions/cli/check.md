@@ -47,3 +47,11 @@ A large repository adopts its laws over months, and its default branch carries e
 - (d) The grouping changes no finding, no count and no exit status, and a comparing check prints its findings in one list.
 
 - (e) When the change adds, deletes or renames a file or edits a block, a drifted pin that held at the fork point is of the change too, and `check --path` of one of those files keeps it: a new homonym, a removed body or a new test glob moved it.
+
+## Wide pins
+
+A pin that reads far more than its law needs drifts on every edit of what it reads, and people learn to accept drifts unread. `stats` showed such pins, but people look at `check`. An adopted monorepo held a pin reading 748 KB and 478 bodies, and no block attribute set a bound, so the bound is the product's, read off the measured pins.
+
+**§ <a id="wwam5ewba">wwam5ewba</a> `check` warns on a pin that reads more than 64 KiB or follows more than 64 bodies, naming its bytes and its bodies and advising a narrower span.**
+
+On 2026-12-01 Silcrow's own tree held 995 pins and the adopted monorepo 17,273. Over both, the median pin read 1 KB and one body, the 99th percentile 30 KB and 22 bodies, the 99.5th 52 KB and 40, the 99.9th 66 KB and 82. The bound of 64 KiB or 64 bodies sits past the 99.5th percentile, 64 times the median read, and `check` flags 22 pins in Silcrow and 15 in the monorepo's `check --all`.

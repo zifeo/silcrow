@@ -96,7 +96,7 @@ fn status_of(change: &Change) -> Option<Status> {
         Kind::Retired => Status::Retired,
         Kind::Reminted => Status::Reminted,
         Kind::Removed => Status::Removed,
-        // § x6knpe5fd.a@m9tqp
+        // § x6knpe5fd.a@knd6c
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_MADE) => Status::Drafted,
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_DROPPED) => Status::New,
         Kind::Draft => return None,
@@ -404,6 +404,7 @@ pub(super) fn law_entries(
     };
     let mut out = Vec::new();
     for (id, law) in nest_changes(changes) {
+        // § x6knpe5fd.b@j8sby
         // § n4fbh9vd4.a@zxqmv
         let reminted_from = law
             .changes
@@ -442,7 +443,6 @@ pub(super) fn law_entries(
             .chain(law.clauses.values().flat_map(|clause| &clause.changes))
             .find_map(|change| change.new_path.as_ref().or(change.old_path.as_ref()))
             .map_or(String::new(), |path| format!("{}{path}", shown.prefix));
-        // § x6knpe5fd.b@j8sby
         let span_moved = law
             .markers
             .iter()
@@ -562,8 +562,8 @@ impl Places<'_> {
         let paths: BTreeSet<&str> = markers.iter().map(change_path).collect();
         let mut out = Vec::new();
         for path in paths {
-            let here: Vec<&Change> = markers.iter().filter(|c| change_path(c) == path).collect();
             // § jncrstyg1.b@gsmtb
+            let here: Vec<&Change> = markers.iter().filter(|c| change_path(c) == path).collect();
             let callee_moved: BTreeSet<usize> = here
                 .iter()
                 .filter(|c| !c.callees.is_empty())
@@ -1030,7 +1030,7 @@ fn rule_tty(rule: &Rule) -> String {
                     let draft = part.draft[at];
                     match &part.letter {
                         Some(letter) => format!("({letter}){} {text}\n", crate::list::mark(draft)),
-                        // § n4fbh9vd4.h@ka4pj
+                        // § n4fbh9vd4.h@h1y1s
                         None => match (part.public[at], draft) {
                             (true, true) => format!("§!? {text}\n"),
                             (true, false) => format!("§! {text}\n"),
@@ -1153,11 +1153,11 @@ fn rule_markdown(rule: &Rule) -> String {
 }
 
 fn part_markdown(part: &Part, note: &str) -> String {
-    let mut out = String::new();
     // § t0jfkh0n1@hq5hw
+    let mut out = String::new();
     match &part.text {
         [None, None] => {}
-        // § t0jfkh0n1.g@pfxqh
+        // § t0jfkh0n1.g@bqw66
         [old, new] if old == new => {
             if let Some(text) = new {
                 out.push_str(&quote_lines(&super::structure::plain(text)));
@@ -1166,7 +1166,7 @@ fn part_markdown(part: &Part, note: &str) -> String {
         // § end t0jfkh0n1.g
         [old, new] => {
             out.push_str(&super::structure::view(old.as_deref(), new.as_deref()));
-            // § t0jfkh0n1.f@yzca6
+            // § t0jfkh0n1.f@ez1zj
             let label = format!("text of {}", part.address);
             let hunk = hunk_of(old.as_deref(), new.as_deref(), [1, 1], &label);
             out.push_str(&format!(
@@ -1225,10 +1225,10 @@ fn other_change(change: &Change) -> Option<String> {
             Some(format!("Cited in `{}`.", at(&change.new_path)))
         }
         Kind::Cite => Some(format!("No longer cited in `{}`.", at(&change.old_path))),
-        // § n4fbh9vd4.g@drd47
+        // § n4fbh9vd4.g@203tg
         Kind::Draft => change.why.clone(),
         // § end n4fbh9vd4.g
-        // § n4fbh9vd4.h@7sk9f
+        // § n4fbh9vd4.h@09vrq
         Kind::Public => change.why.clone(),
         // § end n4fbh9vd4.h
         _ => None,
