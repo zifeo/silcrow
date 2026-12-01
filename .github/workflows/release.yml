@@ -20,7 +20,8 @@ jobs:
           key: ${{ runner.os }}
       - name: Check version
         run: |
-          VERSION=$(cargo run -- --version | cut -d' ' -f2)
+          # `--version` also names the hashing scheme, so the version is read from the manifest.
+          VERSION=$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[0].version')
           # shellcheck disable=SC2193
           if [[ "${{ github.ref_name }}" != "v$VERSION" ]]; then
             echo "Tag does not match code version v$VERSION, stopping."
