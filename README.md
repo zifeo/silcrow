@@ -53,25 +53,23 @@ export function refundTarget(order: { paidWith: string }): string {
 ```
 
 - A **law** is one rule: a bold sentence opened by `§` and an id, which is a hash of the sentence. A law the public documentation promises its readers opens `§!`, a public promise, and owes a marker in that documentation besides its code. A **clause** is a lettered item under it, or a row of a table under its head whose first cell is `(a)`, addressed as `c09206qct.a`. A letter is never reused.
-- A **marker** is a `§` comment on its own line inside the code that carries a law or a clause. `//`, `#`, `--` or a `/* */` closed on the same line wraps it, and in a page of the public documentation it is `<!-- § c09206qct.a -->`. A `§` after code on the same line fails `check`, and text inside a string is never a marker. No grammar delimits a construct inside a JSX expression or the token tree of a Rust macro, a `tokio::select!` arm included, so a marker there fails `check`, unless a `§ end` line closes it in a macro.
-- Its **span** is the code it covers: the whole construct that holds it, statements above the marker included, here the function `canPay`, or the lines from the marker down to its `§ end`. A marker on the line above a module-level function spans that function. The clause span is cut out of the law span around it. A marker that no span holds fails `check`, and so do two markers on one span, or on two spans that overlap without one holding the other: each address gets the code that carries it. Place a marker in the block that holds its clause first, and add a `§ end` only when the rest of the block is not governed by the clause.
-- A **`§ one`** marker spans only the statement or member right below it: a statement, a field, an argument, a match arm or case clause, an enum variant, an object or dict entry, a class member, or in Markdown the next block element. It lists every address that statement carries, `// § one c09206qct.a, 4mzp1x8kd`, and each gets its own pin. Use it only when that statement carries the whole clause: a value computed there and used further down takes the block. It needs a tested grammar and a statement or member the grammar parses, so inside the arguments of a Rust macro, `concat!` or `vec!`, it fails as having nothing below it. It takes no `§ end`, and fails `check` when its list names an address twice or a law beside its own clause.
-- Its **pin** is the digest after `@`. It hashes the span, the code before it in its function, the project functions the span calls by name, as [Following](#following) narrows them, the constants that either names, the import lines that spell those names, and the text of its law's sentence, of the lines under its head and of its clause. `fix` and `accept` write it, never a person.
+- A **marker** is a `§` comment on its own line inside the code that carries a law or a clause. `//`, `#`, `--` or a `/* */` closed on the same line wraps it, and in a page of the public documentation it is `<!-- § c09206qct.a -->`. A `§` after code on the same line fails `check`, and text inside a string is never a marker. [Languages](#languages) gives the constructs a grammar adds, in JSX, Rust macros, YAML, Cedar and Dockerfiles.
+- Its **span** is the code it covers: the whole construct that holds it, statements above the marker included, here the function `canPay`, or the lines from the marker down to its `§ end`. A marker on the line above a module-level function spans it. The clause span is cut out of the law span around it. A marker that no span holds fails `check`, and so do two markers on one span, or on two spans that overlap without one holding the other: each address gets the code that carries it. Place a marker in the block that holds its clause first, and add a `§ end` only when the rest of the block is not governed by the clause.
+- A **`§ one`** marker spans only the statement or member right below it: a statement, a field, an argument, a match arm or case clause, an enum variant, an object or dict entry, a class member, or in Markdown the next block element. It lists every address that statement carries, `// § one c09206qct.a, 4mzp1x8kd`, and each gets its own pin. Use it only when that statement carries the whole clause: a value computed there and used further down takes the block. It needs a tested grammar and a statement or member the grammar parses, or an entry of a Rust macro. It takes no `§ end`, and fails `check` when its list names an address twice or a law beside its own clause.
+- Its **pin** is the digest after `@`. It hashes the span, the code before it in its function, the project functions the span calls by name, as [Following](#following) narrows them, the constants that either names, the imports of those names, and the text of its law's sentence, of the lines under its head and of its clause. `fix` and `accept` write it, never a person.
 
 What fails which pin in these two files:
 
 - `LIMIT = 1000` fails `c09206qct` and `c09206qct.a`. Both read the constant, the clause through the `if` before its span.
 - An edit of the filter, or of the body of `samePerson`, which the clause span calls, fails `c09206qct.a` alone.
 - `>= 2` on the last line of `canPay` fails `c09206qct` alone.
-- An edit of the text of clause (a) fails `c09206qct.a`. An edit of the law's sentence fails both pins, and its id no longer hashes it: for a change of form, `silcrow accept c09206qct` remints the id, rewrites every pointer to it and re-pins every pin of the law, its clause markers included, naming each. `silcrow accept c09206qct.a` re-pins that clause alone.
+- An edit of the text of clause (a) fails `c09206qct.a`. An edit of the law's sentence fails both pins, and its id no longer hashes it: for a change of form, `silcrow accept c09206qct` remints the id, rewrites every pointer to it and re-pins every pin of the law, its clause markers included, naming each. `silcrow accept c09206qct.a` re-pins that clause alone, and [Check and accept](#check-and-accept) takes several at once.
 - An edit of `refundTarget` fails `hsqwqt1vn` alone.
 - Reformatting, a comment, renaming `who`, `refund`, or `samePerson` with its call, or moving `samePerson` within the file fails nothing.
 
 When the agent later makes `samePerson` compare lowercase, as in [the loop](#the-loop), `silcrow diff` shows the reviewer the law, the clause, its span and the callee that changed, here through delta:
 
 ![silcrow diff in a terminal, side by side: law c09206qct and its clause (a) as one hunk of the decision note, the span of the clause, and the patch of the followed callee samePerson, which now compares lowercase](docs/assets/diff.png)
-
-What a pin reads, and what it does not, is under [What a pin reads](#what-a-pin-reads).
 
 ## The loop
 
@@ -92,7 +90,7 @@ What a pin reads, and what it does not, is under [What a pin reads](#what-a-pin-
 
    The files now read as in the example. `check` fails while a provisional name or a `(+)` is left, and the `pre-commit` hook runs `fix` and `check` on every commit.
 
-   A rule decided before its code is a draft: `**§? +second-approval A refund over 500 ...**` for a law, `**§!? ...**` for a public promise, `- (+)? ...` for a clause. A draft is declared, cited and listed, it owes no marker, and `check` prints it under `Not implemented, not pinned:` with its age, the date of the first commit that wrote its line, neither an error nor a warning. `stats` counts the drafts and names the oldest. Once its code and its marker exist, `fix` drops the `?`, which moves no id and no pin. A marker on a draft fails `check` until `fix` drops it, and a check in CI names for the person who merges every draft the merge target did not hold, a new one or a `?` added to a law or clause it held.
+   A rule decided before its code is a draft: `**§? +second-approval A refund over 500 ...**` for a law, `**§!? ...**` for a public promise, `- (+)? ...` for a clause. A draft is declared, cited and listed, owes no marker, and `check` prints it with its age under `Not implemented, not pinned:`, as neither an error nor a warning, and `stats` names the oldest. Once its code and its marker exist, `fix` drops the `?`, which moves no id and no pin.
 3. **Weeks later, a change.** "The requester can still approve their own refund when the email case differs." The agent makes `samePerson` compare lowercase. The clause span calls it, so:
 
    ```console
@@ -111,39 +109,8 @@ What a pin reads, and what it does not, is under [What a pin reads](#what-a-pin-
    ```
 
    Had the clause no longer held, it would fix the code, or strike the law and write a successor.
-5. **The reviewer runs `silcrow diff`.** Under `c09206qct`, a behaviour change accepted, they read the clause, the new pin, and the patch of `samePerson`. `silcrow diff --md` prints that entry as:
-
-   ````markdown
-   ## § c09206qct: behaviour change accepted
-
-   Decision note `docs/decisions/refunds.md`.
-
-   Check: does the code below still do what c09206qct.a says?
-
-   > A refund over 500 is paid only after a second person approves it.
-
-   ### c09206qct.a: behaviour change accepted
-
-   > The person who requested the refund cannot be its approver.
-
-   * `src/refunds.ts:8`: span of c09206qct.a, accepted (@cnxg2 → @ghxv4). A callee changed: its patch is below.
-
-   ```diff
-   diff --git a/src/refunds.ts b/src/refunds.ts
-   --- a/src/refunds.ts
-   +++ b/src/refunds.ts
-   @@ -9,1 +9,1 @@ span of c09206qct.a, accepted
-      const approvers = refund.approvals.filter((who) => !samePerson(who, refund.requestedBy));
-   @@ -14,3 +14,3 @@ followed callee samePerson
-    function samePerson(a: string, b: string): boolean {
-   -  return a === b;
-   +  return a.toLowerCase() === b.toLowerCase();
-    }
-   ```
-   ````
-
-   [Review with `diff`](#review-with-diff) shows a fuller review. The reviewer can be another agent, as [Review by another agent](#review-by-another-agent) shows. Merging ratifies it.
-6. **CI runs `silcrow check --all` on the pull request.** It compares every project against the merge-base of the branch the pull request targets, which the forge names, `GITHUB_BASE_REF` on GitHub. It prints a count of the changes it names per law, then the packet of step 5, names each change under it for the person who merges, grouped per law, and passes, since the merge is the approval:
+5. **The reviewer runs `silcrow diff`.** Under `c09206qct`, a behaviour change accepted, they read the clause, the new pin, and the patch of `samePerson`, as in the picture above. `silcrow diff --md` prints the same entry as a packet, which [Review with `diff`](#review-with-diff) shows. The reviewer can be another agent, as [Review by another agent](#review-by-another-agent) shows. Merging ratifies it.
+6. **CI runs `silcrow check --all` on the pull request.** It compares against the branch the pull request targets, names each change for the person who merges under the packet of the review, and passes, since the merge is the approval, as [CI](#ci) details:
 
    ```console
    $ silcrow check --all
@@ -168,7 +135,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-Variables on the `bash` side of the pipe change it: `VERSION=0.1.0` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
+Variables on the `bash` side of the pipe change it: `VERSION=0.2.0` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
 
 ```sh
 cargo install silcrow --locked
@@ -184,9 +151,11 @@ wrote /home/dev/shop/.git/hooks/pre-commit
 wrote /home/dev/shop/.git/hooks/post-merge
 wrote /home/dev/shop/.git/hooks/post-rewrite
 wrote /home/dev/shop/.git/hooks/commit-msg
+wrote /home/dev/shop/.git/hooks/pre-merge-commit
+wrote /home/dev/shop/.git/hooks/pre-push
 ```
 
-It names only the files it writes, so a second run, with every file current, prints nothing. That is the whole setup. Your agent reads `AGENTS.md`, finds the Silcrow block and the skill, and runs `silcrow agent` for the protocol. You never have to name Silcrow in a prompt. The protocol tells it that every file it writes states the product as it is or as a person decided it will be: a decided promise not built yet is a draft, a dated record states the past as past, a current limit is written as the supported scope, and a promise nobody decided goes to the tracker.
+It names only the files it writes, so a second run prints nothing. That is the whole setup. Your agent reads `AGENTS.md`, finds the Silcrow block and the skill, and runs `silcrow agent` for the protocol, so you never name Silcrow in a prompt. The protocol tells it that every file it writes states the product as it is or as a person decided it will be: a decided promise not built yet is a draft, a dated record states the past as past, a current limit is written as the supported scope, and a promise nobody decided goes to the tracker.
 
 This is the block `install` writes at the top of `AGENTS.md`, in full. The rest of the file is yours, and `install` leaves it as it is:
 
@@ -205,21 +174,21 @@ Engineering principles:
 </silcrow>
 ```
 
-The principles are generic guidance for the agent, never parsed or cited. The skill, `.agents/skills/silcrow/SKILL.md`, is a pointer of a few lines that tells the agent to run `silcrow agent`, so the protocol comes from the binary and never goes stale. The hooks are under [Hooks](#hooks).
+The principles are generic guidance for the agent, never parsed or cited. The skill, `.agents/skills/silcrow/SKILL.md`, is a pointer that tells the agent to run `silcrow agent`, so the protocol comes from the binary and never goes stale.
 
-The attributes of the opening tag are the whole configuration of a project. `install` writes all seven, each at its default until you set it, and keeps the values you set: edit them in place. A block that omits one fails `check`, which names it and `install`.
+The attributes of the opening tag are the whole configuration of a project. `install` writes all seven, keeps the values you set and writes the value below for one the block omits: edit them in place.
 
-| Attribute | Values | Default | What it decides |
+| Attribute | Values | Written by `install` | What it decides |
 | --- | --- | --- | --- |
 | `notes` | patterns from the project root, split on spaces, gitignore style | `docs/decisions/**/*.md` | Which Markdown files are decision notes. A pattern opening with `!` excludes, and the last pattern that matches a file decides: `notes="docs/**/*.md !docs/archive/**"` reads every note under `docs/` but the archive. |
-| `default-branch` | a branch | `origin/HEAD`, else the current branch | The branch changes land on, which `diff` compares against, and whose history keeps the ids, letters and aliases a law once held. `install` writes it from `origin/HEAD`, else the current branch. |
+| `default-branch` | a branch | `origin/HEAD`, else the current branch | The branch changes land on, which `diff` compares against, and whose history keeps the ids, letters and aliases a law once held. |
 | `code` | patterns, as `notes` | `**/*` | The files whose markers pay the code duty: every active clause, or law with none, owes a marker in one. A Markdown file never pays it. |
-| `docs` | patterns, as `notes` | none | The public documentation, a manual, guide, API spec or FAQ, in any language with a comment syntax, `docs="website/docs/**/*.html"` for a site: every active public promise, a law written `§!`, owes a marker of itself or of a clause in one, and fails `check` while the list is empty. A plain law owes code alone and may carry a documentation marker too, which pins the page that explains it. A file it matches is documentation even when `code` matches it, and a marker in any other Markdown file that is not a decision note fails `check`, so internal docs carry none. In MDX a marker is `{/* § <id> */}`, the comment its compiler accepts. |
+| `docs` | patterns, as `notes` | none | The public documentation, a manual, guide, API spec or FAQ, in any language with a comment syntax, `docs="website/docs/**/*.html"` for a site: every active public promise, a law written `§!`, owes a marker of itself or of a clause in one, and fails `check` while the list is empty. A plain law owes code alone and may carry a documentation marker too. A file it matches is documentation even when `code` matches it, and a marker in any other Markdown file that is not a decision note fails `check`. In MDX a marker is `{/* § <id> */}`. |
 | `tests` | patterns, as `notes`, or `conventions` | each language's convention | The test code, which a pin reads apart from the code it tests and `stats` counts apart: by default a file under `tests/`, Go `*_test.go`, Python `test_*.py` and `*_test.py`, JavaScript and TypeScript `*.test.*`, `*.spec.*` and `__tests__/`, Java and Kotlin `src/test/`. `conventions` names them. A written list replaces the conventions, and Rust items compiled only for tests stay test code. |
-| `test-markers` | `error`, `warn` or `allow` | `error` | What `check` does with a marker in test code: `error` fails it, naming the attribute, `warn` keeps it valid with a warning, and `allow` keeps it valid. Under `warn` and `allow` it pays the code duty as any other. Set `allow` where a test is the one carrier of a law, as when the deciding code is a compiled module or another repository's service, and keep markers on the deciding code everywhere else. |
+| `test-markers` | `error`, `warn` or `allow`, then rules `<glob>:<value>` | `error` | What `check` does with a marker in test code: `error` fails it, naming the attribute, `warn` keeps it valid with a warning, and `allow` keeps it valid. Under `warn` and `allow` it pays the code duty as any other. Each rule sets the value for the test files its glob matches, the last match winning: `error tests/conformance/**:allow` admits markers in a conformance suite alone. Allow them where a test is the one carrier of a law, as when the deciding code is a compiled module or another repository's service, and keep markers on the deciding code everywhere else. |
 | `note-words` | a positive integer, after `error:` or `warn:` | `error:3000` | The words a decision note holds at most, counted as the whitespace-separated tokens of its file. `check` fails a longer note, or warns on it under `warn:`, and says to split it by sub-topic into a directory of the same name, `docs/decisions/refunds/` for `refunds.md`. |
 
-Any other attribute fails `check`, and so do a `note-words` of neither form, a `test-markers` of none of its values, a list that is not a glob, or that matches no note while a marker points to a law. `install` fails on an unknown attribute or a value it cannot read, naming each unknown attribute, and writes nothing. A block that a commit holds is read in the names and values it was written in, so a comparison and the history read across the rename. Nothing else is configured: the skill is always written at `.agents/skills/silcrow/SKILL.md`, the hooks where git reads them, and no other file or flag sets a project's policy. What a pin follows is set in the code, by the marks under [Following](#following).
+A block that omits an attribute fails `check`, which names it and `install`. An unknown attribute or a value `check` cannot read fails it, and `install` too, which then writes nothing. A block that a commit holds is read in the names and values it was written in, so a comparison and the history read across a rename. Nothing else is configured: no other file or flag sets a project's policy, and what a pin follows is set in the code, by the marks under [Following](#following).
 
 `silcrow upgrade` replaces the binary with the latest release, after a confirm that `--yes` skips, and `--version 0.2.0` picks one. See [How do upgrades work?](#faq) for the release notice.
 
@@ -229,37 +198,34 @@ A project with code, docs and tests already made its decisions. Tell the agent t
 
 - Writers draft the laws, one per note in parallel. A verifier of a stronger model, or at least a fresh context, gets the code and the docs but never the writers' conclusions, and tries to refute each law. A gap finder names each promise no law covers.
 - It reads the promises and the docs first, then the tests, then the code: code says what happens, the docs and tests say what is promised.
-- It adopts with `docs=""` first. Once the laws are true and reviewed, it asks you which public documentation the project has, names it in `docs` and marks `§!` only the laws those docs promise, whose documentation markers go there, never in internal docs. A business rule that must not be public is still a law, a plain `§` that owes no documentation marker.
-- A law is written for the person who reviews it: present tense, active voice, the product or an actor as subject, one of the five EARS shapes, always, `When`, `While`, `If ... then` or `Where`, and no RFC 2119 capitals. Clauses that vary along one or two axes are a table of row clauses, a state machine is a mermaid diagram, and an enumeration is a sub-list. The verifier asks of each law whether it is singular, verifiable and unambiguous, holds no vague word, and would read better as a table. `silcrow agent author` gives the same form to any note.
-- A law needs a reason a source independent of the adoption states, a design note, a test or the code, and someone who relies on it, and says what the product does or supports, never only what it does not. A value with no reason and a restatement of the code stay out.
-- A gap between code and docs is settled by rule: a documented promise wins over the code, copies align on the reference, a silent drop becomes an explicit failure, a missing test gets written. Only a business choice no rule settles comes to you, with its evidence.
-- `docs/silcrow-adoption.md` keeps the ledger by hand: what was decided, what was removed and where it went, and the questions left for you. Coverage and carriers come from `silcrow list` and `silcrow stats`.
+- It adopts with `docs=""` first. Once the laws are true and reviewed, it asks you which public documentation the project has, names it in `docs` and marks `§!` only the laws those docs promise. A business rule that must not be public stays a plain `§`.
+- A law is written for the person who reviews it, in the form `silcrow agent author` gives any note: present tense, active voice, one of the five EARS shapes, no RFC 2119 capitals, a table for clauses that vary along an axis.
+- A law needs a reason a source independent of the adoption states and someone who relies on it, and says what the product does or supports, never only what it does not.
+- A gap between code and docs is settled by rule, a documented promise winning over the code. Only a business choice no rule settles comes to you, with its evidence.
+- `docs/silcrow-adoption.md` keeps the ledger by hand: what was decided, what was removed, and the questions left for you.
 - It stops when every promise maps to a law and a fresh review finds no false law and no wrong carrier, or at a cap on rounds. It never installs hooks in a checkout whose hooks another tree shares, and never writes outside the project.
 
 ## What a pin reads
 
-A pin reads a closure of whole syntactic units around its span, as the [Example](#example) shows. Silcrow never models what a language means by a name, and narrows one only by its text. The rules, the closed list of what narrows a name, and what normalises away are [docs/decisions/contract.md](docs/decisions/contract.md), and the list of what is not read is [docs/decisions/limits.md](docs/decisions/limits.md).
+A pin reads a closure of whole syntactic units around its span, as the [Example](#example) shows. Silcrow never models what a language means by a name, and narrows one only by its text. The rules and the closed list of what narrows a name are [docs/decisions/contract.md](docs/decisions/contract.md), what normalises away is [docs/decisions/contract/normalisation.md](docs/decisions/contract/normalisation.md), and the list of what is not read is [docs/decisions/limits.md](docs/decisions/limits.md).
 
 Beyond the pins, `check`, `diff` and the check in CI catch:
 
-- an edit of the text of a law or a clause, the lines under its head and the header of a table whose rows are its clauses included: `diff` shows it beside its head, and the check in CI names it even when it has no pin;
-- an edit of the context of a law, the prose between its head and its clauses, which binds nothing and no pin hashes: `diff` shows it under its law as a change of its context, and the check in CI names it;
-- a law, a clause or an alias anchor deleted without a strike: `diff` lists it first, as deleted without a strike, and the check in CI names it at the deleted law's head;
+- an edit of the text of a law or a clause, or of the context between its head and its clauses, even when no pin hashes it;
+- a law, a clause or an alias anchor deleted without a strike, which `diff` lists first;
 - a marker a law owes missing, a pointer to an id that does not exist, a marker on a retired clause;
 - a merge that git sees as clean, where one side changed a law and the other changed a marker of it;
-- every re-pin, which `diff` shows, `log` counts and the check in CI names, and every removed pin, which `diff` shows as a behaviour change accepted and the check in CI names.
+- every re-pin and every removed pin, which `diff` shows, `log` counts and the check in CI names.
 
 Nothing catches whether the code does what the law says, code that carries a rule but has no marker, two laws that contradict each other, a commit no Silcrow hook ran on (see [Hooks](#hooks)), or a reviewer who approves without reading. The Quint model under `spec/` checks the lifecycle of laws and pointers, not the code duty: its replay against the binary sets aside a missing code marker, as it sets aside a drift.
 
-Formatting, whitespace, comments and trailing commas do not move a pin, nor does the rename of a local, nor the rename of a followed function or constant with all its calls and reads where no import line spells its name. Reading whole units costs noise rather than missed reads:
+Formatting, whitespace, comments and trailing commas do not move a pin, nor does the rename of a local, nor the rename of a followed function or constant with all its calls and reads where no import line spells its name. A formatter does not either: quote style, parentheses and braces that change nothing, a block rustfmt wraps around a match arm, the layout, grouping and order of import lines, a setext heading or a bullet character read as what they render or run, measured on rustfmt, ruff format, `ruff check --select I --fix` and deno fmt. The few rewrites that still move a pin are listed in [docs/decisions/limits.md](docs/decisions/limits.md). Reading whole units costs noise rather than missed reads:
 
 - An edit above a span in its function drifts it, so every marker of a long function drifts on an edit near its top.
-- Moving code or a file, or renaming a function across files, drifts the callers whose import lines it rewrites, since those lines are read as text, and the callers whose cone it enters or leaves.
+- Moving code or a file, or renaming a function across files, drifts the callers whose imports it rewrites, since an import is read as its tokens, and the callers whose cone it enters or leaves.
 - Declaring a second function of a name a span calls drifts the span, since the name then reads neither.
 - Renaming a recursive function, a boundary or a `silcrow:technical` function drifts its callers, since a call into a cycle, a boundary or a function Silcrow does not follow keeps its name.
 - Renaming a project type also drifts its readers, since types stay in the digest. So does renaming a local that a Rust format string captures, a Python parameter a caller may bind by name, or a name bound in a class body.
-
-Keep one law to one function, and close a stretch with `// § end` for the rest: a span then reads little beyond the code that carries its law.
 
 ## Languages
 
@@ -276,21 +242,37 @@ In git every tracked or unignored file is walked, under `target/` or `node_modul
 | CSS | `.css` |
 | HCL | `.hcl`, `.tf`, `.tfvars` |
 | Bash | `.sh`, `.bash` |
+| YAML | `.yaml`, `.yml` |
+| Cedar | `.cedar` |
+| Dockerfile | `.dockerfile`, `.containerfile` |
+| Prisma | `.prisma` |
+| JSONC | `.jsonc` |
 | Markdown | `.md`, `.markdown`, `.mdx` |
+
+Some grammars give a marker a construct of its own:
+
+- Among the children of a JSX element, a marker is `{/* § c09206qct.a */}` on its own line and spans the child right below it, as `§ one` does: a prop of that child moves its pin, a sibling after it does not, and a sibling before it does, as code before its span.
+- In the token tree of a Rust macro, a marker spans the tokens below it up to the next `,` or `;`, or through a `{ }` block after `=>`: a `tokio::select!` arm or a `json!` entry. One inside a field initializer or before a match arm guard spans that field or arm.
+- A marker above a Cedar policy spans it, and in a Dockerfile the instruction right below it.
+- In YAML a marker spans the mapping entry or sequence item right below it, nested entries included. Its pin also reads, from the document root down, the key of each entry around its span, the position of each sequence item around it and the scalar entries of each mapping around it, `name: api` among them, but not their nested blocks: moving `privileged: true` under another key or container, or renaming its container, moves the pin, and an edit of a sibling `env` block does not. Put the marker of a rule about one container above its item, `- name: api`. A key repeated in a mapping that holds or encloses a span fails `check`, since most YAML readers keep the last one.
+
+A `.yaml` or `.yml` file under a `templates` directory reads as a Helm template: YAML whose Go template actions `{{ }}` read as their text, an action alone on its line as a line of its own. One that does not parse as YAML once its actions are set aside fails `check`, and a `.tpl` helper gets the fallback.
+
+A file named `Dockerfile` or `Containerfile`, or `Dockerfile.<suffix>`, reads as a Dockerfile, and `tsconfig.json`, `tsconfig.<name>.json`, `jsconfig.json` and `deno.json`, whose readers accept comments and trailing commas, read as JSONC. Any other `.json` file is strict JSON, which has no comment to hold a marker, so it gets the fallback, as a `.json5` file does.
 
 Every other extension, Go, Java, Kotlin, C, C++ and Ruby included, gets a fallback pin over the text from the marker to the end of the file, or to its `§ end` line, so any edit in that stretch drifts it, and a `§ one` marker there fails `check`. `fix` and `check` warn once per file and link an issue to request the grammar:
 
 ```text
-WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
+WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
 ```
 
 Avoid the fallback for code that carries laws.
 
 ## Following
 
-A law is often carried out by a function and the helpers it calls, so a pin follows the project functions its span calls by name, and what those call in turn, each by its shape: renaming a helper or its locals, making it `pub` or `export`, or editing a TypeScript type leaves callers alone. A Python annotation moves them, since pydantic, FastAPI and dataclasses read it at run time. A call through a value Silcrow cannot name, `x.f()` or a trait method, is not followed: call a helper by name, through its type or class, or through `self`, `this` or `cls`. A span whose every statement is such a call to a name the project declares, discarded, returned or awaited, with only names and fields of names as its receivers and arguments, guards nothing, since an edit of the code that acts moves no pin, and fails `check`: move the marker onto that code, or mark the call `silcrow:follow`. A call whose arguments hold a literal, a comparison, a closure or any other expression carries what they decide, since its pin hashes them, and a call to a library or standard function, `min(amount, cap)`, carries it by its name. A name that more than one function answers, after its own file and its qualifier narrow it, follows none, Rust `cfg` twins aside. Enums are not followed. Constants are.
+A law is often carried out by a function and the helpers it calls, so a pin follows the project functions its span calls by name, and what those call in turn, each by its shape: renaming a helper or its locals, making it `pub` or `export`, or editing a TypeScript type leaves callers alone. A Python annotation moves them, since pydantic, FastAPI and dataclasses read it at run time: one in a followed body, and a field annotation of a class the span constructs by calling it. A field read through an instance, `refund.amount`, or a class named only as a type moves nothing, as [docs/decisions/limits.md](docs/decisions/limits.md) states. A call through a value Silcrow cannot name, `x.f()` or a trait method, is not followed: call a helper by name, through its type or class, or through `self`, `this` or `cls`. A span whose every statement is such a call to a name the project declares, with only names and fields of names as its arguments, guards nothing and fails `check`: move the marker onto the code that acts, or mark the call `silcrow:follow`. A call whose arguments hold any other expression carries what they decide, and so does a call to a library function, `min(amount, cap)`, by its name. A name that more than one function answers, after its own file, its qualifier and, in Rust, the workspace crate its path or `use` line starts at narrow it, follows none, Rust `cfg` twins aside. Enums are not followed. Constants are.
 
-A TypeScript or JavaScript import through a path alias, `@/lib/cap`, reads the project file it names when the nearest `tsconfig.json` `compilerOptions.paths` or `deno.json` `imports` maps its prefix to one path. A call follows only into its cone: the directory of the caller's file and every directory below it. The cone and `silcrow:functional` are how you decide what is functional. Code beside or below the rule is part of it, and a shared helper elsewhere is part of it only once you mark it. That sits between syntactic zoning, which reads the span alone, and logical zoning, which would read everything the span depends on. [docs/decisions/contract.md](docs/decisions/contract.md) states the rules.
+A TypeScript or JavaScript import through a path alias, `@/lib/cap`, reads the project file it names when the nearest `tsconfig.json` `compilerOptions.paths` or `deno.json` `imports` maps its prefix to one path. A call follows only into its cone: the directory of the caller's file and every directory below it. Code beside or below the rule is part of it, and a shared helper elsewhere is part of it only once you mark it `silcrow:functional`. [docs/decisions/contract.md](docs/decisions/contract.md) states the rules.
 
 A function whose own marker covers its whole body is a boundary: its pin already guards it, so callers do not follow it, and `check` warns with their laws when it drifts. Four marks change what is followed. Each is a comment on the line before a function or a call:
 
@@ -299,19 +281,19 @@ A function whose own marker covers its whole body is a boundary: its pin already
 | `// silcrow:technical` | before a function | No caller follows it. For logging, formatting and other plumbing. |
 | `// silcrow:functional` | before a function | Every caller follows it, even when it is a boundary or outside the caller's cone. |
 | `// silcrow:skip` | before a call | That call is not followed. |
-| `// silcrow:follow` | before a call | That call is followed, even into a boundary or outside the cone. A method called on a value, `this.policy.allows(r)`, follows the one method of its name in the project, other than the one it sits in. A marked call that names no single function, class or constant of the project fails `check`. |
+| `// silcrow:follow` | before a call | That call is followed, even into a boundary or outside the cone. A method called on a value, `this.policy.allows(r)`, follows the one method of its name in the project, other than the one it sits in. A marked call that names none, a library call or a call on a value such as `once(x).map(fee)`, passes the mark to the calls and names it holds, down to those that name a function, class or constant of the project. A mark that reaches none fails `check`, naming the rule that refuses it and a form that would pass, such as `crate_a::ensure(..)` or `use crate_a::ensure;`. |
 
 | Symptom | What to do |
 | --- | --- |
-| My pins drift too often. | Keep one law to one function. Mark shared plumbing `silcrow:technical`, or give it its own law so it becomes a boundary. When the rest of the block is not governed by the clause, give the marker its own stretch with `// § end <address>`, so the span runs from the marker to that line instead of the whole construct. Mark the clause the code implements, not the whole law. |
-| I want to see which pins read the most. | Run `silcrow stats`: per law, the bytes each pin reads and the bodies it follows, the ten bodies the most pins follow, and the size of each decision note. |
-| A business rule changed and nothing failed. | Check that the helper sits in the caller's cone or is marked `silcrow:functional`, that no other function shares its name, and that it is neither `technical` nor a boundary. Remove `silcrow:technical`, since no mark follows past it. For a boundary, mark it `silcrow:functional`, or put `silcrow:follow` before the one call that needs it. Check that the change is not one [docs/decisions/limits.md](docs/decisions/limits.md) lists as not read. |
+| My pins drift too often. | Keep one law to one function. Mark shared plumbing `silcrow:technical`, or give it its own law so it becomes a boundary. Close a stretch with `// § end <address>` when the rest of the block is not governed by the clause. Mark the clause the code implements, not the whole law. |
+| I want to see which pins read the most. | Run `silcrow stats`: per law, the bytes each pin reads and the bodies it follows, and the bodies the most pins follow. |
+| A business rule changed and nothing failed. | Check that the helper sits in the caller's cone, that no other function shares its name, and that it is neither `technical` nor a boundary: mark it `silcrow:functional`, or put `silcrow:follow` before the one call that needs it. Check that [docs/decisions/limits.md](docs/decisions/limits.md) does not list the change as not read. |
 
 `silcrow agent code` gives your agent the same guidance.
 
 ## Review with `diff`
 
-`silcrow diff` compares your work with the point where it left the default branch, or with any revision or range you pass. The rule is the unit, not the file. It prints one entry per law the change touched, riskiest first: deleted, retired and removed laws, then accepted behaviour changes, new laws, remints and other text changes, and the rest, and within each a law whose drift moved its own span before one whose drift moved only what its span reads. Under each law come its sentence and each clause the change touched, and under each of those every place that moved for it, in any file or language: the span on both sides, the code before the span, the followed callees that changed, and the doc sections that carry it. It ends with the changes no law governs.
+`silcrow diff` compares your work with the point where it left the default branch, or with any revision or range you pass. The rule is the unit, not the file. It prints one entry per law the change touched, riskiest first: deleted, retired and removed laws, then accepted behaviour changes, then new laws and other text changes. Under each law come its sentence and each clause the change touched, and under each of those every place that moved for it, in any file or language: the span on both sides, the code before the span, the followed callees that changed, and the doc sections that carry it. A changed callee, or YAML keys above a span, that more than one place reads shows once, first, under shared causes, with each law and pin that reads it and the `accept` of exactly those addresses, one command per project, and each place names it instead of repeating its patch. It ends with the changes no law governs.
 
 Here the branch of the loop also struck `hsqwqt1vn` and declared a successor that allows store credit, in the code and in a new guide page, and it added a currency suffix to a formatter no law governs. `silcrow diff --md` prints:
 
@@ -456,15 +438,14 @@ diff --git a/src/format.ts b/src/format.ts
 ````
 
 - **retired**: the law was struck in the note, so it reads as dead where it was declared, and its marker went with it.
-- **behaviour change accepted**: the clause is unchanged, so its text reads as it stands, quoted with no patch, and the code under it moved. This is the entry to read before approving. When the code before the span in its function, or an attribute around it, changed, a patch beside the span shows it, then each followed callee that changed. A changed import line is named in the reason. When a followed callee changed, the reason says a callee changed; a rebinding is named only when every body shown reads alike.
+- **behaviour change accepted**: the clause is unchanged, so its text reads as it stands, and the code under it moved. This is the entry to read before approving. A patch beside the span shows the code before it or an attribute around it when either changed, then each followed callee that changed, and the reason names a changed import line.
 - **new**: the successor and each place that now carries it, the code and the guide section.
-- **reminted from `<old>` to `<new>`**: `accept` reminted the law after a change of its words, and kept the old id as an alias anchor. It is one entry under the new id, its text as ~~old~~ **new**, and each pin the remint re-pinned under it. A strike with a successor still reads as retired and new.
-- A law or a clause whose text moved shows on the structure its note writes: its new text with each changed run of words as ~~old~~ **new**, a changed table as a table whose first column marks each changed, added or removed row and whose changed cells read ~~old~~ **new**, a row clause with its letter cell, a changed list as a list with each item marked, and a fenced block, a mermaid diagram included, as its text before and after, then the lines that changed. The raw patch of the text, the lines under the head and the header of a lettered table included, stays folded under each view, and each pin of it that kept its digest is listed as code changed.
-- **context changed**: the prose between the head and the clauses moved. It binds nothing and no pin hashes it, so it shows under its law on both sides, with its patch folded.
-- A law removed after its strike was merged reads as removed after a published strike. A law deleted with no strike reads as deleted without a strike, with its last text and code, so nothing disappears unseen.
-- **Changes under no law** lists each changed line that no marker covers and no pin reads, with each file's line counts. A marker governs its line and its span, a pin the code it reads before its span and each callee it follows, and a decision note the lines of its laws, the context between a head and its clauses included, its clauses and cites. Here that is the title of the new guide and the formatter. An import line a pin reads is still listed here, a known limit.
+- **reminted from `<old>` to `<new>`**: `accept` reminted the law after a change of its words and kept the old id as an alias anchor. It is one entry under the new id, its text as ~~old~~ **new**.
+- A law or a clause whose text moved shows on the structure its note writes, each changed run of words as ~~old~~ **new**, a table as a table and a list as a list with each changed row or item marked, a fenced block as its text before and after, with the raw patch folded under it. **context changed** shows the prose between the head and the clauses on both sides.
+- A law removed after its strike was merged reads as removed after a published strike, and one deleted with no strike as deleted without a strike, with its last text and code, so nothing disappears unseen.
+- **Changes under no law** lists each changed line that no marker covers and no pin reads, here the title of the new guide and the formatter. An import line a pin reads is still listed here, a known limit.
 
-A patch leaves out marker lines, so a re-pin alone moves no line, and the place names the move of its pin once. On a TTY only the patches remain, with no prose and no status: per law its text as one hunk of its note, then its code, through delta side by side, which paints each place in its language, or the pager when delta is absent. Piped, it is JSON with the same structure: `laws`, each with its `id`, `status`, `note`, `check`, `sentence` and `clauses`, and `reminted_from` for a remint, each address with its `text` on both sides, its `changes` and its `locations`, each place with its `pins`, the stretches it `reads` and its `callees`, then `ungoverned`, each file with its counts and `hunks`. The clause above reads:
+A patch leaves out marker lines, so a re-pin alone moves no line, and the place names the move of its pin once. Without `--md`, only the patches remain, with no prose and no status: per law its text as one hunk of its note, then its code, on a TTY through delta side by side, which paints each place in its language, or the pager when delta is absent. `--json` prints JSON with the same structure, `laws` with their `clauses`, then `ungoverned`, each file with its counts and `hunks`. The clause above reads:
 
 ```json
 {
@@ -501,35 +482,16 @@ A patch leaves out marker lines, so a re-pin alone moves no line, and the place 
     }
   ]
 }
-
 ```
 
-and the formatter under no law:
-
-```json
-{
-  "path": "src/format.ts",
-  "added": 1,
-  "removed": 1,
-  "binary": false,
-  "hunks": [
-    {
-      "old": [2, 1],
-      "new": [2, 1],
-      "lines": ["-  return (cents / 100).toFixed(2);", "+  return (cents / 100).toFixed(2) + \" EUR\";"]
-    }
-  ]
-}
-```
-
-`--json` forces JSON on a TTY, and `--md` prints the packet wherever stdout goes. Its arguments are revisions alone, as `git diff` takes them: `silcrow diff HEAD~3` compares a revision with the worktree, `silcrow diff main feature` or `silcrow diff main..feature` the two ends, and `silcrow diff main...feature` the merge-base with `feature`. `silcrow diff --law c09206qct` keeps one law, `--law c09206qct.a` one clause, repeatable, and drops the changes under no law, and an address no law of either side declares fails. In a monorepo, `silcrow diff --all` reads every project, the root and each nested one, as one review with paths from the root. A plain `silcrow diff` names each nested project the comparison touched and left unread. A `check` that compares reads every project, as `--all` does.
+Every report of `list`, `stats`, `diff` and `check` prints text wherever stdout goes, and JSON under `--json`. The arguments of `diff` are revisions alone, as `git diff` takes them: `silcrow diff HEAD~3` compares a revision with the worktree, `silcrow diff main feature` or `silcrow diff main..feature` the two ends, and `silcrow diff main...feature` the merge-base with `feature`. `silcrow diff --law c09206qct` keeps one law, `--law c09206qct.a` one clause, repeatable, and drops the changes under no law, and an address no law of either side declares fails. In a monorepo, `silcrow diff --all` reads every project, the root and each nested one, as one review with paths from the root. A plain `silcrow diff` names each nested project the comparison touched and left unread.
 
 ## Review by another agent
 
 One agent makes the change and another reviews it before a person merges. The reviewer needs no context of the first session: the packet holds each rule beside what moved for it, and the `Check:` line of each entry is the question to answer. `silcrow agent review` prints the protocol to the reviewing agent:
 
 1. Run `silcrow diff --md` on the branch, or `silcrow diff --md <ref>` from where the change started.
-2. Spawn one fresh finder per law, given its entry and the repository, never the author's summary, and one more for the changes under no law. A finding quotes the clause it breaks and cites the `path:line` that breaks it. Holds is a full answer. A finder also asks of each new or changed law whether it is singular, verifiable and unambiguous, holds no vague word, and would read better as a table.
+2. Spawn one fresh finder per law, given its entry and the repository, never the author's summary, and one more for the changes under no law. A finding quotes the clause it breaks and cites the `path:line` that breaks it. Holds is a full answer.
 3. Spawn one fresh verifier per finding, given the law and the cited code, never the finder's reasoning. Only a confirmed finding is kept.
 4. Report each law as holds, or does not hold with its confirmed findings ranked blocking, important or minor.
 5. After a fix, review again only what it touched. Stop when a round confirms nothing new, or after three rounds.
@@ -540,8 +502,6 @@ The reviewer never runs `accept` or `fix` on the change under review, with or wi
 > - `c09206qct.a`, accepted: holds. `samePerson` now compares lowercase, so the requester still cannot approve, whatever the case.
 > - `ngd1hef99`, new: holds in `src/refunds.ts:19` and `docs/guide/refunds.md:5`.
 > - Under no law, important: `src/format.ts:2` fixes the currency of every amount to EUR. That is a rule without a law: declare it or drop it.
-
-The check in CI still names each accepted change for the person who merges.
 
 ## Log
 
@@ -564,9 +524,9 @@ The genealogy comes from `git log -S`, with no store beside the tree. It follows
 - `with_test`: the re-pins whose commit also wrote a marker of the same address, new or re-pinned, in test code.
 - `neither`: the re-pins with no change to their own span and no test change, remints and unread spans aside. It is the closest history comes to an accept by reflex.
 
-Per ISO week it counts the commits, those that change a line inside the span of a marker, the re-pins by cause, the laws and clauses declared and struck, and the markers added. It ends with the laws and clauses never re-pinned in the range, and, for the tree today, the marker and `§ end` lines against the other lines that are not blank, per language. On a TTY it prints tables, piped it prints JSON.
+Per ISO week it counts the commits, those that change a line inside a span, the re-pins by cause, the laws and clauses declared and struck, and the markers added. It ends with the laws and clauses never re-pinned in the range, and the marker lines of the tree against its other lines, per language.
 
-History holds only what was committed. A drift that `check` stopped and the agent fixed before the commit never reaches it, so the measure cannot count the regressions a pin prevented that way: it shows what the markers cost, not all they caught.
+History holds only what was committed: a drift that `check` stopped before the commit never reaches it, so the measure shows what the markers cost, not all they caught.
 
 ## Squash
 
@@ -608,42 +568,53 @@ silcrow: dry-run: nothing will be written
   DELETE .git/hooks/post-merge
   DELETE .git/hooks/post-rewrite
   DELETE .git/hooks/pre-commit
+  DELETE .git/hooks/pre-merge-commit
+  DELETE .git/hooks/pre-push
 --- a/docs/decisions/refunds.md
 +++ b/docs/decisions/refunds.md
 @@ -3,7 +3,7 @@
- Refunds send money out of the company, so a large one needs a second pair of eyes, and the money goes back the way it came in.
- 
 -**§ <a id="c09206qct">c09206qct</a> A refund over 500 is paid only after a second person approves it.**
 +**A refund over 500 is paid only after a second person approves it.**
- 
-...
---- a/src/refunds.ts
-+++ b/src/refunds.ts
-@@ -3,6 +3,5 @@
- export function canPay(refund: Refund): boolean {
--  // § c09206qct@w1wb7
-   if (refund.amount <= LIMIT) {
 ...
 ```
 
-Each path is followed by the diff of what it writes or deletes. A hook or skill file that is not Silcrow's is left alone. Git history is never touched.
+The diff of each file it writes follows the list. A hook or skill file that is not Silcrow's is left alone. Git history is never touched.
 
 ## Hooks
 
 | Hook | What it does |
 | --- | --- |
-| `pre-commit` | Runs `fix` on the staged files, so provisional names are minted and new markers pinned before the commit, restages them, then runs `check`. A bare marker that stands for a pin `HEAD` held in its file, at its old path for a file git reads as renamed, while its span hashes to another digest, stays bare and fails the commit, naming `accept`. It reads the index, so the commit records what was checked. It refuses a partially staged file that `fix` would rewrite. A refused commit writes nothing, so a name it would have minted stays provisional until a commit passes. |
+| `pre-commit` | Runs `fix` on the staged files, restages them, then runs `check` on the index, so the commit records what was checked. A bare marker that stands for a pin `HEAD` held, while its span hashes to another digest, stays bare and fails the commit, naming `accept`. It refuses a partially staged file that `fix` would rewrite, and a refused commit writes nothing. On a branch that is not shared, neither the default branch nor one a remote-tracking ref names, as `git branch -r` lists them, it prints each error as a warning and lets the commit through, writing nothing `fix` rewrote. |
 | `commit-msg` | Appends `Silcrow-Scheme: <n>` when history does not already record the scheme of this binary, and `Silcrow-Op: remint` on a commit that only moves digests, ids and alias anchors after a scheme change, so `log` can skip it. |
+| `pre-merge-commit` | Runs `check` on a merge as the index holds it, before git commits it. It refuses a failing merge into a shared branch, the default branch included, and on a branch that is not shared warns as `pre-commit` does. |
+| `pre-push` | Runs `check` on the commit of each shared branch a push updates, the default branch or one the remote already holds, and refuses the push when one fails. A new branch goes through, for review. |
 | `post-merge` | Runs `check` after a pull or merge, and fails on a law changed by one side and its marker by the other. It reports, it does not roll back. |
 | `post-rewrite` | Runs `check` after a rebase or `commit --amend`. |
 
-Each hook is a three-line script that runs `exec silcrow hook <event>`. `install` writes the four files where git reads hooks, in `.git/hooks/` or in `core.hooksPath` when it is set, and from a linked worktree in the hooks folder of the common git directory, which every worktree shares.
+So what a branch that is not shared let through reaches the default branch neither by a merge commit nor by a push, and a fast-forward, which runs no hook, is checked by the push that shares it. Each hook is a three-line script that runs `exec silcrow hook <event>`. `install` writes the six files where git reads hooks, in `.git/hooks/` or in `core.hooksPath` when it is set. Every linked worktree runs the hooks of the common git directory, which belong to the main checkout: from a linked worktree, `install` writes the block and the skill pointer and no hook, and names the main checkout to run it in, as `check` does for a hook that differs.
 
-Silcrow manages only its own hooks. A hook file it did not write is never overwritten and never counts as installed: `install` writes the others, then fails, naming each such file with the line `silcrow hook <event> "$@"` you may add to it. A hook that is the copy of your global git template, which `git init` made, is named as that copy: delete it and run `install` again, or add the line. A hook of husky, lefthook or pre-commit is named with its manager. No other command warns on it, since nothing you change clears that warning. If husky, pre-commit or another tool owns those files, keep it and add that line where it runs your hooks. Silcrow cannot tell whether that hook runs it.
+Silcrow manages only its own hooks. A hook file it did not write is never overwritten and never counts as installed: `install` writes the others, then fails, naming each such file, as the copy of your git template that `git init` made or with its manager, husky, lefthook or pre-commit, and the line `silcrow hook <event> "$@"` to add where that tool runs your hooks. Silcrow cannot tell whether that hook runs it.
 
-Git runs `pre-commit` only for `git commit`, `commit-msg` for `git commit` and `git merge`, and `post-rewrite` for a rebase and `commit --amend`. A `cherry-pick` or a `revert` that applies cleanly, and `git am`, run none of the four, so the commit they land is not checked: run `silcrow check` after one. A `cherry-pick` resumed with `--continue` after a conflict commits through `git commit` and runs the hooks. The hooks read the index, so a file git does not track is not read there: `check` run by hand warns when a pin follows a body in such a file.
+Run Silcrow last, after your formatters and the linters that fix in place (`cargo fmt`, `cargo clippy --fix`, `ruff format`, `ruff check --fix`, Prettier, `eslint --fix`), so it checks the code they leave. With the [pre-commit](https://pre-commit.com) framework, that is the last entry of `.pre-commit-config.yaml`:
 
-Hooks are local to a clone, so run `silcrow check --all` in CI either way. A hook is reported by `check`, which the hooks run, and by `install`, which writes them, and every other verb that reads a tree reports only the block and the skill pointer. With `CI` set, as CI services set it, and in a repository whose git root holds no Silcrow block, as a monorepo whose folders hold the projects, `check` reports none. `silcrow install --dry-run` lists every hook, block or skill file that differs from this binary, and a skill named `silcrow` in the home directory of an agent, which may load in place of the pointer, and writes nothing.
+```yaml
+  - repo: local
+    hooks:
+      - id: silcrow
+        name: silcrow
+        entry: silcrow hook pre-commit
+        language: system
+        pass_filenames: false
+        always_run: true
+```
+
+A formatter rewrite moves no pin, but for the few [docs/decisions/limits.md](docs/decisions/limits.md) lists. A linter autofix rewrites code into code Silcrow does not prove equal, so it may drift a pin, read and accepted as any drift. On a branch that is not shared the hook only warns: read each such drift with `silcrow diff --law <address>` before you push, then accept them in one call.
+
+Git runs `pre-commit` only for `git commit`, `commit-msg` for `git commit` and `git merge`, `pre-merge-commit` for a `git merge` that makes a merge commit, `pre-push` for `git push`, and `post-rewrite` for a rebase and `commit --amend`. A `cherry-pick` or a `revert` that applies cleanly, and `git am`, run none of the commit hooks, so the commit they land is not checked until it is pushed: run `silcrow check` after one. The hooks read the index, so a file git does not track is not read there: `check` run by hand warns when a pin follows a body in such a file.
+
+While a conflict is unresolved, a path git holds unmerged or a `<<<<<<<` … `=======` … `>>>>>>>` block, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the merge, rebase or cherry-pick in progress and each conflicted file with its first conflict line. Two branches that each re-pinned one marker conflict on its line alone: `silcrow fix --write` first resolves exactly those blocks, writing each such marker bare and naming its address to read and `accept`, since neither digest may hash the merged code. `git add` each file once it is resolved.
+
+Hooks are local to a clone, so run `silcrow check --all` in CI either way. A hook is reported by `check`, which the hooks run, and by `install`, which writes them, never under `CI` or where the git root holds no Silcrow block. `silcrow install --dry-run` lists every hook, block or skill file that differs from this binary, and a skill named `silcrow` in the home directory of an agent, which may load in place of the pointer, and writes nothing.
 
 <details>
 <summary>Monorepos</summary>
@@ -658,12 +629,7 @@ def total(xs):
     return sum(xs)
 ```
 
-It is checked and pinned against that project's text, so an edit of the law there fails the pin here. A project that must implement another's law adopts it with a paragraph that is only the bold head, `**§ libs/money:k924mpp7r**`, and then owes markers for it. Every verb acts on the nearest project. `check --all`, `fix --all`, `list --all`, `diff --all` and `eject --all` act on every project.
-
-```console
-$ silcrow check --all
-✓ Graph is closed. 2 reference(s) resolved, 0 error(s), 0 warning(s).
-```
+It is checked and pinned against that project's text, so an edit of the law there fails the pin here. A project that must implement another's law adopts it with a paragraph that is only the bold head, `**§ libs/money:k924mpp7r**`, and then owes markers for it. Every verb acts on the nearest project, and `silcrow -C <dir> <verb>` runs it as if started in `<dir>`, as `git -C` does. `check --all`, `fix --all`, `list --all`, `diff --all`, `eject --all` and `accept --drifted --all` act on every project. When `fix --all` fails in one project, it still fixes the others, then fails naming each project that failed. `silcrow agent monorepo` gives your agent this guide in short.
 
 </details>
 
@@ -676,15 +642,53 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.1.0 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.0 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.1.0` with `version: 0.1.0` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.1.0` holds it for a container job.
+`uses: zifeo/silcrow@v0.2.0` with `version: 0.2.0` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.2.0` holds it for a container job.
 
-The merge is the approval, so the check stays plain. With `CI` set, as CI services set it, `check` compares against the merge-base of `HEAD` and the merge target the forge names: `GITHUB_BASE_REF` on GitHub, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, else `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, on GitLab, `BITBUCKET_PR_DESTINATION_BRANCH`, `SYSTEM_PULLREQUEST_TARGETBRANCH` on Azure Pipelines, `CHANGE_TARGET` on Jenkins, `BUILDKITE_PULL_REQUEST_BASE_BRANCH` and `CI_COMMIT_TARGET_BRANCH` on Woodpecker, a branch read as `origin/<branch>`. `--base <ref>` names the point anywhere, in CI or on a laptop. A check that compares reads every project of the workspace and prints the `diff --md` packet of the comparison whenever it holds a change under a law, a pin whose digest held while what it reads moved included. On GitHub it appends the count and the packet to the job summary, the file `GITHUB_STEP_SUMMARY` names, where the person who merges reads it. A place whose code and text did not change is listed with no patch. Under the packet comes one line per change a person must see, grouped per law: a pin that moved, a pin added for a law it held, a law reworded, deleted or reminted, the context of a law, a new law or clause, a draft, a public promise made or made plain, an attribute of the block. Those pass, and only what breaks the graph fails, so a legitimate `accept` never turns CI red. A head on an id a removed law carried, and a clause on a burned letter, still fail.
+The merge is the approval, so the check stays plain. With `CI` set, as CI services set it, `check` compares against the merge-base of `HEAD` and the merge target the forge names: `GITHUB_BASE_REF` on GitHub, `CI_MERGE_REQUEST_DIFF_BASE_SHA`, else `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, on GitLab, `BITBUCKET_PR_DESTINATION_BRANCH`, `SYSTEM_PULLREQUEST_TARGETBRANCH` on Azure Pipelines, `CHANGE_TARGET` on Jenkins, `BUILDKITE_PULL_REQUEST_BASE_BRANCH` and `CI_COMMIT_TARGET_BRANCH` on Woodpecker, a branch read as `origin/<branch>`. `--base <ref>` names the point anywhere. A check that compares reads every project and prints the `diff --md` packet whenever it holds a change under a law, a pin whose digest held while what it reads moved included, and on GitHub appends it to the job summary, where the person who merges reads it. Under the packet comes one line per change a person must see, grouped per law: a pin that moved or was added, a law reworded, deleted or reminted, the context of a law, a new law or clause, a draft, a public promise made or made plain, an attribute of the block. Those pass, and only what breaks the graph fails, so a legitimate `accept` never turns CI red. A head on an id a removed law carried, and a clause on a burned letter, still fail.
 
-A job with no merge target, a push to `main`, checks coherence and says in one line that it compared nothing. A target the clone does not hold fails and names the fetch, and so does a shallow clone, since the check reads the history of the target for the ids and letters a removed law held: hence `fetch-depth: 0`. `silcrow check --all` reads every project, the nested ones included, and fails on a marker in a file outside every project. A plain `check` at the root outside CI reads the root project only.
+A job with no merge target, a push to `main`, checks coherence and says in one line that it compared nothing. A target the clone does not hold fails and names the fetch, and so does a shallow clone, since the check reads the history of the target for the ids and letters a removed law held: hence `fetch-depth: 0`. `silcrow check --all` also fails on a marker in a file outside every project.
+
+## Check and accept
+
+A project adopted over months keeps errors on its default branch that nobody has repaired yet. So a local `check` prints first the findings of your change, then under `Already there at the fork point with the default branch, <commit>, in files this change left as they were:` the rest, with the same exit status, since a debt is still an error. A finding is yours when it names no file, when the file it names changed since the fork point, the merge-base with the default branch, in a commit, the index or the worktree, or when it is a drifted pin that reads a changed file: its own, a body it follows or the note of its law. When your change adds, deletes or renames a file or edits a block, a drifted pin that held at the fork point is yours too, since a new homonym, a removed body or a new test glob moves it through no file it reads, and `--path` of that file keeps it. Where no fork point can be read, one line says why the findings are not grouped. A comparing check prints one list.
+
+`--path <file>`, repeatable, keeps the findings in that file, read from the working directory, and each drifted pin that reads it, so an edit of a helper shows the drift it causes in its callers. A path that names no file, or a file no project reads as code, a decision note or its `AGENTS.md`, fails. A filtered run neither prints, counts nor fails on a finding outside the filter, and its summary line names the filter. `silcrow -C <dir> check` checks one project alone.
+
+Accept only the drift your change caused, after reading it with `silcrow diff --law <address>`. `silcrow accept <a> <b> ...` re-pins several addresses in one reading of the tree, and writes nothing when one fails, or would remint or remove a law, which is accepted alone. `silcrow accept --drifted --path src/refunds.ts`, repeatable, takes the drifted pins that read those files, and no other pin of their addresses, by the same all-or-nothing rule: the drift of the files you touched. `silcrow accept --drifted` takes every drifted pin of the project, `--all` of every project, for when every drift is yours to approve: after `silcrow fix --remint`, or a refactor you just read in `diff`. The check in CI still names each re-pin.
+
+`silcrow check --json` prints the findings as one JSON object, with the same exit status. A comparing check prints its packet on stderr, so stdout holds the object alone. Fields may be added, and none is renamed or removed:
+
+```json
+{
+  "closed": false,
+  "filter": "--path src/refunds.ts",
+  "counts": { "resolved": 12, "errors": 1, "warnings": 0, "drafts": 0, "named": 0 },
+  "findings": [
+    {
+      "kind": "error",
+      "project": ".",
+      "path": "src/refunds.ts",
+      "line": 8,
+      "address": "c09206qct.a",
+      "cause": "the followed callee `samePerson` in src/refunds.ts reads otherwise",
+      "text": "src/refunds.ts:8: § c09206qct.a changed since its pin @cnxg2: ...",
+      "own": true
+    }
+  ]
+}
+```
+
+- `closed` is `true` exactly when the exit status is 0.
+- `filter` names the filter flags, or is `null`.
+- `kind` is `error`, `warning`, `draft` or `named`, a change a comparing check names for the person who merges.
+- `project` is the project path of the finding, or `null` for one of the workspace, such as a marker outside every project. `path`, relative to that project, `line` and `address`, the first law or clause it names, are those the finding names, or `null`.
+- `cause` is what moved under a drifted pin, as its text names it, or `null`.
+- `text` is the line the text report prints.
+- `own` is `true` for a finding of your change, `false` for one already there at the fork point, and `null` where no fork point can be read.
 
 ## FAQ
 
@@ -692,7 +696,7 @@ A job with no merge target, a push to `main`, checks coherence and says in one l
 The id is a hash of the carrying sentence, nine characters. Two branches that write the same sentence get the same id, with no counter to coordinate, and moving a note or a file breaks nothing. Agents do not need readable ids, and people read the sentence, which `list`, `diff` and `log` always print next to it. Rewording a sentence changes its hash: `silcrow accept <id>` rewrites every pointer, and a published id stays as an alias so old links resolve.
 
 **Can the agent re-pin until `check` passes?**
-It can run `accept`, and every accept is visible: `diff` lists it as a behaviour change accepted, `log` counts it, and the check in CI names it for the person who merges. The skill tells the agent to read the span against its clause first and to fix the code when the clause no longer holds. Deleting a digest is no way around it: `fix` leaves a marker bare when it stands for a pin `HEAD` held in its file, or at the old path of a file git reads as renamed, and its span changed since, and names `accept`. A digest is 25 bits, so it guards against accidental drift, not against a deliberate search for a span that matches an old digest.
+It can run `accept`, and every accept is visible: `diff` lists it as a behaviour change accepted, `log` counts it, and the check in CI names it for the person who merges. The skill tells the agent to read the span against its clause first and to fix the code when the clause no longer holds. Deleting a digest is no way around it: `fix` leaves a marker bare when it stands for a pin `HEAD` held in its file, or at the old path of a renamed file, and its span changed since. A digest is 25 bits, so it guards against accidental drift, not against a deliberate search for a span that matches an old digest.
 
 **Do I write the notes?**
 No. You say the rule, the agent writes the note. You read the law text in `diff`, and `silcrow list` prints every active law. `silcrow list --path src/refunds.ts:9` prints only the laws and clauses whose pins read that line, through their span, the code before it or a callee they follow, then the drafts of the same notes, and the agent runs it before it edits a file.
@@ -709,6 +713,8 @@ silcrow: release 0.2.0 is out, this is 0.1.0. Run `silcrow upgrade` to install i
 
 Nothing is checked in CI, when stderr is not a terminal, or in a development build. A failed check never fails the command.
 
+`silcrow --version` names the hashing scheme beside the version, `silcrow 0.2.0, hashing scheme 25`. When a release hashes with another scheme than the last `Silcrow-Scheme` trailer of your history, every pin reads as drifted. `silcrow upgrade`, run inside a project, and every `check` until the change lands print the steps first, and change no finding: run `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read each drift left with `silcrow diff --law <address>` and accept it with `silcrow accept <address>...`, or `silcrow accept --drifted` once every drift is read.
+
 **What happens to my existing hooks?**
 Keep your hook manager and add `silcrow hook <event> "$@"` to it. See [Hooks](#hooks).
 
@@ -716,7 +722,7 @@ Keep your hook manager and add `silcrow hook <event> "$@"` to it. See [Hooks](#h
 `silcrow eject`. The notes stay as plain prose, the markers go. See [Eject](#eject).
 
 **Does it slow commits?**
-Silcrow runs its own hooks on every commit of this repository, and a release build of `silcrow check` finishes there in a few seconds. The `pre-commit` hook runs `fix` and `check` on the index, so it takes a little longer.
+Little. A run keeps what it derived from each file under `silcrow/cache` in the git directory, untracked, and a later run parses only the files whose text changed. On a repository of 1,200 files a `check` with nothing changed takes about half a second, and the `pre-commit` hook about a second and a half. The cache never changes what a run prints, and deleting it only costs the next run time. `SILCROW_CACHE=off` runs without it, and `SILCROW_CACHE_VERIFY=1` derives every reused answer again and fails on any difference, as [docs/decisions/cache.md](docs/decisions/cache.md) states. With nothing reused, on a host of about 1,500 files and 270 laws, a release build measured 4 to 8 seconds for `check`, and about 6 seconds for `accept --drifted` over 1,500 drifted pins.
 
 **My pins drift too often.**
 See the symptom table in [Following](#following).

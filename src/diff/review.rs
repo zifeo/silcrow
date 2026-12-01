@@ -12,6 +12,7 @@ use super::{
     FollowIndex, Kind, ParsedMap, Shown,
 };
 use crate::span;
+use crate::span_lang;
 
 /// What happened to a law or to one of its addresses, in the order the review prints them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -89,13 +90,13 @@ impl Status {
 
 /// The status one change gives its address, `None` for a change that only recalls context.
 fn status_of(change: &Change) -> Option<Status> {
-    // § x6knpe5fd@vxhtz
+    // § x6knpe5fd@bry7v
     Some(match change.kind {
         Kind::Deleted => Status::Deleted,
         Kind::Retired => Status::Retired,
         Kind::Reminted => Status::Reminted,
         Kind::Removed => Status::Removed,
-        // § x6knpe5fd.a@7zzq2
+        // § x6knpe5fd.a@m9tqp
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_MADE) => Status::Drafted,
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_DROPPED) => Status::New,
         Kind::Draft => return None,
@@ -213,9 +214,69 @@ impl Pin {
 }
 
 /// A stretch a pin reads, or a callee it follows, with the line each side's text opens on.
+#[derive(Clone)]
 pub(super) struct Body {
     pub(super) diff: CalleeDiff,
     pub(super) starts: [usize; 2],
+    /// The 1-based lines of the pins of its place that read it.
+    pub(super) pins: Vec<usize>,
+    /// The index of the shared cause it is, when more than one place reads it.
+    pub(super) shared: Option<usize>,
+}
+
+/// One changed input that more than one place reads, shown once.
+pub(super) struct Shared {
+    pub(super) body: Body,
+    pub(super) readers: Vec<Reader>,
+}
+
+/// A place that reads a shared cause: its law, its address, its file and the lines of its
+/// pins, and whether a pin there moved its own span too.
+pub(super) struct Reader {
+    pub(super) law: String,
+    pub(super) address: String,
+    pub(super) path: String,
+    pub(super) lines: Vec<usize>,
+    pub(super) own: bool,
+}
+
+impl Shared {
+    /// What the input is, as a heading names it.
+    fn label(&self) -> String {
+        let diff = &self.body.diff;
+        match diff.read {
+            Some(_) => format!("{} in `{}`", diff.name, diff.path),
+            None => format!("followed callee `{}` in `{}`", diff.name, diff.path),
+        }
+    }
+
+    fn pins(&self) -> usize {
+        self.readers.iter().map(|r| r.lines.len().max(1)).sum()
+    }
+
+    /// The commands that re-pin the addresses reading the input and no other, one per project,
+    /// run from the workspace root.
+    fn accepts(&self) -> Vec<String> {
+        // § t0jfkh0n1.i@z293g
+        let mut by_project: BTreeMap<Option<&str>, Vec<&str>> = BTreeMap::new();
+        for reader in &self.readers {
+            let (project, local) = match reader.address.split_once(':') {
+                Some((project, local)) => (Some(project), local),
+                None => (None, reader.address.as_str()),
+            };
+            let addresses = by_project.entry(project).or_default();
+            if !addresses.contains(&local) {
+                addresses.push(local);
+            }
+        }
+        by_project
+            .into_iter()
+            .map(|(project, addresses)| match project {
+                Some(project) => format!("silcrow -C {project} accept {}", addresses.join(" ")),
+                None => format!("silcrow accept {}", addresses.join(" ")),
+            })
+            .collect()
+    }
 }
 
 /// The whole review of one `diff` run.
@@ -226,6 +287,8 @@ pub(super) struct Review {
     pub(super) folded: usize,
     pub(super) block: Vec<BlockRow>,
     pub(super) rules: Vec<Rule>,
+    /// The changed inputs more than one place reads, each shown once, most read first.
+    pub(super) shared: Vec<Shared>,
     pub(super) ungoverned: Vec<FileHunks>,
 }
 
@@ -240,16 +303,18 @@ impl Review {
         mut rules: Vec<Rule>,
         ungoverned: Vec<FileHunks>,
     ) -> Self {
-        // § x6knpe5fd@cx7cv
+        // § x6knpe5fd@x4e4h
         rules.sort_by(|a, b| {
             (a.status, !a.span_moved, &a.id).cmp(&(b.status, !b.span_moved, &b.id))
         });
+        let shared = share(&mut rules);
         Self {
             base,
             laws,
             folded,
             block,
             rules,
+            shared,
             ungoverned,
         }
     }
@@ -262,6 +327,63 @@ impl Review {
     }
 }
 
+/// The changed inputs that more than one place of `rules` reads, a followed callee or the YAML
+/// keys and entries above a span, most read first, each place marked with the one it reads.
+/// Every place keeps its line: only the patch moves to the shared cause.
+fn share(rules: &mut [Rule]) -> Vec<Shared> {
+    // § t0jfkh0n1.i@9mbkv
+    let sharable = |body: &&Body| matches!(body.diff.read, None | Some(span_lang::Read::Above));
+    let mut found: BTreeMap<CalleeDiff, (Body, Vec<Reader>)> = BTreeMap::new();
+    for rule in rules.iter() {
+        for part in std::iter::once(&rule.head).chain(&rule.clauses) {
+            for location in &part.locations {
+                let own = location.pins.iter().any(|pin| {
+                    pin.old.as_deref().map(super::strip_digests)
+                        != pin.new.as_deref().map(super::strip_digests)
+                });
+                for body in location
+                    .reads
+                    .iter()
+                    .chain(&location.callees)
+                    .filter(sharable)
+                {
+                    let entry = found
+                        .entry(body.diff.clone())
+                        .or_insert_with(|| (body.clone(), Vec::new()));
+                    entry.1.push(Reader {
+                        law: rule.id.clone(),
+                        address: part.address.clone(),
+                        path: location.path.clone(),
+                        lines: body.pins.clone(),
+                        own,
+                    });
+                }
+            }
+        }
+    }
+    let mut shared: Vec<Shared> = found
+        .into_values()
+        .filter(|(_, readers)| readers.len() > 1)
+        .map(|(body, readers)| Shared { body, readers })
+        .collect();
+    shared.sort_by_key(|s| std::cmp::Reverse(s.pins()));
+    let index: BTreeMap<CalleeDiff, usize> = shared
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.body.diff.clone(), i))
+        .collect();
+    for rule in rules.iter_mut() {
+        for part in std::iter::once(&mut rule.head).chain(&mut rule.clauses) {
+            for location in &mut part.locations {
+                for body in location.reads.iter_mut().chain(&mut location.callees) {
+                    body.shared = index.get(&body.diff).copied();
+                }
+            }
+        }
+    }
+    shared
+}
+
 /// The laws `changes` name, each with its clauses and the places that moved for them, paths
 /// and addresses as the workspace root reads them.
 pub(super) fn law_entries(
@@ -271,7 +393,7 @@ pub(super) fn law_entries(
     callers: &Callers,
     shown: &Shown,
 ) -> Vec<Rule> {
-    // § yjrm4q97t@8nw3c
+    // § yjrm4q97t@czjbm
     let parsed = parse_files(files);
     let at = Places {
         files,
@@ -282,7 +404,7 @@ pub(super) fn law_entries(
     };
     let mut out = Vec::new();
     for (id, law) in nest_changes(changes) {
-        // § n4fbh9vd4.a@jkphh
+        // § n4fbh9vd4.a@zxqmv
         let reminted_from = law
             .changes
             .iter()
@@ -320,7 +442,7 @@ pub(super) fn law_entries(
             .chain(law.clauses.values().flat_map(|clause| &clause.changes))
             .find_map(|change| change.new_path.as_ref().or(change.old_path.as_ref()))
             .map_or(String::new(), |path| format!("{}{path}", shown.prefix));
-        // § x6knpe5fd.b@64w54
+        // § x6knpe5fd.b@j8sby
         let span_moved = law
             .markers
             .iter()
@@ -360,7 +482,7 @@ impl Places<'_> {
         markers: &[Change],
         reminted: bool,
     ) -> Part {
-        // § x6knpe5fd@4yj4z
+        // § x6knpe5fd@9cek2
         // A remint moves the text every pin of its law hashes, and a pin that moved for that
         // alone is part of the remint, not a behaviour change.
         let status = changes
@@ -441,7 +563,7 @@ impl Places<'_> {
         let mut out = Vec::new();
         for path in paths {
             let here: Vec<&Change> = markers.iter().filter(|c| change_path(c) == path).collect();
-            // § jncrstyg1.b@66wp4
+            // § jncrstyg1.b@gsmtb
             let callee_moved: BTreeSet<usize> = here
                 .iter()
                 .filter(|c| !c.callees.is_empty())
@@ -495,6 +617,11 @@ impl Places<'_> {
             // The set orders by label: the stretches print in the order the law lists their kinds.
             reads.sort_by_key(|body| body.read);
             let body = |diff: &CalleeDiff| {
+                let pins = here
+                    .iter()
+                    .filter(|c| c.callees.contains(diff))
+                    .filter_map(|c| c.lines[1].or(c.lines[0]))
+                    .collect();
                 let mut diff = diff.clone();
                 let starts = [0, 1].map(|side| {
                     let text = self
@@ -507,7 +634,12 @@ impl Places<'_> {
                         .unwrap_or(1)
                 });
                 diff.path = format!("{}{}", self.shown.prefix, diff.path);
-                Body { diff, starts }
+                Body {
+                    diff,
+                    starts,
+                    pins,
+                    shared: None,
+                }
             };
             out.push(Location {
                 exists,
@@ -523,7 +655,7 @@ impl Places<'_> {
 
     /// A pin as its change writes it, for a file whose spans `diff` does not read.
     fn raw_pin(&self, change: &Change, address: &str, callee_moved: &BTreeSet<usize>) -> Pin {
-        // § yjrm4q97t.a@055fz
+        // § yjrm4q97t.a@8tbn2
         let notice = change.lines[1]
             .filter(|line| callee_moved.contains(line))
             .and_then(|line| {
@@ -581,7 +713,7 @@ fn span_pins(
     parsed: Option<&[Option<Vec<span::SpanMarker>>; 2]>,
     (follow, callee_moved): (&FollowIndex, &BTreeSet<usize>),
 ) -> Vec<Pin> {
-    // § yjrm4q97t.a@bfkv3
+    // § yjrm4q97t.a@92b5r
     let [old, new] = texts;
     let rel = Path::new(path);
     let pins = [
@@ -708,12 +840,89 @@ fn judged(rule: &Rule) -> String {
 }
 
 const HOW: &str = "Each section is one law. Read its text, then each place under it: the spans, the code before them, the followed callees and the doc sections that changed. Judge whether they still do what the text says. Then judge whether a change under no law carries a rule that lacks a law or a marker.";
+const SHARED: &str = "Shared causes";
+const SHARED_WHY: &str = "Each input below changed and more than one place reads it. Read its patch once here: each place under a law that reads it names it and repeats no patch.";
 const UNGOVERNED: &str = "Changes under no law";
+
+/// The shared causes as the summary of a comparing `check` names them, one line each, or
+/// nothing when no input is shared.
+pub(super) fn shared_summary(review: &Review) -> String {
+    // § t0jfkh0n1.i@bc6me
+    if review.shared.is_empty() {
+        return String::new();
+    }
+    let lines: String = review
+        .shared
+        .iter()
+        .enumerate()
+        .map(|(i, shared)| {
+            let accepts: String = shared
+                .accepts()
+                .iter()
+                .map(|command| format!("  - `{command}`\n"))
+                .collect();
+            format!(
+                "- shared cause {}: {}, {} pin(s), re-pinned once read by\n{accepts}",
+                i + 1,
+                shared.label(),
+                shared.pins(),
+            )
+        })
+        .collect();
+    format!("Drifts that share a cause, each shown once in the packet:\n\n{lines}\n")
+}
+
+/// One shared cause: what it is, who reads it, the command that re-pins them, and its patch.
+fn shared_markdown(i: usize, shared: &Shared) -> String {
+    let mut out = format!("### Shared cause {}: {}\n\n", i + 1, shared.label());
+    if let Some(why) = &shared.body.diff.why {
+        out.push_str(&format!("{why}\n\n"));
+    }
+    out.push_str(&format!("Read by {} pin(s):\n\n", shared.pins()));
+    for reader in &shared.readers {
+        let lines = match reader.lines.as_slice() {
+            [] => format!("`{}`", reader.path),
+            lines => lines
+                .iter()
+                .map(|line| format!("`{}:{line}`", reader.path))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let own = match reader.own {
+            true => ", whose own span changed too: read it under its law",
+            false => "",
+        };
+        out.push_str(&format!("* § {} at {lines}{own}\n", reader.address));
+    }
+    out.push_str(&format!(
+        "\nOnce read, these re-pin the addresses that read `{}`, run from the workspace root:\n\n",
+        shared.body.diff.path
+    ));
+    for command in shared.accepts() {
+        out.push_str(&format!("    {command}\n"));
+    }
+    out.push('\n');
+    let label = format!("shared cause {}", i + 1);
+    let hunk = unmarked_hunks(
+        shared.body.diff.old.as_deref(),
+        shared.body.diff.new.as_deref(),
+        shared.body.starts,
+        &label,
+    );
+    if !hunk.is_empty() {
+        out.push_str(&fence(&file_patch(
+            &shared.body.diff.path,
+            [true, true],
+            &[hunk],
+        )));
+    }
+    out
+}
 const UNGOVERNED_WHY: &str = "No marker covers these lines and no pin reads them. Check: does any of them carry a rule that lacks a law or a marker?";
 
 /// The review as markdown: the TTY pages it through delta, `--md` prints it as is.
 pub(super) fn review_markdown(review: &Review) -> String {
-    // § pzp9mfhph@0vk28
+    // § t0jfkh0n1@qyyx6
     let mut out = format!("# Silcrow review against {}\n\n", review.base);
     if review.holds_nothing() {
         match review.laws.is_empty() {
@@ -736,13 +945,21 @@ pub(super) fn review_markdown(review: &Review) -> String {
         out.push_str(&format!("## {}\n\n", super::BLOCK_HEADING));
         out.push_str(&fence(&block_diff(&review.block)));
     }
+    if !review.shared.is_empty() {
+        // § t0jfkh0n1.i@dfah7
+        out.push_str(&format!("## {SHARED}\n\n{SHARED_WHY}\n\n"));
+        for (i, shared) in review.shared.iter().enumerate() {
+            out.push_str(&shared_markdown(i, shared));
+        }
+        // § end t0jfkh0n1.i
+    }
     for rule in &review.rules {
         out.push_str(&rule_markdown(rule));
     }
     if !review.ungoverned.is_empty() {
-        // § pzp9mfhph.a@kr3r9
+        // § t0jfkh0n1.a@rj42s
         out.push_str(&format!("## {UNGOVERNED}\n\n{UNGOVERNED_WHY}\n\n"));
-        // § end pzp9mfhph.a
+        // § end t0jfkh0n1.a
         for file in &review.ungoverned {
             out.push_str(&format!("* `{}`: {}\n", file.path, file.counts()));
         }
@@ -758,7 +975,7 @@ pub(super) fn review_markdown(review: &Review) -> String {
 /// The review a person reads on a TTY: per law, its text as one patch of its note, then the
 /// code that moved for it, then the changes under no law, with no prose and no marker.
 pub(super) fn review_tty(review: &Review) -> String {
-    // § pzp9mfhph@7b0r5
+    // § t0jfkh0n1@rcc09
     let mut out = String::new();
     if review.folded > 0 {
         out.push_str(&format!("{}\n\n", super::remint_line(review.folded).trim()));
@@ -766,6 +983,20 @@ pub(super) fn review_tty(review: &Review) -> String {
     if !review.block.is_empty() {
         out.push_str(&block_diff(&review.block));
     }
+    // § t0jfkh0n1.i@ss6fd
+    for (i, shared) in review.shared.iter().enumerate() {
+        let label = format!("shared cause {}, {} pin(s)", i + 1, shared.pins());
+        let hunk = unmarked_hunks(
+            shared.body.diff.old.as_deref(),
+            shared.body.diff.new.as_deref(),
+            shared.body.starts,
+            &label,
+        );
+        if !hunk.is_empty() {
+            out.push_str(&file_patch(&shared.body.diff.path, [true, true], &[hunk]));
+        }
+    }
+    // § end t0jfkh0n1.i
     for rule in &review.rules {
         out.push_str(&rule_tty(rule));
     }
@@ -795,7 +1026,7 @@ fn rule_tty(rule: &Rule) -> String {
             .enumerate()
             .map(|(i, part)| {
                 let line = part.text[at].as_deref().map(|text| {
-                    // § n4fbh9vd4.g@kjx21
+                    // § n4fbh9vd4.g@rj88v
                     let draft = part.draft[at];
                     match &part.letter {
                         Some(letter) => format!("({letter}){} {text}\n", crate::list::mark(draft)),
@@ -852,7 +1083,8 @@ fn rule_tty(rule: &Rule) -> String {
                     pin.hunks(location.exists, &label),
                 );
             }
-            for body in location.reads.iter().chain(&location.callees) {
+            let own = location.reads.iter().chain(&location.callees);
+            for body in own.filter(|body| body.shared.is_none()) {
                 let hunks = unmarked_hunks(
                     body.diff.old.as_deref(),
                     body.diff.new.as_deref(),
@@ -902,12 +1134,12 @@ fn rule_markdown(rule: &Rule) -> String {
     if !rule.note.is_empty() {
         out.push_str(&format!("Decision note `{}`.\n\n", rule.note));
     }
-    // § pzp9mfhph.a@c38f4
+    // § t0jfkh0n1.a@51jja
     out.push_str(&format!(
         "Check: {}\n\n",
         rule.status.status_check(&judged(rule))
     ));
-    // § end pzp9mfhph.a
+    // § end t0jfkh0n1.a
     out.push_str(&part_markdown(&rule.head, &rule.note));
     for clause in &rule.clauses {
         let heading = match clause.status {
@@ -922,19 +1154,19 @@ fn rule_markdown(rule: &Rule) -> String {
 
 fn part_markdown(part: &Part, note: &str) -> String {
     let mut out = String::new();
-    // § pzp9mfhph@e3804
+    // § t0jfkh0n1@hq5hw
     match &part.text {
         [None, None] => {}
-        // § pzp9mfhph.g@zxfgt
+        // § t0jfkh0n1.g@pfxqh
         [old, new] if old == new => {
             if let Some(text) = new {
                 out.push_str(&quote_lines(&super::structure::plain(text)));
             }
         }
-        // § end pzp9mfhph.g
+        // § end t0jfkh0n1.g
         [old, new] => {
             out.push_str(&super::structure::view(old.as_deref(), new.as_deref()));
-            // § pzp9mfhph.f@qxjrm
+            // § t0jfkh0n1.f@yzca6
             let label = format!("text of {}", part.address);
             let hunk = hunk_of(old.as_deref(), new.as_deref(), [1, 1], &label);
             out.push_str(&format!(
@@ -942,11 +1174,11 @@ fn part_markdown(part: &Part, note: &str) -> String {
                 part.address,
                 fence(&file_patch(note, [true, true], &[hunk]))
             ));
-            // § end pzp9mfhph.f
+            // § end t0jfkh0n1.f
         }
     }
     for change in part.changes.iter().filter(|c| c.kind == Kind::Context) {
-        // § n4fbh9vd4.i@2wj7w
+        // § n4fbh9vd4.i@ywmrg
         let (old, new) = (change.old_text.as_deref(), change.new_text.as_deref());
         out.push_str(&format!("{}\n\n", super::CONTEXT_MOVED));
         out.push_str(&super::structure::view(old, new));
@@ -1032,11 +1264,11 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             line.push_str(&format!(" Callers carry {}.", pin.callers.join(", ")));
         }
         said.push(line);
-        // § pzp9mfhph.h@m0yz2
+        // § t0jfkh0n1.h@16j6g
         if text_kept && pin.old == pin.new {
             continue;
         }
-        // § end pzp9mfhph.h
+        // § end t0jfkh0n1.h
         let label = format!("{what} of {address}, {}", pin.kind);
         sections.push((&location.path, pin.hunks(location.exists, &label)));
     }
@@ -1045,6 +1277,16 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             Some(_) => body.diff.name.clone(),
             None => format!("followed callee {}", body.diff.name),
         };
+        // § t0jfkh0n1.i@68n8y
+        if let Some(i) = body.shared {
+            said.push(format!(
+                "`{}`: {label}, shared cause {} above.",
+                body.diff.path,
+                i + 1
+            ));
+            continue;
+        }
+        // § end t0jfkh0n1.i
         if let Some(why) = &body.diff.why {
             said.push(format!("`{}`: {label}. {why}", body.diff.path));
         }
@@ -1090,7 +1332,7 @@ fn is_marker_line(line: &str) -> bool {
 /// number and a re-pin moves none. An inner one only one side writes, with no other there to
 /// pair as a re-pin, is dropped too, since an empty line would read as a change.
 fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], label: &str) -> String {
-    // § pzp9mfhph@nv9fj
+    // § t0jfkh0n1@1t4ks
     let split = |text: Option<&str>| -> Vec<String> {
         text.map_or_else(Vec::new, |t| t.lines().map(str::to_string).collect())
     };
@@ -1212,7 +1454,7 @@ pub(super) fn hunk(old: &str, new: &str, starts: [usize; 2], label: &str) -> Str
 
 /// The block attributes as one patch per `AGENTS.md`, a line per attribute.
 fn block_diff(rows: &[BlockRow]) -> String {
-    // § pzp9mfhph@mm5wt
+    // § t0jfkh0n1@m1c28
     let mut paths: Vec<&str> = rows.iter().map(|row| row.path.as_str()).collect();
     paths.dedup();
     let mut out = String::new();
@@ -1321,7 +1563,7 @@ pub(super) fn review_json(
     review: &Review,
     declared: &BTreeMap<String, crate::meta::Declared>,
 ) -> String {
-    // § pzp9mfhph@05scj
+    // § t0jfkh0n1@ae41j
     // § n4fbh9vd4.d@6agas
     let mut fields = vec![("base", J::Str(review.base.clone()))];
     if review.folded > 0 {
@@ -1342,6 +1584,38 @@ pub(super) fn review_json(
         })
         .collect();
     fields.push(("block", J::Arr(block)));
+    // § t0jfkh0n1.i@47fz2
+    let shared = review
+        .shared
+        .iter()
+        .map(|shared| {
+            let mut cause = body_json(&shared.body);
+            let readers = shared
+                .readers
+                .iter()
+                .map(|reader| {
+                    J::Obj(vec![
+                        ("law", J::Str(reader.law.clone())),
+                        ("address", J::Str(reader.address.clone())),
+                        ("path", J::Str(reader.path.clone())),
+                        (
+                            "lines",
+                            J::Arr(reader.lines.iter().map(|l| J::Num(*l)).collect()),
+                        ),
+                        ("own_span_moved", J::Bool(reader.own)),
+                    ])
+                })
+                .collect();
+            cause.push(("readers", J::Arr(readers)));
+            cause.push((
+                "accept",
+                J::Arr(shared.accepts().into_iter().map(J::Str).collect()),
+            ));
+            J::Obj(cause)
+        })
+        .collect();
+    fields.push(("shared", J::Arr(shared)));
+    // § end t0jfkh0n1.i
     let laws = review
         .rules
         .iter()
@@ -1377,6 +1651,22 @@ pub(super) fn review_json(
     J::Obj(fields).render(0, &mut out);
     out.push('\n');
     out
+}
+
+/// A stretch a pin reads or a callee it follows, with its text on both sides.
+fn body_json(body: &Body) -> Vec<(&'static str, J)> {
+    let mut fields = Vec::new();
+    if let Some(read) = body.diff.read {
+        fields.push(("read", J::Str(super::read_key(read).to_string())));
+    }
+    fields.push(("name", J::Str(body.diff.name.clone())));
+    fields.push(("path", J::Str(body.diff.path.clone())));
+    fields.push(("old", J::maybe(body.diff.old.as_deref())));
+    fields.push(("new", J::maybe(body.diff.new.as_deref())));
+    if let Some(why) = &body.diff.why {
+        fields.push(("why", J::Str(why.clone())));
+    }
+    fields
 }
 
 fn part_json(part: &Part) -> Vec<(&'static str, J)> {
@@ -1438,19 +1728,18 @@ fn part_json(part: &Part) -> Vec<(&'static str, J)> {
                     J::Obj(fields)
                 })
                 .collect();
-            let body = |body: &Body| {
-                let mut fields = Vec::new();
-                if let Some(read) = body.diff.read {
-                    fields.push(("read", J::Str(super::read_key(read).to_string())));
+            // A shared cause is named by its index into `shared`, which holds its patch.
+            let body = |body: &Body| match body.shared {
+                Some(i) => {
+                    let mut fields = vec![("shared", J::Num(i))];
+                    if let Some(read) = body.diff.read {
+                        fields.push(("read", J::Str(super::read_key(read).to_string())));
+                    }
+                    fields.push(("name", J::Str(body.diff.name.clone())));
+                    fields.push(("path", J::Str(body.diff.path.clone())));
+                    J::Obj(fields)
                 }
-                fields.push(("name", J::Str(body.diff.name.clone())));
-                fields.push(("path", J::Str(body.diff.path.clone())));
-                fields.push(("old", J::maybe(body.diff.old.as_deref())));
-                fields.push(("new", J::maybe(body.diff.new.as_deref())));
-                if let Some(why) = &body.diff.why {
-                    fields.push(("why", J::Str(why.clone())));
-                }
-                J::Obj(fields)
+                None => J::Obj(body_json(body)),
             };
             J::Obj(vec![
                 ("path", J::Str(location.path.clone())),

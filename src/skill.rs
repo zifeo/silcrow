@@ -21,11 +21,11 @@ const SKILL_SRC: &str = concat!(
 
 const TOPICS: &[&str] = &[
     "explore", "check", "fix", "squash", "accept", "eject", "code", "author", "verifier", "adopt",
-    "review", "cite",
+    "review", "cite", "monorepo",
 ];
 
 pub fn print(topic: Option<&str>) -> Result<()> {
-    // § xyd17m6cv@w8cnd
+    // § xyd17m6cv@j5m09
     let text = match topic {
         None => index(),
         Some("explore") => topic_explore(),
@@ -40,6 +40,7 @@ pub fn print(topic: Option<&str>) -> Result<()> {
         Some("adopt") => topic_adopt(),
         Some("review") => topic_review(),
         Some("cite") => topic_cite(),
+        Some("monorepo") => topic_monorepo(),
         Some("agent") => index(),
         Some(other) => bail!("unknown agent topic: {other}\n{}", topics_line()),
     };
@@ -77,7 +78,7 @@ fn topics_line() -> String {
 }
 
 fn index() -> String {
-    // § xyd17m6cv.a@fh9cm
+    // § xyd17m6cv.a@882h6
     let run = run();
     let repo = if run == "silcrow" {
         ""
@@ -95,11 +96,11 @@ fn index() -> String {
          \n\
          This binary owns the protocol. Follow the output of each call. Do not copy this into a skill file.\n\
          \n\
-         {warning}\
+         {repo}{dev}\
          ## Topics\n\
          \n\
          - `explore`: design talk is not bound by the laws\n\
-         - `check`: what a failure means and how to answer it\n\
+         - `check`: what a finding means and how to answer it, your findings first, formatters, after a merge\n\
          - `fix`: what it mints, rewrites, and pins, and what it never re-pins\n\
          - `squash`: squash-merge semantics, drop what was born and struck on the branch\n\
          - `accept`: accept a law or a clause as it now stands, remint and re-pin\n\
@@ -110,6 +111,7 @@ fn index() -> String {
          - `adopt`: bring an existing project under Silcrow, with a writer, a verifier and a gap finder\n\
          - `review`: review another agent's change law by law, a finder per law and a verifier per finding\n\
          - `cite`: how to name a law to a human in a session\n\
+         - `monorepo`: several projects in one repository, where to run each command, laws of another project, hooks and worktrees\n\
          \n\
          Run `{run} agent <topic>` for that protocol. Run `{run} <command> --help` for a command's flags, and `{run} help` for the verbs.\n\
          \n\
@@ -117,20 +119,21 @@ fn index() -> String {
          \n\
          ## Every file you write\n\
          \n",
-        // § zz2kta2ax@vpjpj
+        // § zz2kta2ax@t02q5
         "- State the product as it is, or as a person decided it will be. A decided promise whose code is not written yet is a draft, `**§? ...**` or `- (+)? ...`, as `{draft}` shows.\n",
         // § end zz2kta2ax
-        // § zz2kta2ax.a@fr41v
+        // § zz2kta2ax.a@159m5
         "- A dated record, a changelog entry, a research note or a rejected design states the past as past.\n",
         // § end zz2kta2ax.a
-        // § zz2kta2ax.b@v191x
+        // § zz2kta2ax.b@tt782
         "- Write a current limit as the supported scope: \"runs on Linux and macOS\", not \"does not run on Windows yet\".\n",
         // § end zz2kta2ax.b
-        // § zz2kta2ax.c@jhfy7
+        // § zz2kta2ax.c@94aaj
         "- A promise no person decided goes to the issue tracker, never into the tree.\n",
         // § end zz2kta2ax.c
         ),
-        warning = format!("{repo}{dev}"),
+        repo = repo,
+        dev = dev,
         run = run,
         draft = cmd("agent author"),
     )
@@ -162,25 +165,53 @@ fn topic_explore() -> String {
 }
 
 fn topic_check() -> String {
-    // § j44p1s9z8@3qnwb
+    // § xyd17m6cv.j@b5zet
     format!(
-        "# check\n\
-         \n\
-         Validate the graph. Never writes. Run `{}`. Bare `{1}` with no verb prints the help and checks nothing.\n\
-         \n\
-         - Do not declare the graph closed from memory or from a search.\n\
-         - A pointer that does not resolve is a defect. Fix the pointer or declare the missing law.\n\
-         - Without `--base`, and outside CI, it reads the tree as it stands and compares nothing. A deletion that leaves no pointer behind passes, and `diff` lists it as deleted, or as removed when the published tree held it struck. A struck clause, a tombstone or an alias anchor that no law holds fails: it is what a deletion left.\n\
-         - With `--base <ref>`, or under `CI` where the forge names a merge target, it compares every project against that point, the merge-base of `HEAD` and the target in CI, and names, without failing, each change a person must see before the merge: every pin the point held that now carries another digest, is bare or is gone, every pin added for an address it held, every id reminted, every law deleted, struck or kept only as an alias anchor, every change to the text of a law or of a clause it held, even with no pin moved, every law or clause the point did not hold, every draft the point did not hold and every `?` added to a law or clause, every `!` added to or dropped from a head, and every attribute of the Silcrow block written otherwise. It prints the count of its named changes per law, then the `diff --md` packet whenever it holds a change under a law, named or not, appends both to the file `GITHUB_STEP_SUMMARY` names, ends with the named changes grouped per law, and a person reads it before the merge, which is the approval. It still fails a head whose id a removed law carried, a letter the point wrote for a law that the tree still declares and no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote. CI runs `{ci}` on a pull request, and a target the clone does not hold fails and names the fetch.\n\
-         - A drifted pin fails. Read the span against its clause, then `accept <id[.letter]>`: `accept <id>` re-pins every pin of the law, its clause markers included, and names each, and `accept <id>.<letter>` the pins of that clause alone.\n\
-         - A drifted pin over a whole function also warns with the laws of the callers that do not follow it: a pinned function is a boundary that only a `functional` or `follow` mark pierces. Re-read those spans too.\n\
-         - A span that no longer honors its clause is fixed in code, never re-pinned to pass.\n\
-         - It checks the nearest project above the working directory. `--all` checks every project of the workspace in one report, each finding prefixed by its project path.\n\
-         - It prints errors, warnings, and one summary line. `--verbose` also lists every resolved reference.\n\
-         \n\
-         After `fix`, run this.\n",
-        cmd("check"),
-        run(),
+        concat!(
+            "# check\n\
+             \n\
+             Validate the graph. Never writes. Run `{check}` after `{fix}`. Bare `{run}` with no verb prints the help and checks nothing.\n\
+             \n\
+             - Do not declare the graph closed from memory or from a search.\n\
+             - A pointer that does not resolve is a defect. Fix the pointer or declare the missing law.\n\
+             - A drifted pin fails and names what moved under it. Read the span against its law or clause with `{diff} --law <address>`, then accept it as `{accept}` says. A span that no longer honors its clause is fixed in code, never re-pinned to pass.\n\
+             - A drifted pin over a whole function also warns with the laws of the callers that do not follow it: a pinned function is a boundary that only a `functional` or `follow` mark pierces. Re-read those spans too.\n\
+             - It checks the nearest project above the working directory, `{run} -C <dir> check` the project of `<dir>`, and `--all` every project of the workspace in one report, each finding prefixed by its project path, as `{monorepo}` details.\n\
+             - `{fix}` only pins bare markers and rewrites ids, links and marker digests, never code or secrets, so an agent sandbox can allowlist it.\n\
+             \n\
+             ## Your findings first\n\
+             \n\
+             - It prints the findings of your change first, then under a heading of their own those already there at the fork point with the default branch. Answer yours. Never accept a drift that was already there: it is not yours to approve.\n\
+             - `--path <file>`, repeatable, keeps the findings in the files you touched and each drifted pin that reads one, such as a caller of a helper you edited. A filtered run passes or fails on what it keeps alone.\n\
+             - `--json` prints the same findings as one JSON object, each with its kind, project, file, line, the address it names, what moved under a drift, its text, and whether it is yours. `list`, `diff` and `stats` take `--json` too.\n\
+             - On a branch that no remote holds, the pre-commit hook prints each error as a warning and lets the commit through. Repair them before you push: once the branch is shared, the hooks block.\n\
+             \n",
+            // § xyd17m6cv.l@mt1gb
+            "## Formatters\n\
+             \n\
+             Run formatters and the linters that fix in place, such as `cargo fmt`, `cargo clippy --fix`, `ruff format`, `ruff check --fix`, `prettier` or `eslint --fix`, before Silcrow, and keep its hook last in the pre-commit order, so it checks the code they leave. A formatter rewrite moves no pin, but for the few the stated limits list. A linter autofix may, and its drift is read as any other: read each with `{diff} --law <address>`, then accept them in one call, `{run} accept <a> <b> ...`.\n\
+             \n",
+            // § end xyd17m6cv.l
+            "## After a merge or a sync\n\
+             \n\
+             - While a conflict is unresolved, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the merge, rebase or cherry-pick in progress and each conflicted file with its first conflict line. Resolve each conflict, then `git add` it.\n\
+             - Two branches that each re-pinned one marker conflict on its line alone. `{fix}` resolves exactly those blocks: it writes each such marker bare and names its address. Read each against its law or clause, then accept it. Never pick a digest by hand.\n\
+             - Then make the `<silcrow>` block of `AGENTS.md` valid and run `{check}`.\n\
+             - When `check` opens with the steps of a hashing scheme change, follow them in order before anything else: `{fix} --remint`, a commit of that alone, then each drift left read and accepted.\n\
+             \n\
+             ## A check that compares\n\
+             \n",
+            // § j44p1s9z8@s86xe
+            "- Without `--base`, and outside CI, it reads the tree as it stands and compares nothing. A deletion that leaves no pointer behind passes, and `diff` lists it as deleted, or as removed when the published tree held it struck. A struck clause, a tombstone or an alias anchor that no law holds fails: it is what a deletion left.\n\
+         - With `--base <ref>`, or under `CI` where the forge names a merge target, it compares every project against that point, the merge-base of `HEAD` and the target in CI, and names, without failing, each change a person must see before the merge: every pin the point held that now carries another digest, is bare or is gone, every pin added for an address it held, every id reminted, every law deleted, struck or kept only as an alias anchor, every change to the text of a law or of a clause it held, even with no pin moved, every law or clause the point did not hold, every draft the point did not hold and every `?` added to a law or clause, every `!` added to or dropped from a head, and every attribute of the Silcrow block written otherwise. It prints the count of its named changes per law, then the `diff --md` packet whenever it holds a change under a law, named or not, appends both to the file `GITHUB_STEP_SUMMARY` names, ends with the named changes grouped per law, and a person reads it before the merge, which is the approval. It still fails a head whose id a removed law carried, a letter the point wrote for a law that the tree still declares and no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote. CI runs `{ci}` on a pull request, and a target the clone does not hold fails and names the fetch.\n",
+            // § end j44p1s9z8
+        ),
+        check = cmd("check"),
+        fix = cmd("fix"),
+        diff = cmd("diff"),
+        accept = cmd("agent accept"),
+        monorepo = cmd("agent monorepo"),
+        run = run(),
         ci = cmd("check --all"),
     )
 }
@@ -218,24 +249,27 @@ fn topic_squash() -> String {
 }
 
 fn topic_accept() -> String {
-    // § xnsbksxv6.c@wxfpn
+    // § xnsbksxv6.c@hbba4
     format!(
         concat!(
             "# accept\n\
          \n\
          Accept a law or a clause as it now stands. Run `{} <id>` or `{0} <id>.<letter>`.\n\
          \n\
+         - Accept only the drift your change caused, by listing its addresses in one call, `{0} <a> <b>`: they are re-pinned in one reading of the tree, much faster than one call each. When one fails, or would remint or remove a law, nothing is written: accept that one alone.\n\
+         - `{0} --drifted` takes every drifted pin of the project, and with `--all` of every project, by the same rule. It approves them all, so use it only when every drift is yours to approve: after `{1} --remint` for a hashing scheme change, or after a refactor you just made and read in `diff`. `{0} --drifted --path <file>`, repeatable, takes only the drifted pins in those files or that read them: the drift of the files you touched.\n\
          - A law whose sentence moved gets its id reminted and every pointer rewritten. A published id stays in the head as an alias anchor.\n\
          - Every pin of that address in the current project is re-minted. Read each span against its text first: this is the review step.\n\
          - A remint rewrites the qualified pointers of every other project. Each project re-pins its own markers of another project's law with `<projectpath>:<id>[.<letter>]`.\n\
          - Use it for form: a typo, a clearer wording, a richer table or diagram. A change of sense is a later clause, or a strike and a successor.\n",
-            // § vw7bmw3s3@fsvga
+            // § vw7bmw3s3@s8sty
             "- On a struck law or clause it is the removal. It deletes every marker and explicit end of that address in every project, and the adoptions of it, and re-pins each pin that matched and whose span that moved. On a struck law whose strike the published tree holds, it also deletes the law, its clauses, tombstones and alias anchors, and each line that holds only references to it. It refuses, naming each one, while another law's text or a sentence of prose cites it.\n\
          - A removed id is never minted again: a carrying sentence that mints one is reworded.\n",
             // § end vw7bmw3s3
             "- A development build simulates unless `--write` is passed.\n",
         ),
-        cmd("accept")
+        cmd("accept"),
+        cmd("fix")
     )
 }
 
@@ -258,7 +292,7 @@ fn topic_eject() -> String {
 }
 
 fn topic_code() -> String {
-    // § xyd17m6cv.b@n6dj1
+    // § xyd17m6cv.b@bedmj
     format!(
         concat!(
             "# code\n\
@@ -279,69 +313,69 @@ fn topic_code() -> String {
             // § rr512n5e2@6e5mz
             "The span runs to that construct's close. Place the marker in the block that holds the clause first, and add a `§ end` only when the rest of the block is not governed by the clause: then close the stretch with `// § end <id>` (or `// § end <id>.a`) and the span runs from the marker to that line. ",
             // § end rr512n5e2
-            // § rr512n5e2.e@d7n26
-            "A marker outside every span pins nothing and fails `check`: move it into the construct it carries. A marker on the line above a module-level function spans that function. ",
+            // § rr512n5e2.e@z6q3v
+            "A marker outside every span pins nothing and fails `check` and `fix`: move it into the construct it carries. A marker on the line above a module-level function spans that function. ",
             // § end rr512n5e2.e
-            // § rr512n5e2.f@m0vve
+            // § rr512n5e2.f@agk48
             "Each marker has a span of its own: two markers whose spans are the same code, or overlap without one holding the other, fail `check`, whatever their addresses. Give each address the statements that carry it, with its own construct or its own `§ end` stretch, or nest one strictly inside the other. ",
             // § end rr512n5e2.f
-            // § rr512n5e2.h@hde7t
+            // § rr512n5e2.h@qyza0
             "A `// § one <address>, <address>` marker spans only the statement or member right below it, such as a field, an argument, a match arm or a dict entry, and gives each address of its list its own pin. Use it only when that statement carries the whole clause: a value computed there and used further down takes the block. It takes no `§ end`, needs a tested grammar, and fails `check` when its list names an address twice or a law beside its own clause. ",
             // § end rr512n5e2.h
             "A pin that drifts fails `check`. ",
-            // § kv22y3ap6@ra6k1
+            // § kv22y3ap6@hvref
             "A pin also hashes the local functions its span calls, except a function whose own pin covers its whole body, unless a follow mark says otherwise: that pin already guards it. ",
             // § end kv22y3ap6
-            // § rr512n5e2.g@xav22
+            // § rr512n5e2.g@bb5tb
             "A span whose every statement is a call its pin does not follow to a function the project declares, such as a method called on a value, discarded, returned or awaited, with only names and fields of names as its receivers and arguments, guards nothing and fails `check`: move the marker onto the code that acts, or mark the call `// silcrow:follow` so the pin reads its body. A call whose arguments hold a literal, a comparison or a closure carries what they decide, and so does a call to a library or standard function, by its name. ",
             // § end rr512n5e2.g
-            "A marker is not a comment to tidy: it binds the code to its law so a drift fails `check`. Never remove or reword one by hand. On a merge conflict in pinned code, resolve the code, then re-pin with `accept`. Never merge a digest by hand. To re-pin a drift, run `accept` on its address after reading the span against its law or clause, and fix the code when it no longer holds. `fix` pins no drift: a marker whose `@<digest>` is removed while its span changed since `HEAD` stays bare and fails. ",
-            // § p9e62dtvr.d@v7ret
+            "A marker is not a comment to tidy: it binds the code to its law so a drift fails `check`. Never remove or reword one by hand, and never merge a digest by hand: after a merge, follow `{check_topic}`. To re-pin a drift, run `accept` on its address after reading the span against its law or clause, as `{accept_topic}` says, and fix the code when it no longer holds. `fix` pins no drift: a marker whose `@<digest>` is removed while its span changed since `HEAD` stays bare and fails. ",
+            // § p9e62dtvr.d@behvg
             "Code that carries no law carries no marker.\n",
             // § end p9e62dtvr.d
-            // § xyd17m6cv.i@kg6pe
+            // § xyd17m6cv.i@x0vsd
             "\n\
              A law written `**§? <id> ...**`, or a clause written `- (c)? ...`, is a draft: declared, cited and listed, and owing no marker until its code exists. To implement one, write its code and its marker, then run `{fix}`: it drops the `?` of each draft a marker names, and a marker on a draft fails `{check}` until it does. A clause of a draft law that no marker names keeps a `?` of its own.\n",
             // § end xyd17m6cv.i
             "\n\
-             A law of another project of the workspace is marked qualified with its project path, the directory from the workspace root (`.` for the root): `// § <projectpath>:<id>.a`, `// § end <projectpath>:<id>.a`. Such a marker is checked and pinned to that project's text, and pays no duty there. An unqualified id resolves in the current project only.\n\
+             A law of another project of the workspace is marked qualified with its project path, the directory from the workspace root (`.` for the root): `// § <projectpath>:<id>.a`, `// § end <projectpath>:<id>.a`. Such a marker is checked and pinned to that project's text, and pays no duty there. An unqualified id resolves in the current project only. `{monorepo}` gives the rest of a repository of several projects.\n\
              \n",
-            // § xs2e8kj86.c@zgkc0
-            "A marker pays the code duty of its law or clause in a file the `code` list of the `AGENTS.md` block matches, every file when the block omits it. A Markdown file never pays it. A marker in test code fails `{check}` under `test-markers=\"error\"`, the default. The block admits it with a warning under `test-markers=\"warn\"` and without one under `test-markers=\"allow\"`, and then it pays the code duty as any other. Test code is what the `tests` list of the block matches, or each language's convention when it omits it: `tests/`, Go `*_test.go`, Python `test_*.py` and `*_test.py`, JavaScript and TypeScript `*.test.*`, `*.spec.*` and `__tests__/`, Java and Kotlin `src/test/`, and Rust items compiled only for tests.\n\
+            // § xs2e8kj86.c@vd0mv
+            "A marker pays the code duty of its law or clause in a file the `code` list of the `AGENTS.md` block matches, every file when the block omits it. A Markdown file never pays it. A marker in test code fails `{check}` under `test-markers=\"error\"`, the default. The block admits it with a warning under `test-markers=\"warn\"` and without one under `test-markers=\"allow\"`, and then it pays the code duty as any other. Rules after the value set it per path, the last match winning: `test-markers=\"error tests/conformance/**:allow\"`. Test code is what the `tests` list of the block matches, or each language's convention when it omits it: `tests/`, Go `*_test.go`, Python `test_*.py` and `*_test.py`, JavaScript and TypeScript `*.test.*`, `*.spec.*` and `__tests__/`, Java and Kotlin `src/test/`, and Rust items compiled only for tests.\n\
              \n\
              Zone test code only where the law's deciding code lives in the test or outside this tree, with `test-markers=\"allow\"` in the block, and there place the marker on the assertions that check the clause, never on the setup.\n\
              \n",
             // § end xs2e8kj86.c
-            // § xs2e8kj86.f@kxw7s
+            // § xs2e8kj86.f@z7472
             "Documentation that carries a law is a file the `docs` list of the block matches: the project's public manual, user guide, API spec or FAQ, in any language with a comment syntax, such as `<!-- § <id> -->` (or `<!-- § <id>.a -->`) in Markdown or HTML. A law written `§!`, a public promise, owes a marker of itself or of a clause there, and `check` fails one while `docs` is empty. A plain law owes code alone, and may carry a doc marker too, which pins the page that explains it. A marker in any other Markdown file that is not a decision note fails `check`: internal docs, such as architecture notes, carry none. ",
             // § end xs2e8kj86.f
-            // § xs2e8kj86.i@fk3sn
+            // § xs2e8kj86.i@a3j7h
             "In MDX, whose compiler refuses an HTML comment, write it `{{/* § <id> */}}`, and its end `{{/* § end <id> */}}`. ",
             // § end xs2e8kj86.i
-            // § rr512n5e2.a@cdjjc
+            // § rr512n5e2.a@68mws
             "`fix` pins it like code: in Markdown the span is its section, from its heading to the next heading of the same or a higher level, or up to `<!-- § end <id> -->`, `{{/* § end <id> */}}` in MDX. A rewrite of the section fails `check` until `accept` re-pins it. ",
             // § end rr512n5e2.a
             "That `§` does not declare. HTML comments stay out of decision notes.\n\
              \n\
              ## Follow marks\n\
              \n",
-            // § pyw49tg9j@t6wms
-            "A pin reads the closure of its span: the span, the code of the function around it up to the span, the project functions, classes and constants its names denote, and the import lines of its file that spell those names. A name follows only into its cone, the directory of its file and below, and only when its own file or its qualifier leaves it one declaration. Enums stay text. The rules and what is not read are one page: https://github.com/zifeo/silcrow/blob/main/docs/decisions/contract.md. ",
+            // § pyw49tg9j@kv0pd
+            "A pin reads the closure of its span: the span, the code of the function around it up to the span, the project functions, classes and constants its names denote, and the import lines of its file that spell those names. A name follows only into its cone, the directory of its file and below, and only when its own file, its qualifier or, in Rust, the workspace crate its path or `use` line starts at leaves it one declaration. Enums stay text. The rules and what is not read are one page: https://github.com/zifeo/silcrow/blob/main/docs/decisions/contract.md. ",
             // § end pyw49tg9j
-            // § jncrstyg1@p622h
+            // § jncrstyg1@7n5sp
             "A function whose own marker covers its whole body is a boundary: its pin already guards it, so callers do not follow it. A follow mark changes that, in the comment wrapper of a marker, on the line before the function or the call.\n\
              \n",
             // § end jncrstyg1
-            // § jncrstyg1.c@72x8a
+            // § jncrstyg1.c@mak9n
             "- `// silcrow:technical` before a function: no caller follows it. Put it on shared plumbing, such as logging, padding or formatting, so its edits do not churn every caller.\n\
              - `// silcrow:skip` before one call: that call is not followed. Put it on one call that a law must not read.\n\
              - `// silcrow:functional` before a function: every caller follows it, even when it is a boundary or outside the cone. Put it on a helper whose behaviour every caller's law depends on, with its own law or outside the cone.\n\
-             - `// silcrow:follow` before one call: that call is followed, even into a boundary or outside the cone, a method called on a value into the one method of its name other than the one around it, and `check` fails when it names no single function, class or constant of the project. Put it on one call that must read such a helper.\n",
+             - `// silcrow:follow` before one call: that call is followed, even into a boundary or outside the cone, a method called on a value into the one method of its name other than the one around it. On a library call or a call on a value that names none, `once(x).map(fee)`, the mark passes to the project names it holds, and `check` fails when it reaches no single function, class or constant of the project. Put it on one call that must read such a helper.\n",
             // § end jncrstyg1.c
-            // § jncrstyg1.d@p5rpv
+            // § jncrstyg1.d@9pyt0
             "- Precedence, from first to last: out of the tree, `skip`, `technical`, `follow`, `functional`, boundary, cone. A move or a rename across files drifts the callers whose import lines it rewrites, since those lines are read as text, and the callers whose cone it enters or leaves.\n",
             // § end jncrstyg1.d
-            // § jncrstyg1.e@ccqbg
+            // § jncrstyg1.e@bspdc
             "- A declaration mark may sit above the doc comments, attributes and decorators of its function. A mark that names no known mark, or attaches to nothing, fails `check`.\n",
             // § end jncrstyg1.e
             "\n\
@@ -368,7 +402,10 @@ fn topic_code() -> String {
         list = cmd("list"),
         fix = cmd("fix"),
         check = cmd("check"),
-        stats = cmd("stats")
+        stats = cmd("stats"),
+        monorepo = cmd("agent monorepo"),
+        check_topic = cmd("agent check"),
+        accept_topic = cmd("agent accept"),
     )
 }
 
@@ -483,32 +520,32 @@ fn topic_adopt() -> String {
              \n\
              ## Before the first pass\n\
              \n",
-            // § xyd17m6cv.g@ypvhj
-            "- Run `{install}`. In a checkout whose hooks another tree shares, such as a linked worktree, never install hooks there, and never write the `AGENTS.md` block, the skill pointer or a hook by hand: only `install` writes them. Run `{install}` in a separate clone of the project, or ask the owner of the shared hooks to install. `{install} --dry-run` lists each hook, `AGENTS.md` block and skill file that differs from what this binary writes, and writes nothing.\n",
+            // § xyd17m6cv.g@c5yng
+            "- Run `{install}`. In a linked worktree it writes the block and the skill pointer and leaves the hooks to the main checkout. In any other checkout whose hooks another tree shares, never install hooks there, and never write the `AGENTS.md` block, the skill pointer or a hook by hand: only `install` writes them. Run `{install}` in a separate clone of the project, or ask the owner of the shared hooks to install. `{install} --dry-run` lists each hook, `AGENTS.md` block and skill file that differs from what this binary writes, and writes nothing.\n",
             // § end xyd17m6cv.g
-            // § xyd17m6cv.h@whq37
+            // § xyd17m6cv.h@xh5wc
             "- Adopt with `docs=\"\"` in the `AGENTS.md` block: laws, clauses and code markers first. Once the laws are true and reviewed, ask the owner which public documentation the project has, such as a website, a manual or an API reference, and name it in `docs`, `docs=\"website/docs/**/*.html\"` for one. Then mark as `§!` only the laws those docs promise their readers: each owes a documentation marker there. Documentation markers go there alone, never in internal docs such as architecture notes or design records.\n\
              - The doc duty never drives a law. Write public prose from the product, for its readers, never from a law. A docs line the adoption added stays correctable: fix it when it proves false.\n\
              - A business rule that must not be public is still a law, a plain `§` with no `!`, and its note is its home: it owes no documentation marker, so it stays out of the public docs.\n",
             // § end xyd17m6cv.h
             "- Read `{author}` and `{code}`. Write each new law as `§ +<name>` with `(+)` clauses: `fix` mints.\n",
-            // § xyd17m6cv.i@rrwv3
+            // § xyd17m6cv.i@5mxkw
             "- A promise the project decided and whose code is not written yet is a draft: write it `§? +<name>`, or `- (+)?` for a clause, so it owes no marker until the code lands, and list it in the ledger as open work.\n",
             // § end xyd17m6cv.i
             "- Move any earlier attempt out of the notes and keep it as material, not as a version to patch.\n\
              - Arrange the notes by the product's topics, each named by its topic with no ordinal prefix, never by the order below or the order of a reference document. The note of the promises links the others in reading order. Split a note past the `note-words` limit by sub-topic into a directory of the same name.\n",
-            // § xyd17m6cv.g@yekn7
+            // § xyd17m6cv.g@hzf01
             "- Never write outside the project.\n",
             // § end xyd17m6cv.g
             "\n",
-            // § xyd17m6cv.c@j8g5a
+            // § xyd17m6cv.c@f20p6
             "## Roles\n\
              \n\
              The main agent spawns each role as a fresh agent and runs every stage itself: a role never spawns another. Without a subagent tool, run each in a fresh session. Write and verify with a frontier model.\n\
              \n\
              - Writer: drafts the laws of one note, each with its source and its carriers. Run one writer per note, in parallel.\n\
              - Verifier: a different and stronger model than the writer, or at least a fresh context that sees only the code, the docs and the law text, never the writer's reasoning or verdicts. One model that writes and verifies its own work does not verify. Per law it asks: is it true in every host and copy, does a source independent of the adoption state it, is it a decision with a stated reason, is it one decision. ",
-            // § hr2j2031z.e@nespr
+            // § hr2j2031z.e@a9e00
             "It asks too whether the law is singular, verifiable and unambiguous, whether it holds a vague word such as fast, appropriate or as needed, and whether a table of row clauses would read it better. ",
             // § end hr2j2031z.e
             "It answers holds, refuted with the symbol that refutes it, or unknown.\n\
@@ -528,7 +565,7 @@ fn topic_adopt() -> String {
              5. Code: to find carriers and settle what the docs leave open.\n\
              \n",
             // § end xyd17m6cv.c
-            // § xyd17m6cv.d@hn1fp
+            // § xyd17m6cv.d@m1986
             "## What is a law\n\
              \n\
              A law has a reason the project states, correctness, compatibility or cost, someone relies on it, and changing it silently would hurt. Write it at the altitude of the promise, one decision per law, never as a restatement of the code. It says what the product does or supports, never only an absence: write an unsupported scope as the supported one, and cut a clause that only says what is not done, not needed or not supported, or say what the product does instead.\n\
@@ -555,7 +592,7 @@ fn topic_adopt() -> String {
              - Read `{stats}` before handing on. A wide pin is a defect: close its span earlier or move it to the deciding code. Shared plumbing every pin follows wants `silcrow:technical`. A law whose pins drift on most unrelated edits, with no narrower carrier, goes to the open list.\n\
              - When marker lines push a file past the repository's line ceiling, move code into a sibling file as a pure move, and prove it by its diff. Never add the file to an allowlist.\n\
              \n",
-            // § xyd17m6cv.e@wdbgr
+            // § xyd17m6cv.e@y0bag
             "## Gaps between code and docs\n\
              \n\
              Settle each one yourself:\n\
@@ -570,7 +607,7 @@ fn topic_adopt() -> String {
              Each settled gap states the decided behaviour in its law, fixes the reference, and comes with a test in every host it touches. Ask the owner only a business choice no rule settles, such as the support matrix, the product scope or the owner's own rationale, with its evidence.\n\
              \n",
             // § end xyd17m6cv.e
-            // § xyd17m6cv.f@zhf4q
+            // § xyd17m6cv.f@xzqvv
             "## Ledger\n\
              \n\
              Keep it in `docs/silcrow-adoption.md`, outside the `notes` list: the notes speak about the product only. Keep three lists in it by hand, never pruned:\n\
@@ -661,6 +698,40 @@ fn topic_review() -> String {
         diff = cmd("diff"),
         check = cmd("check"),
         cite = cmd("agent cite")
+    )
+}
+
+fn topic_monorepo() -> String {
+    // § xyd17m6cv.k@h3tnk
+    format!(
+        "# monorepo\n\
+         \n\
+         A repository of several projects, each a directory whose `AGENTS.md` holds a `<silcrow>` block.\n\
+         \n\
+         ## Where to run\n\
+         \n\
+         - A verb acts on the nearest project above the working directory. A project's tree stops at the next project below it, so two projects can declare the same id.\n\
+         - Run each command from the project whose laws you touch, or name it: `{run} -C <dir> <verb>` runs as if started in `<dir>`, as `git -C` does.\n\
+         - `{check} --all`, `fix --all`, `list --all`, `diff --all`, `eject --all` and `accept --drifted --all` act on every project. CI runs `{check} --all`, which also fails on a marker in a file outside every project.\n\
+         - `{run} -C <dir> check` checks the project of `<dir>` alone, and `--path <file>` keeps the findings of a file and of each drifted pin that reads it.\n\
+         \n\
+         ## Several blocks\n\
+         \n\
+         - A new nested project starts as an `AGENTS.md` with a block in its folder: write it, then run `{install}` there. Each project has its own notes and its own policy.\n\
+         - All blocks of a workspace name the same `default-branch`.\n\
+         \n\
+         ## Laws of another project\n\
+         \n\
+         - A marker of another project's law names it by its path from the git root: `// § libs/money:k924mpp7r`. It is pinned against that project's text, so an edit of the law there fails the pin here.\n\
+         - A project that must implement another's law adopts it with a paragraph that is only the bold head, `**§ libs/money:k924mpp7r**`, in one of its notes, and then owes markers for it.\n\
+         \n\
+         ## Hooks and worktrees\n\
+         \n\
+         - The hooks and the skill pointer live once, at the git root. In a linked worktree, `{install}` writes the block and the skill pointer and no hook, since every worktree runs the hooks of the main checkout.\n\
+         - Never run `{install}` where the repository's instructions say hooks are shared, or where husky, lefthook or pre-commit own them: ask the owner to add `silcrow hook <event> \"$@\"` to the manager.\n",
+        run = run(),
+        check = cmd("check"),
+        install = cmd("install"),
     )
 }
 
@@ -911,6 +982,31 @@ mod tests {
     }
 
     #[test]
+    fn check_gives_the_protocol_of_a_large_repository_and_a_merge() {
+        let check = topic_check();
+        for step in [
+            "Never accept a drift that was already there",
+            "--law <address>",
+            "agent accept` says",
+            "--path <file>",
+            "--json",
+            "On a branch that no remote holds",
+            "so an agent sandbox can allowlist it",
+            "Run formatters and the linters that fix in place",
+            "`cargo run -q -- fix` resolves exactly those blocks",
+            "--remint`, a commit of that alone",
+            " -C <dir> check",
+        ] {
+            assert!(check.contains(step), "{step}\n{check}");
+        }
+        let code = topic_code();
+        assert!(!code.contains("## Large repositories"), "{code}");
+        assert!(code.contains("agent check"), "{code}");
+        assert!(topic_monorepo()
+            .contains("Never run `cargo run -q -- install` where the repository's instructions say hooks are shared"));
+    }
+
+    #[test]
     fn code_adopt_and_review_place_a_marker_on_its_block_first() {
         assert!(topic_code().contains("Place the marker in the block that holds the clause first"));
         assert!(
@@ -935,7 +1031,7 @@ mod tests {
 
     #[test]
     fn a_topic_that_repeats_help_is_gone() {
-        for topic in ["list", "diff", "log", "doctor", "install", "help"] {
+        for topic in ["list", "diff", "log", "install", "help"] {
             assert!(print(Some(topic)).is_err(), "{topic}");
         }
     }
@@ -946,5 +1042,26 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("unknown agent topic: markers"));
         assert!(msg.contains("author"));
+    }
+
+    #[test]
+    fn monorepo_is_a_short_topic_the_index_and_code_name() {
+        // § xyd17m6cv.k@gvf0p
+        let text = topic_monorepo();
+        assert!(text.lines().count() < 40, "{text}");
+        for needle in [
+            " -C <dir> <verb>",
+            "check --all",
+            "`**§ libs/money:k924mpp7r**`",
+            "// § libs/money:k924mpp7r",
+            "linked worktree",
+            "silcrow hook <event>",
+        ] {
+            assert!(text.contains(needle), "{needle}: {text}");
+        }
+        assert!(!text.contains("test-markers"), "{text}");
+        assert!(index().contains("- `monorepo`:"));
+        assert!(topic_code().contains("agent monorepo"));
+        assert!(print(Some("monorepo")).is_ok());
     }
 }

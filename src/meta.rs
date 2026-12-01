@@ -22,7 +22,7 @@ pub struct LawMeta {
 
 /// The metadata of one law, with its history counts when `full`.
 pub fn for_id(root: &Path, scan: &Scan, id: &str, full: bool) -> LawMeta {
-    // § c5watr20f.a@54xzc
+    // § c5watr20f.a@z735g
     let mut meta = for_ids(root, scan, &[id])
         .remove(id)
         .expect("for_ids holds every id it is asked for");
@@ -90,7 +90,7 @@ fn declared_in(
     ids: &[&str],
     history: impl FnOnce() -> Option<String>,
 ) -> BTreeMap<String, Declared> {
-    // § c5watr20f@02ka8
+    // § c5watr20f@hnfj7
     let mut found = BTreeMap::new();
     if ids.is_empty() {
         return found;
@@ -126,7 +126,7 @@ fn declared_in(
 /// The age of each draft: the date and age of the earliest commit that adds its head or its
 /// item line as the tree writes it, `None` for a line no commit adds. `None` outside git.
 pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Option<Declared>>> {
-    // § pxmeee9ra.f@qc7k3
+    // § pxmeee9ra.f@rf4x9
     let mut notes: BTreeMap<&Path, String> = BTreeMap::new();
     let lines: Vec<String> = drafts
         .iter()
@@ -200,7 +200,7 @@ pub fn patch_walk(root: &Path, args: &[&str]) -> anyhow::Result<String> {
 /// The markers of each id by surface: a file the `docs` list matches, or code the `code` list
 /// matches outside Markdown. A marker on neither surface pays no duty and counts in neither.
 fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
-    // § c5watr20f.a@dyhn4
+    // § c5watr20f.a@kqc7k
     let policy = crate::policy::ProjectPolicy::from_root(root)
         .expect("the block parsed when the scan was read");
     let project = crate::walk::Project::at(root).expect("the block parsed when the scan was read");

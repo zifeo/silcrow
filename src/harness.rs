@@ -30,7 +30,7 @@ fn read_if_present(path: &Path) -> Result<Option<String>> {
 
 /// Every copy of the skill under `root` that is ours, so `eject` may delete it.
 pub fn skill_copies(root: &Path) -> Result<Vec<PathBuf>> {
-    // § k3v7hb6mk.e@5560t
+    // § k3v7hb6mk.e@zdb6j
     let mut out = Vec::new();
     for rel in std::iter::once(SKILL_PATH).chain(NATIVE_SKILLS) {
         let path = root.join(rel);
@@ -77,11 +77,12 @@ pub fn install_skill(root: &Path, dry_run: bool) -> Result<()> {
 
 /// Writes one harness file, or in a dry run prints the diff of what it would write.
 pub fn write_file(root: &Path, path: &Path, old: &str, body: &str, dry_run: bool) -> Result<()> {
-    // § z50y8eyxx.a@zhkah
+    // § z50y8eyxx.a@jq1td
     if dry_run {
         crate::write::print_diff(path.strip_prefix(root).unwrap_or(path), old, body);
         return Ok(());
     }
+    crate::walk::forget();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -102,22 +103,26 @@ pub struct Drift {
     pub versioned: bool,
     /// The line to add to a hook another tool wrote, which `install` leaves.
     pub add: Option<String>,
+    /// The main checkout whose `install` writes this hook, read from a linked worktree.
+    pub install_in: Option<PathBuf>,
 }
 
 /// The `AGENTS.md` block of one project, when it differs. Reads and writes nothing else.
 pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
-    // § fgbh1bkcj@kazsn
+    // § fgbh1bkcj@6763t
     let Some(branch) = default_branch_attr(project) else {
         return Ok(Some(Drift {
             path: project.join("AGENTS.md"),
             versioned: true,
             add: None,
+            install_in: None,
         }));
     };
     Ok(agents_restore(project, &branch)?.map(|(path, _)| Drift {
         path,
         versioned: true,
         add: None,
+        install_in: None,
     }))
 }
 
@@ -150,14 +155,22 @@ pub fn drift_label(d: &Drift) -> String {
 
 /// A drifted component and what fixes it.
 pub fn drift_text(d: &Drift) -> String {
-    format!("{}. Run `silcrow install`.", drift_label(d))
+    // § hqv22s05t.e@3nx7q
+    match &d.install_in {
+        Some(main) => format!(
+            "{}. Run `silcrow install` in the main checkout {}, whose hooks this worktree runs.",
+            drift_label(d),
+            main.display()
+        ),
+        None => format!("{}. Run `silcrow install`.", drift_label(d)),
+    }
 }
 
 /// The skill pointer and the hooks, which live once at the workspace root.
 pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
     // § ave4h4m3g.a@zv354
     let mut out = Vec::new();
-    // § fgbh1bkcj.a@k8swy
+    // § fgbh1bkcj.a@3xqq7
     let skill = ws_root.join(SKILL_PATH);
     if ws_root.join(".git").exists()
         && read_if_present(&skill)?.as_deref() != Some(crate::skill::pointer().as_str())
@@ -166,13 +179,20 @@ pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
             path: skill,
             versioned: true,
             add: None,
+            install_in: None,
         });
     }
-    for (path, add) in crate::hook::drift(ws_root)? {
+    let hooks = crate::hook::drift(ws_root)?;
+    let install_in = match hooks.is_empty() {
+        true => None,
+        false => crate::hook::main_checkout(ws_root)?,
+    };
+    for (path, add) in hooks {
         out.push(Drift {
             path,
             versioned: false,
             add,
+            install_in: install_in.clone(),
         });
     }
     // § end fgbh1bkcj.a
@@ -183,7 +203,7 @@ pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
 /// the user cannot clear, and not the hooks in a CI job, which has none, or in a workspace whose
 /// git root is no project, whose hooks belong to the repository that holds its projects.
 pub fn probe_drift(ws_root: &Path) -> Result<Vec<Drift>> {
-    // § fgbh1bkcj.d@wzcr1
+    // § fgbh1bkcj.d@zdmb2
     let ci = std::env::var("CI").ok();
     // § fgbh1bkcj.f@zdbr2
     let own_hooks = crate::walk::is_project(ws_root);
@@ -193,7 +213,7 @@ pub fn probe_drift(ws_root: &Path) -> Result<Vec<Drift>> {
 
 /// `workspace_drift` without a hook another tool wrote, and without the hooks when `no_hooks`.
 fn probe_drift_in(ws_root: &Path, no_hooks: bool) -> Result<Vec<Drift>> {
-    // § fgbh1bkcj.e@tmbq2
+    // § fgbh1bkcj.e@ae3sb
     let mut drift = workspace_drift(ws_root)?;
     drift.retain(|d| d.add.is_none() && (d.versioned || !no_hooks));
     Ok(drift)
@@ -220,7 +240,7 @@ pub fn report_drift(ws_root: &Path, project: Option<&Path>) -> Result<()> {
 
 /// The `AGENTS.md` block and the git hooks, written by `silcrow install`.
 pub fn install_block_and_hooks(ws_root: &Path, project: &Path, dry_run: bool) -> Result<()> {
-    // § ave4h4m3g.b@98hrf
+    // § ave4h4m3g.b@4mt3v
     // § yymjgaqr0.c@jtgg5
     let branch = match default_branch_attr(project) {
         Some(branch) => branch,
@@ -233,7 +253,7 @@ pub fn install_block_and_hooks(ws_root: &Path, project: &Path, dry_run: bool) ->
 
 /// The path and the text `AGENTS.md` should hold, when it differs.
 fn agents_restore(root: &Path, branch: &str) -> Result<Option<(PathBuf, String)>> {
-    // § yymjgaqr0.b@529ps
+    // § yymjgaqr0.b@4g1z4
     let path = root.join("AGENTS.md");
     let notes = agents_notes(&path);
     let policy = match crate::policy::ProjectPolicy::from_root(root) {
@@ -477,7 +497,7 @@ mod tests {
 
     #[test]
     fn install_skills_writes_only_agents() {
-        // § k3v7hb6mk.b@jvktb
+        // § k3v7hb6mk.b@kq8eg
         let dest = tempfile::tempdir().unwrap();
         install_skill(dest.path(), false).unwrap();
         let pointer = crate::skill::pointer();

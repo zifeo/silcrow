@@ -113,6 +113,288 @@ fn installed() -> tempfile::TempDir {
 const LAW: &str = "# N\n\n**§ +pay Pay rounds down.**\n\n- (a) Cents drop.\n";
 const CODE: &str = "def pay(x):\n    # § +pay.a\n    return int(x)\n";
 
+/// A repository whose `pay.py` conflicts on line 2 under `op`, `merge` or `rebase`, stopped.
+fn conflicted(op: &str) -> tempfile::TempDir {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "pay.py", "def pay(x):\n    return int(x)\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    git(root, &["checkout", "-q", "-b", "other"]);
+    write(root, "pay.py", "def pay(x):\n    return round(x)\n");
+    git(root, &["commit", "-q", "--no-verify", "-am", "other"]);
+    git(root, &["checkout", "-q", "main"]);
+    write(root, "pay.py", "def pay(x):\n    return float(x)\n");
+    git(root, &["commit", "-q", "--no-verify", "-am", "main"]);
+    let out = git_cmd(root).args([op, "other"]).output().unwrap();
+    assert!(!out.status.success(), "{op} did not conflict: {out:?}");
+    dir
+}
+
+#[test]
+fn a_verb_that_reads_the_graph_stops_at_an_unresolved_conflict() {
+    for (op, name) in [("merge", "a merge"), ("rebase", "a rebase")] {
+        let dir = conflicted(op);
+        let root = dir.path();
+        for args in [
+            &["check"][..],
+            &["fix", "--write"],
+            &["accept", "--drifted"],
+            &["list"],
+            &["diff"],
+        ] {
+            run(root, args).failure().stderr(
+                predicate::str::contains(format!(
+                    "{name} is in progress and left conflicts, so Silcrow reads no tree:\n  pay.py:2: a conflict block opens here\nResolve these conflicts, then run `silcrow check`."
+                )),
+            );
+        }
+        write(root, "pay.py", "def pay(x):\n    return int(x)\n");
+        run(root, &["check"])
+            .failure()
+            .stderr(predicate::str::contains(
+                "pay.py: git holds it unmerged with no conflict block left in it",
+            ));
+        git(root, &["add", "pay.py"]);
+        run(root, &["check"]).success();
+    }
+    let dir = installed();
+    let root = dir.path();
+    write(
+        root,
+        "notes.md",
+        "x\n<<<<<<< HEAD\na\n||||||| base\nb\n=======\nc\n>>>>>>> other\n",
+    );
+    run(root, &["check"]).failure().stderr(predicate::str::contains(
+        "no merge, rebase or cherry-pick is in progress, and the tree holds conflicts, so Silcrow reads no tree:\n  notes.md:2: a conflict block opens here",
+    ));
+    let agents = read(root, "AGENTS.md");
+    write(
+        root,
+        "AGENTS.md",
+        &format!("{agents}<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"),
+    );
+    let at = agents.lines().count() + 1;
+    run(root, &["check"])
+        .failure()
+        .stderr(predicate::str::contains(format!(
+            "  AGENTS.md:{at}: a conflict block opens here"
+        )));
+}
+
+/// A merge stopped on `pay.py`, where both branches re-pinned `<id>.a`: `other` after editing
+/// `c`, `main` after editing `edit_main` into `main_line`, under the conflict style `style`.
+fn repinned_twice(style: &str, edit_main: &str, main_line: &str) -> (tempfile::TempDir, String) {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "docs/decisions/n.md", LAW);
+    write(
+        root,
+        "pay.py",
+        "def pay(x):\n    # § +pay.a\n    a = 1\n    b = 2\n    c = 3\n    d = 4\n    return int(x)\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    let note = read(root, "docs/decisions/n.md");
+    let id = note.split("id=\"").nth(1).unwrap()[..9].to_string();
+    let clause = format!("{id}.a");
+    git(root, &["checkout", "-q", "-b", "other"]);
+    write(
+        root,
+        "pay.py",
+        &read(root, "pay.py").replace("c = 3", "c = 30"),
+    );
+    run(root, &["accept", &clause, "--write"]).success();
+    git(root, &["commit", "-q", "--no-verify", "-am", "other"]);
+    git(root, &["checkout", "-q", "main"]);
+    write(
+        root,
+        "pay.py",
+        &read(root, "pay.py").replace(edit_main, main_line),
+    );
+    run(root, &["accept", &clause, "--write"]).success();
+    git(root, &["commit", "-q", "--no-verify", "-am", "main"]);
+    let out = git_cmd(root)
+        .args([
+            "-c",
+            &format!("merge.conflictStyle={style}"),
+            "merge",
+            "other",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "the merge did not conflict: {out:?}");
+    (dir, clause)
+}
+
+#[test]
+fn fix_writes_bare_a_marker_whose_conflict_is_only_its_digest() {
+    for style in ["merge", "diff3"] {
+        let (dir, clause) = repinned_twice(style, "return int(x)", "return int(x) + 0");
+        let root = dir.path();
+        let conflicted = read(root, "pay.py");
+        assert!(conflicted.contains("======="), "{style}");
+        assert_eq!(
+            conflicted.contains("|||||||"),
+            style == "diff3",
+            "{conflicted}"
+        );
+        let out = run(root, &["fix", "--write"]).failure();
+        let stdout = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+        assert!(
+            stdout.contains(&format!("  RESOLVE pay.py:2 § {clause}: the two sides of its conflict differ only in this digest")),
+            "{style}: {stdout}"
+        );
+        assert!(
+            stdout.contains(&format!("then run `silcrow accept {clause}`.")),
+            "{style}: {stdout}"
+        );
+        let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
+        assert!(
+            stderr.contains("pay.py: git holds it unmerged with no conflict block left in it"),
+            "{style}: {stderr}"
+        );
+        assert_eq!(
+            read(root, "pay.py"),
+            "def pay(x):\n    # § ".to_string()
+                + &clause
+                + "\n    a = 1\n    b = 2\n    c = 30\n    d = 4\n    return int(x) + 0\n",
+            "{style}"
+        );
+        git(root, &["add", "pay.py"]);
+        run(root, &["fix", "--write"])
+            .failure()
+            .stdout(predicate::str::contains("accept"));
+        run(root, &["accept", &clause, "--write"]).success();
+        run(root, &["check"]).success();
+    }
+}
+
+#[test]
+fn fix_leaves_a_conflict_that_also_differs_in_code() {
+    for style in ["merge", "diff3"] {
+        let (dir, _) = repinned_twice(style, "a = 1", "a = 10");
+        let root = dir.path();
+        let before = read(root, "pay.py");
+        assert!(before.contains("a = 10"), "{style}: {before}");
+        run(root, &["fix", "--write"])
+            .failure()
+            .stdout(predicate::str::contains("RESOLVE").not())
+            .stderr(predicate::str::contains(
+                "a merge is in progress and left conflicts, so Silcrow reads no tree:\n  pay.py:2: a conflict block opens here",
+            ));
+        assert_eq!(read(root, "pay.py"), before, "{style}");
+    }
+}
+
+#[test]
+fn pre_commit_warns_on_a_branch_not_shared_and_blocks_once_it_is_shared() {
+    let dir = installed();
+    let root = dir.path();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "install"]);
+    let broken = "def pay(x):\n    # § abcdefgh1\n    return int(x)\n";
+    write(root, "pay.py", broken);
+    git(root, &["add", "pay.py"]);
+    let (out, ok) = commit(root, "on main");
+    assert!(!ok, "{out}");
+    assert!(out.contains("  ERR [.] pay.py:2: "), "{out}");
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    let (out, ok) = commit(root, "draft");
+    assert!(ok, "{out}");
+    assert!(out.contains("  WRN [.] pay.py:2: "), "{out}");
+    assert!(!out.contains("ERR"), "{out}");
+    assert!(
+        out.contains("✗ Graph is broken, each error reported as a warning."),
+        "{out}"
+    );
+    assert!(out.contains("The branch `feature` is not shared"), "{out}");
+    let remote = tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    git(root, &["push", "-q", "origin", "feature"]);
+    write(root, "pay.py", &format!("{broken}\n# more\n"));
+    git(root, &["add", "pay.py"]);
+    let (out, ok) = commit(root, "shared");
+    assert!(!ok, "{out}");
+    assert!(out.contains("  ERR [.] pay.py:2: "), "{out}");
+}
+
+#[test]
+fn a_merge_or_a_push_never_shares_what_a_branch_not_shared_let_through() {
+    let dir = installed();
+    let root = dir.path();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "install"]);
+    let remote = tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    let (out, ok) = git_through_hooks(root, &["push", "-q", "origin", "main"]);
+    assert!(ok, "{out}");
+    // A branch that is not shared takes a broken pointer and a provisional law with a warning.
+    git(root, &["checkout", "-q", "-b", "feat"]);
+    write(
+        root,
+        "pay.py",
+        "def pay(x):\n    # § abcdefgh1\n    return int(x)\n",
+    );
+    write(
+        root,
+        "docs/decisions/n.md",
+        "# N\n\n**§ +newlaw A rule nobody minted.**\n",
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "draft");
+    assert!(
+        ok && out.contains("The branch `feat` is not shared"),
+        "{out}"
+    );
+    // A merge commit into the default branch runs `pre-merge-commit`, which refuses it.
+    git(root, &["checkout", "-q", "main"]);
+    let (out, ok) = git_through_hooks(root, &["merge", "--no-ff", "-m", "merge feat", "feat"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("  ERR [.] pay.py:2: "), "{out}");
+    assert!(
+        out.contains("`pre-merge-commit` refused the merge"),
+        "{out}"
+    );
+    git(root, &["merge", "--abort"]);
+    // A push of the branch onto the default branch is refused.
+    let (out, ok) = git_through_hooks(root, &["push", "origin", "feat:main"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("`pre-push` refused the push: main"), "{out}");
+    assert!(out.contains("+newlaw"), "{out}");
+    // A fast-forward runs no hook, and the push of the default branch it moved is refused.
+    git(root, &["merge", "-q", "--ff-only", "feat"]);
+    let (out, ok) = git_through_hooks(root, &["push", "origin", "main"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("pay.py:2"), "{out}");
+    git(root, &["reset", "-q", "--hard", "origin/main"]);
+    // A new branch shares nothing yet and goes through for review.
+    let (out, ok) = git_through_hooks(root, &["push", "-q", "origin", "feat"]);
+    assert!(ok, "{out}");
+    // Once a remote-tracking ref bears its name, the branch is shared, even after the
+    // default branch holds all of it.
+    git(root, &["merge", "-q", "--ff-only", "feat"]);
+    git(root, &["checkout", "-q", "feat"]);
+    write(
+        root,
+        "pay.py",
+        "def pay(x):\n    # § abcdefgh1\n    return int(x) + 0\n",
+    );
+    git(root, &["add", "pay.py"]);
+    let (out, ok) = commit(root, "more");
+    assert!(!ok, "{out}");
+    assert!(out.contains("  ERR [.] pay.py:2: "), "{out}");
+}
+
 #[test]
 fn a_commit_with_the_project_agents_md_unstaged_fails_naming_it() {
     let dir = installed();
@@ -538,7 +820,7 @@ fn a_file_that_is_not_utf8_is_skipped_with_a_warning_or_fails_the_hook_named() {
 }
 
 #[test]
-fn install_writes_the_hooks_of_a_linked_worktree_into_the_common_git_directory() {
+fn install_in_a_linked_worktree_leaves_the_shared_hooks_to_the_main_checkout() {
     let dir = installed();
     let main = dir.path();
     git(main, &["add", "."]);
@@ -548,10 +830,24 @@ fn install_writes_the_hooks_of_a_linked_worktree_into_the_common_git_directory()
     let other = tempdir().unwrap();
     let wt = other.path().join("wt");
     git(main, &["worktree", "add", "-q", wt.to_str().unwrap()]);
+    let checkout = main.canonicalize().unwrap();
     run(&wt, &["check"])
         .success()
-        .stdout(predicate::str::contains("hooks/pre-commit is missing"));
+        .stdout(predicate::str::contains("hooks/pre-commit is missing"))
+        .stdout(predicate::str::contains(format!(
+            "Run `silcrow install` in the main checkout {}",
+            checkout.display()
+        )));
+    fs::remove_file(wt.join(".agents/skills/silcrow/SKILL.md")).unwrap();
     run(&wt, &["install", "--write"])
+        .success()
+        .stderr(predicate::str::contains(format!(
+            "install writes no git hook here: this is a linked worktree, which runs the hooks of the main checkout {}",
+            checkout.display()
+        )))
+        .stderr(predicate::str::contains("SKILL.md"));
+    assert!(!hooks.join("pre-commit").exists());
+    run(main, &["install", "--write"])
         .success()
         .stderr(predicate::str::contains(format!(
             "wrote {}",
@@ -751,7 +1047,18 @@ fn post_merge_after_one_parent_edits_a_law_and_the_other_its_marker_fails_and_ke
         &format!("{pay}\npub fn refund(x: u32) -> u32 {{\n    // § {id}.a\n    x / 100\n}}\n"),
     );
     git(root, &["commit", "-q", "--no-verify", "-am", "marker"]);
+    // `pre-merge-commit` refuses this broken merge into `main`, so it is skipped to reach the
+    // `post-merge` that git still runs.
     let (out, ok) = git_through_hooks(root, &["merge", "--no-ff", "--no-edit", "text"]);
+    assert!(
+        !ok && out.contains("`pre-merge-commit` refused the merge"),
+        "{out}"
+    );
+    git(root, &["merge", "--abort"]);
+    let (out, ok) = git_through_hooks(
+        root,
+        &["merge", "--no-ff", "--no-edit", "--no-verify", "text"],
+    );
     assert!(ok, "{out}");
     let collision = format!(
         "semantic collision: § {id}: one parent changed the law, the other changed a marker"

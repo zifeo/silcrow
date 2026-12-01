@@ -1,11 +1,95 @@
 use anyhow::{bail, Context, Result};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// Set by a run whose own writes are the only ones to its tree and each goes through `forget`:
+/// between two writes every walk of one directory lists the same files, so each listing is
+/// read once.
+static READ_ONLY: AtomicBool = AtomicBool::new(false);
+
+type Listing = Option<HashSet<PathBuf>>;
+type Listings = Mutex<HashMap<(PathBuf, Vec<String>), Listing>>;
+
+fn listings() -> &'static Listings {
+    static CACHE: OnceLock<Listings> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// One walk, filled by the first thread that asks for it while the others wait on it.
+type Slot = Arc<Mutex<Option<Vec<PathBuf>>>>;
+type Walks = Mutex<HashMap<(&'static str, PathBuf), Slot>>;
+
+fn walks() -> &'static Walks {
+    static CACHE: OnceLock<Walks> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Marks the run as one whose walks are read once between its writes.
+pub fn read_only_run() {
+    READ_ONLY.store(true, Ordering::Relaxed);
+}
+
+/// Drops every listing and walk read so far, as a write to the tree may create or delete a file.
+pub fn forget() {
+    listings().lock().expect("listing cache").clear();
+    walks().lock().expect("walk cache").clear();
+}
+
+/// `walk()` of `root`, once between two writes of a run `read_only_run` marked.
+fn walked(
+    kind: &'static str,
+    root: &Path,
+    walk: impl Fn() -> Result<Vec<PathBuf>>,
+) -> Result<Vec<PathBuf>> {
+    if !READ_ONLY.load(Ordering::Relaxed) {
+        return walk();
+    }
+    let slot = Arc::clone(
+        walks()
+            .lock()
+            .expect("walk cache")
+            .entry((kind, root.to_path_buf()))
+            .or_default(),
+    );
+    let mut slot = slot.lock().expect("walk slot");
+    if let Some(found) = slot.as_ref() {
+        return Ok(found.clone());
+    }
+    let found = walk()?;
+    *slot = Some(found.clone());
+    Ok(found)
+}
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub const CODE_EXTS: &[&str] = &[
-    "rs", "ts", "mts", "cts", "tsx", "js", "jsx", "mjs", "cjs", "py", "html", "htm", "css", "hcl",
-    "tf", "tfvars", "sh", "bash", "md",
+    "rs",
+    "ts",
+    "mts",
+    "cts",
+    "tsx",
+    "js",
+    "jsx",
+    "mjs",
+    "cjs",
+    "py",
+    "html",
+    "htm",
+    "css",
+    "hcl",
+    "tf",
+    "tfvars",
+    "sh",
+    "bash",
+    "yaml",
+    "yml",
+    "cedar",
+    "dockerfile",
+    "containerfile",
+    "prisma",
+    "jsonc",
+    "md",
 ];
 
 const SKIP_EXTS: &[&str] = &[
@@ -108,7 +192,7 @@ pub fn skips_dir(path: &Path) -> Result<bool> {
 /// A directory is a project when its `AGENTS.md` carries a Silcrow block, under any tag the
 /// harness accepts.
 pub fn is_project(dir: &Path) -> bool {
-    // § r4dndth75.a@babnq
+    // § r4dndth75.a@vgect
     std::fs::read_to_string(dir.join("AGENTS.md")).is_ok_and(|text| crate::scheme::has_block(&text))
 }
 
@@ -152,9 +236,12 @@ impl Project {
     /// Whether a file at `rel`, relative to the project root, is code or a documentation
     /// surface by its own path.
     pub fn holds_code(&self, rel: &Path) -> bool {
+        // § r4dndth75.h@5v7v3
         let Some(ext) = rel.extension().and_then(|e| e.to_str()) else {
-            return false;
+            // A name alone picks a grammar, as `Dockerfile` does.
+            return crate::span_lang::lang_for_path(rel).is_some();
         };
+        // § end r4dndth75.h
         !SKIP_EXTS.contains(&ext) && !self.is_note(rel)
     }
 }
@@ -170,18 +257,28 @@ pub struct Patterns {
     patterns: Vec<(bool, String, globset::GlobMatcher)>,
 }
 
+/// Each matcher is compiled from its pattern, so the patterns decide equality.
+impl PartialEq for Patterns {
+    fn eq(&self, other: &Self) -> bool {
+        let key = |p: &Self| -> Vec<(bool, String)> {
+            p.patterns.iter().map(|(b, s, _)| (*b, s.clone())).collect()
+        };
+        key(self) == key(other)
+    }
+}
+
 impl Patterns {
     /// The patterns of `list`, the value of the attribute `attr`. A list that includes no path is
     /// `Ok` only when it is empty, and then matches nothing.
     pub fn parse(attr: &str, list: &str) -> Result<Self> {
-        // § r40mp2y8s.a@7xts9
+        // § r40mp2y8s.a@5wt28
         let mut patterns = Vec::new();
         for raw in list.split_whitespace() {
             let (include, body) = match raw.strip_prefix('!') {
                 Some(rest) => (false, rest),
                 None => (true, raw),
             };
-            // § r40mp2y8s.c@nh0kr
+            // § r40mp2y8s.c@f7f0e
             if body.starts_with(['/', '\\']) || Path::new(body).is_absolute() {
                 bail!("the `{attr}` pattern `{raw}` is an absolute path: write it relative to the project");
             }
@@ -306,13 +403,15 @@ pub fn is_note_in(root: &Path, rel: &Path) -> Result<bool> {
 }
 
 pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § r40mp2y8s@732rv
-    let project = Project::at(root)?;
-    let mut out = Vec::new();
-    walk(root, &mut out, &|path| {
-        project.is_note(path.strip_prefix(&project.root).unwrap_or(path))
-    })?;
-    Ok(out)
+    // § r40mp2y8s@13zrz
+    walked("notes", root, || {
+        let project = Project::at(root)?;
+        let mut out = Vec::new();
+        walk(root, &mut out, &|path| {
+            project.is_note(path.strip_prefix(&project.root).unwrap_or(path))
+        })?;
+        Ok(out)
+    })
 }
 
 pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
@@ -325,22 +424,25 @@ pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub fn code_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@rvccd
-    let mut out = Vec::new();
-    for path in code_candidates(root)? {
-        if read_as(&path)? == ReadAs::Text {
-            out.push(path);
-        }
-    }
-    Ok(out)
+    // § xs2e8kj86.f@vaewj
+    walked("code", root, || {
+        read_each(code_candidates(root)?, ReadAs::Text)
+    })
 }
 
 /// The files in another text encoding that the code walk of `root` skips, each of which `check`
 /// names. A binary file is skipped unnamed, as an image is.
 pub fn skipped_files(root: &Path) -> Result<Vec<PathBuf>> {
+    read_each(code_candidates(root)?, ReadAs::Foreign)
+}
+
+/// The `paths` read as `want`, in order, failing on the first that cannot be read.
+fn read_each(paths: Vec<PathBuf>, want: ReadAs) -> Result<Vec<PathBuf>> {
+    let read = crate::par::map_many(paths, |path| read_as(&path).map(|read| (path, read)));
     let mut out = Vec::new();
-    for path in code_candidates(root)? {
-        if read_as(&path)? == ReadAs::Foreign {
+    for found in read {
+        let (path, read) = found?;
+        if read == want {
             out.push(path);
         }
     }
@@ -348,12 +450,14 @@ pub fn skipped_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn code_candidates(root: &Path) -> Result<Vec<PathBuf>> {
-    let project = Project::at(root)?;
-    let mut out = Vec::new();
-    walk(root, &mut out, &|path| {
-        project.holds_code(path.strip_prefix(&project.root).unwrap_or(path))
-    })?;
-    Ok(out)
+    walked("candidates", root, || {
+        let project = Project::at(root)?;
+        let mut out = Vec::new();
+        walk(root, &mut out, &|path| {
+            project.holds_code(path.strip_prefix(&project.root).unwrap_or(path))
+        })?;
+        Ok(out)
+    })
 }
 
 /// How the walk reads a file.
@@ -372,7 +476,7 @@ enum ReadAs {
 /// Silcrow parses and that holds no line shaped as a marker. Fails, naming it, on any other
 /// file that is not UTF-8 text or cannot be read.
 fn read_as(path: &Path) -> Result<ReadAs> {
-    // § r4dndth75.f@53ap1
+    // § r4dndth75.f@7dhr2
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     if std::str::from_utf8(&bytes).is_ok() {
         return Ok(ReadAs::Text);
@@ -487,7 +591,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Res
 /// The files under `dir` that git tracks or that are untracked and not ignored, none outside
 /// git, where every file counts.
 fn git_listed(dir: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@mc94t
+    // § r4dndth75.c@5xyrn
     git_ls_files(dir, &["--cached", "--others", "--exclude-standard"])
 }
 
@@ -499,6 +603,25 @@ pub fn untracked_files(dir: &Path) -> Result<BTreeSet<PathBuf>> {
 }
 
 fn git_ls_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
+    if !READ_ONLY.load(Ordering::Relaxed) {
+        return list_files(dir, which);
+    }
+    let key = (
+        dir.to_path_buf(),
+        which.iter().map(|w| w.to_string()).collect(),
+    );
+    if let Some(found) = listings().lock().expect("listing cache").get(&key) {
+        return Ok(found.clone());
+    }
+    let found = list_files(dir, which)?;
+    listings()
+        .lock()
+        .expect("listing cache")
+        .insert(key, found.clone());
+    Ok(found)
+}
+
+fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
     let root = crate::workspace::root_of(dir);
     let dot_git = root.join(".git");
     if !dot_git.exists() {

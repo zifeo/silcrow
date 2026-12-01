@@ -15,8 +15,10 @@ pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result
         println!("Already up to date.");
         return Ok(());
     }
-    // § g24nqa18j.a@fc08x
+    // § g24nqa18j.a@t468w
     let asset = asset_name(release.version(), self_update::get_target());
+    // Read before the swap: on Linux the running path names the deleted file after it.
+    let exe = std::env::current_exe()?;
     match release_source(release.version(), &asset, yes)?.update_extended()? {
         ReleaseStatus::Updated(release) => {
             println!("Updated to {}.", release.version());
@@ -24,10 +26,64 @@ pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result
                 "Release notes: https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/tag/v{}",
                 release.version()
             );
+            // The binary is already swapped: a tree that cannot be read costs the steps, never
+            // the upgrade's success.
+            match scheme_steps_after(&exe) {
+                Ok(Some(steps)) => print!("\n{steps}"),
+                Ok(None) => {}
+                Err(e) => eprintln!(
+                    "silcrow: the hashing scheme of the project here could not be read ({e:#}). Run `silcrow check` in it to see the steps of a scheme change."
+                ),
+            }
         }
         _ => println!("Already up to date."),
     }
     Ok(())
+}
+
+/// The steps of a scheme change for the workspace around the working directory, when the binary
+/// installed at `exe` hashes with another scheme than its history records.
+fn scheme_steps_after(exe: &std::path::Path) -> Result<Option<String>> {
+    // § dfkjbzska.c@z25ke
+    let cwd = std::env::current_dir()?;
+    scheme_steps_in(&cwd, exe)
+}
+
+fn scheme_steps_in(cwd: &std::path::Path, exe: &std::path::Path) -> Result<Option<String>> {
+    // Outside git no history records a scheme, and the walk would read every directory below.
+    let inside = crate::workspace::git(cwd)
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !inside {
+        return Ok(None);
+    }
+    let ws = crate::workspace::Workspace::discover(cwd)?;
+    if ws.local().is_empty() {
+        return Ok(None);
+    }
+    let out = std::process::Command::new(exe).arg("--version").output()?;
+    let Some(binary) = installed_scheme(&String::from_utf8_lossy(&out.stdout)) else {
+        return Ok(None);
+    };
+    let recorded = crate::hook::recorded_scheme_at(&ws.root, "HEAD")?;
+    Ok(crate::check::scheme_steps(
+        recorded,
+        binary,
+        ws.local().len() > 1,
+    ))
+}
+
+/// The hashing scheme a `--version` line names, `None` for a release that names none.
+fn installed_scheme(version: &str) -> Option<u32> {
+    // § dfkjbzska.d@7b6c9
+    version
+        .trim()
+        .rsplit_once("hashing scheme ")?
+        .1
+        .trim()
+        .parse()
+        .ok()
 }
 
 fn refuse_upgrade(dev_build: bool) -> Result<()> {
@@ -109,6 +165,25 @@ fn release_source(version: &str, asset: &str, yes: bool) -> Result<Update> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Outside git no history records a scheme, so the steps read no tree there.
+    #[test]
+    fn the_scheme_steps_read_no_tree_outside_git() {
+        let exe = std::env::current_exe().expect("exe");
+        let outside = tempfile::tempdir().expect("tempdir");
+        assert!(scheme_steps_in(outside.path(), &exe)
+            .expect("steps")
+            .is_none());
+    }
+
+    #[test]
+    fn the_installed_scheme_is_read_from_its_version_line() {
+        assert_eq!(
+            installed_scheme("silcrow 0.3.0, hashing scheme 26\n"),
+            Some(26)
+        );
+        assert_eq!(installed_scheme("silcrow 0.1.0\n"), None);
+    }
 
     #[test]
     fn a_development_build_is_never_upgraded() {

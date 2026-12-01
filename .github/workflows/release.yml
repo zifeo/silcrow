@@ -170,8 +170,7 @@ jobs:
       - name: Bump version
         id: bump
         run: |
-          # The latest cargo-edit needs a newer rustc than rust-toolchain.toml pins.
-          cargo install cargo-edit --version 0.13.13 --locked
+          cargo install cargo-edit --locked
           cargo set-version --bump beta
           echo "version=$(cargo metadata --format-version 1 --no-deps | jq -r .packages[0].version)" >> "$GITHUB_OUTPUT"
       - uses: peter-evans/create-pull-request@v8

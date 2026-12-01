@@ -583,4 +583,47 @@ fn formatter_output_stays() {
     );
     moves(&PYTHON, &body("return b'a'"), &body("return 'a'"), 2);
     moves(&PYTHON, &body("return 'a  b'"), &body("return 'a b'"), 2);
+    // ruff format joins an implicit concatenation that fits on one line.
+    stays(
+        &PYTHON,
+        &body("return ('a long '\n            'note')"),
+        &body("return 'a long note'"),
+        2,
+    );
+    stays(&PYTHON, &body("return b'a' b'b'"), &body("return b'ab'"), 2);
+    moves(&PYTHON, &body("return 'a' 'b'"), &body("return 'a b'"), 2);
+    moves(
+        &PYTHON,
+        &body("return '\\1' '2'"),
+        &body("return '\\12'"),
+        2,
+    );
+    moves(
+        &PYTHON,
+        &body("return 'a' r'\\d'"),
+        &body("return 'a\\d'"),
+        2,
+    );
+    // ruff format adds or drops the parentheses of several `with` items.
+    let with = |items: &str| {
+        format!("def f(a, b):\n    # pin\n    with {items}:\n        g.write(f.read())\n")
+    };
+    stays(
+        &PYTHON,
+        &with("open(a) as f, open(b, 'w') as g"),
+        &with("(\n        open(a) as f,\n        open(b, 'w') as g,\n    )"),
+        2,
+    );
+    moves(
+        &PYTHON,
+        &with("open(a) as f, open(b, 'w') as g"),
+        &with("(open(a) as f, open(b, 'a') as g)"),
+        2,
+    );
+    moves(
+        &PYTHON,
+        &with("open(a) as f, open(b, 'w') as g"),
+        &with("open(a) as f"),
+        2,
+    );
 }

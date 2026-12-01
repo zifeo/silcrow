@@ -42,7 +42,7 @@ Silcrow is an overlay on the agent CLI a project already uses, and it replaces n
 
 **§ <a id="xyd17m6cv">xyd17m6cv</a> `silcrow agent` prints the index of what an agent can do with this binary, and `silcrow agent <topic>` prints that topic's protocol.**
 
-- (a) A topic carries what `--help` does not say. A command's flags and summary are its `--help`, and no topic repeats them.
+- (a) A topic gives the protocol around the commands, when to run each and how to answer what it prints, and leaves the list of a command's flags and its summary to its `--help`.
 
 - (b) `silcrow agent code` names every follow mark with when to use it, and answers what to do when pins drift too often.
 
@@ -59,6 +59,16 @@ Silcrow is an overlay on the agent CLI a project already uses, and it replaces n
 - (h) The adoption method adopts with an empty `docs` list, names the project's public documentation in `docs` once the laws are true and reviewed, marks as public promises only the laws those docs promise, places documentation markers there alone, and keeps a rule that must not be public a plain law.
 
 - (i) The author, code, adopt and review topics give the spec-first workflow: a law or a clause written as a draft, then its code and its marker, then `fix`, which drops the `?`. Adoption writes as a draft a decided promise whose code is not written yet.
+
+A large repository carries findings on its default branch that nobody has repaired yet, and a merge leaves conflicts and drift behind. An agent looks for what to do in the topic of the verb that reports them.
+
+- (j) `silcrow agent check` gives the protocol of a large repository and of a merge: which findings are the change's own, how to accept the drift it caused in one call, and how to come back to a sound graph after a merge.
+
+In a monorepo every agent meets the choice of a project, the names of another project's laws and hooks shared across checkouts at once, and a large adopter's agents could not find them among the code protocol, so they have a topic of their own.
+
+- (k) `silcrow agent monorepo` gives the protocol of a repository of several projects: where each command runs, how a project names and adopts the law of another, and where the hooks live.
+
+- (l) `silcrow agent check` tells an agent to run formatters and the linters that fix in place before Silcrow, its hook last, and to read each drift a linter autofix causes as any other before the push.
 
 An adoption that checks its own work finds what it already believes: a writer that verified its own laws shipped false ones and pass-through carriers, and an independent review caught them. A verifier that holds the code and not the writer's reasoning cannot be talked into agreeing, and a verifier of the writer's own model shares its blind spots. A sentence written for a law proves nothing, so a law rests on a source that existed before the adoption. The method reads promises before code because code says what happens and only the docs and the tests say what is promised. Only the public docs make a promise to a user, so they alone carry documentation markers, and they come last: a doc duty that drives the laws cuts the business rules a project keeps private, and writes public prose to justify the rest. A hand-kept inventory drifts from the tree, which `list` and `stats` read as it stands. It settles a code and docs gap by rule, since a question the philosophy already answers only waits on the owner.
 
@@ -85,6 +95,10 @@ Silcrow manages only its own hooks. A hook another tool wrote may run Silcrow th
 - (c) It names a hook that is the copy `git init` made of the git template as that copy, with the choice to delete it, and a hook a hook manager it knows wrote with that manager.
 
 - (d) A dry run also names each skill named `silcrow` in the home skill directory of an agent, which that agent may load in place of the repository pointer, and leaves it in place.
+
+- (e) In a linked git worktree, whose git directory is not the common one, `install` writes the skill pointer and the block and no hook, and names the main checkout, where the shared hooks are installed, as `check` does for a hook that differs.
+
+Every worktree of a repository runs the hooks of its common git directory. An agent in a worktree of its own runs `install` there, and the hooks it would write replace those of every other worktree and of the main checkout, with the script of whatever binary that agent holds. So the hooks belong to the main checkout, and a worktree writes only what git versions.
 
 ## What a file states
 

@@ -20,25 +20,54 @@ pub struct NoteWords {
 /// What `check` does with a marker in test code: fails it, warns on it, or admits it. Under
 /// `Warn` and `Allow` it pays the code duty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TestMarkers {
+pub enum Verdict {
     Error,
     Warn,
     Allow,
 }
 
-impl TestMarkers {
-    pub fn attr(self) -> &'static str {
-        match self {
-            Self::Error => "error",
-            Self::Warn => "warn",
-            Self::Allow => "allow",
+impl Verdict {
+    fn read(value: &str) -> Option<Self> {
+        match value {
+            "error" => Some(Self::Error),
+            "warn" => Some(Self::Warn),
+            "allow" => Some(Self::Allow),
+            _ => None,
         }
+    }
+}
+
+/// The `test-markers` attribute: a verdict, and rules `<glob>:<value>`, the last that matches
+/// a file setting its verdict.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TestMarkers {
+    default: Verdict,
+    rules: Vec<(String, Patterns, Verdict)>,
+    attr: String,
+}
+
+impl TestMarkers {
+    /// The verdict for a marker in the test file at `rel`, with the rule that set it.
+    pub fn at(&self, rel: &Path) -> (Verdict, Option<&str>) {
+        // § xs2e8kj86.l@32eph
+        self.rules
+            .iter()
+            .rev()
+            .find(|(_, glob, _)| glob.matches(rel))
+            .map_or((self.default, None), |(rule, _, verdict)| {
+                (*verdict, Some(rule.as_str()))
+            })
+    }
+
+    /// The value as `install` writes it: as the block writes it, or `error`.
+    pub fn attr(&self) -> &str {
+        &self.attr
     }
 }
 
 /// The test code of a project by its path: the files its `tests` list matches, or each
 /// language's own convention when the block omits it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TestPaths {
     list: Option<Patterns>,
 }
@@ -71,7 +100,7 @@ impl TestPaths {
 /// and TypeScript `*.test.*`, `*.spec.*` and under `__tests__/`, Java and Kotlin under
 /// `src/test/`.
 fn by_convention(rel: &Path) -> bool {
-    // § kwxna1ebv.a@jz6xr
+    // § kwxna1ebv.a@8nsv7
     let dirs: Vec<&str> = rel
         .parent()
         .into_iter()
@@ -126,7 +155,7 @@ impl ProjectPolicy {
     /// The policy of the worktree block at `root`, which writes every attribute: one it omits
     /// fails, naming `install`, which writes each at its default.
     pub fn explicit_at(root: &Path) -> Result<Self, String> {
-        // § yymjgaqr0.h@47khq
+        // § yymjgaqr0.h@6bbwp
         let text = std::fs::read_to_string(root.join("AGENTS.md")).ok();
         let policy = Self::from_agents(text.as_deref())?;
         if let Some(text) = &text {
@@ -147,11 +176,11 @@ impl ProjectPolicy {
     }
 
     pub fn from_agents(text: Option<&str>) -> Result<Self, String> {
-        // § xs2e8kj86.e@z87p0
+        // § xs2e8kj86.e@cas5g
         let Some(text) = text else {
             return Ok(Self::defaults());
         };
-        // § xs2e8kj86.d@85870
+        // § xs2e8kj86.d@j3aya
         let unknown: Vec<String> = scheme::attr_names(text)
             .into_iter()
             .filter(|attr| !crate::published::BLOCK_ATTRS.contains(&attr.as_str()))
@@ -201,7 +230,7 @@ impl ProjectPolicy {
             },
             note_words_attr: String::new(),
             tests: TestPaths::conventions(),
-            test_markers: TestMarkers::Error,
+            test_markers: test_markers(None).map_err(anyhow::Error::msg)?,
             code_list: words(code),
             docs_list: words(docs),
             tests_list: String::new(),
@@ -238,7 +267,7 @@ const TESTS_CONVENTIONS: &str = "conventions";
 
 /// The test paths a block's `tests` list declares, each language's convention when it omits it.
 fn tests(value: Option<&str>) -> Result<TestPaths, String> {
-    // § kwxna1ebv.b@n2dzy
+    // § kwxna1ebv.b@63rx0
     let Some(value) = value.filter(|v| v.trim() != TESTS_CONVENTIONS) else {
         return Ok(TestPaths::conventions());
     };
@@ -251,15 +280,36 @@ fn tests(value: Option<&str>) -> Result<TestPaths, String> {
 
 /// What a block's `test-markers` does with a marker in test code, `error` when it omits it.
 fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
-    // § xs2e8kj86.k@0t3sg
-    match value {
-        None | Some("error") => Ok(TestMarkers::Error),
-        Some("warn") => Ok(TestMarkers::Warn),
-        Some("allow") => Ok(TestMarkers::Allow),
-        Some(other) => Err(format!(
-            "AGENTS.md: `test-markers=\"{other}\"` is neither `error`, `warn` nor `allow`. Write `test-markers=\"allow\"` where a test carries a law the tree decides nowhere else, `test-markers=\"warn\"` to warn on a marker in test code, or `test-markers=\"error\"` to fail it."
-        )),
+    // § xs2e8kj86.k@nrfzj
+    let value = value.unwrap_or("error");
+    let (first, rest) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
+    let Some(default) = Verdict::read(first) else {
+        return Err(format!(
+            "AGENTS.md: `test-markers=\"{first}\"` is neither `error`, `warn` nor `allow`. Write `test-markers=\"allow\"` where a test carries a law the tree decides nowhere else, `test-markers=\"warn\"` to warn on a marker in test code, or `test-markers=\"error\"` to fail it."
+        ));
+    };
+    // § xs2e8kj86.l@vpgmj
+    let mut rules = Vec::new();
+    for rule in rest.split_whitespace() {
+        let read = rule.rsplit_once(':').and_then(|(glob, verdict)| {
+            Some((
+                Patterns::parse("test-markers", glob).ok()?,
+                Verdict::read(verdict)?,
+            ))
+        });
+        let Some((glob, verdict)) = read.filter(|(glob, _)| !glob.is_empty()) else {
+            return Err(format!(
+                "AGENTS.md: the `test-markers` rule `{rule}` is not `<glob>:<value>`, a glob of the project and a value of `error`, `warn` or `allow`, such as `tests/conformance/**:allow`."
+            ));
+        };
+        rules.push((rule.to_string(), glob, verdict));
     }
+    // § end xs2e8kj86.l
+    Ok(TestMarkers {
+        default,
+        rules,
+        attr: value.split_whitespace().collect::<Vec<_>>().join(" "),
+    })
 }
 
 /// The `note-words` limit a block writes, or the default when it omits it.
@@ -272,7 +322,7 @@ fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
         });
     };
     // § end ht00zbbhg.c
-    // § ht00zbbhg.b@4bhpf
+    // § ht00zbbhg.b@4nkgt
     let written = value.trim();
     let (warn, count) = match written.split_once(':') {
         Some(("error", count)) => (false, Some(count)),
@@ -449,13 +499,18 @@ mod tests {
         let read = |attrs: &str| {
             ProjectPolicy::from_agents(Some(&format!("<silcrow{attrs}>\n</silcrow>\n")))
         };
+        let test = Path::new("tests/unit.rs");
         for (attrs, verdict) in [
-            ("", TestMarkers::Error),
-            (" test-markers=\"error\"", TestMarkers::Error),
-            (" test-markers=\"warn\"", TestMarkers::Warn),
-            (" test-markers=\"allow\"", TestMarkers::Allow),
+            ("", Verdict::Error),
+            (" test-markers=\"error\"", Verdict::Error),
+            (" test-markers=\"warn\"", Verdict::Warn),
+            (" test-markers=\"allow\"", Verdict::Allow),
         ] {
-            assert_eq!(read(attrs).unwrap().test_markers, verdict, "{attrs}");
+            assert_eq!(
+                read(attrs).unwrap().test_markers.at(test),
+                (verdict, None),
+                "{attrs}"
+            );
         }
         for value in ["", "yes", "true", "false", "Warn", " warn"] {
             let err = read(&format!(" test-markers=\"{value}\"")).unwrap_err();
@@ -463,6 +518,43 @@ mod tests {
                 err.contains("is neither `error`, `warn` nor `allow`"),
                 "{value}: {err}"
             );
+        }
+    }
+
+    #[test]
+    fn a_test_markers_rule_sets_the_value_of_the_files_its_glob_matches_and_the_last_wins() {
+        let markers = test_markers(Some(
+            "error tests/conformance/**:allow  tests/conformance/flaky/**:warn",
+        ))
+        .unwrap();
+        assert_eq!(
+            markers.attr(),
+            "error tests/conformance/**:allow tests/conformance/flaky/**:warn"
+        );
+        for (rel, verdict, rule) in [
+            ("tests/unit.rs", Verdict::Error, None),
+            (
+                "tests/conformance/a.rs",
+                Verdict::Allow,
+                Some("tests/conformance/**:allow"),
+            ),
+            (
+                "tests/conformance/flaky/b.rs",
+                Verdict::Warn,
+                Some("tests/conformance/flaky/**:warn"),
+            ),
+        ] {
+            assert_eq!(markers.at(Path::new(rel)), (verdict, rule), "{rel}");
+        }
+        for value in [
+            "error tests/**",
+            "error tests/**:maybe",
+            "error :allow",
+            "error !tests/**:allow",
+            "error /abs/**:allow",
+        ] {
+            let err = test_markers(Some(value)).unwrap_err();
+            assert!(err.contains("is not `<glob>:<value>`"), "{value}: {err}");
         }
     }
 

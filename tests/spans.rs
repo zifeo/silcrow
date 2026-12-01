@@ -339,27 +339,75 @@ fn a_follow_mark_reads_through_a_plain_prefix_alias_of_tsconfig_or_deno() {
 }
 
 #[test]
-fn a_marker_in_a_jsx_expression_or_a_macro_token_tree_fails_naming_why() {
+fn a_marker_in_a_jsx_child_spans_it_and_one_in_a_macro_spans_its_entry() {
     let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
     write(
         dir.path(),
         "src/v.tsx",
-        &format!("export function V(p: {{ paid: boolean }}) {{\n  return (\n    <div>\n      {{/* § {fee} */}}\n      {{p.paid ? <span>Paid</span> : <span>Due</span>}}\n    </div>\n  );\n}}\n"),
+        &format!("export function V(p: {{ paid: boolean }}) {{\n  return (\n    <div>\n      {{/* § {fee} */}}\n      {{p.paid ? <span>Paid</span> : <span>Due</span>}}\n      <em>Thanks</em>\n    </div>\n  );\n}}\n"),
     );
     let select = |end: &str| {
         format!("pub async fn run(a: Rx, b: Rx) -> u32 {{\n    tokio::select! {{\n        // § {fee}\n        v = a.recv() => v + 1,\n{end}        w = b.recv() => w * 2,\n    }}\n}}\n")
     };
     write(dir.path(), "src/s.rs", &select(""));
-    run(dir.path(), &["fix", "--write"]);
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+    let view = fs::read_to_string(dir.path().join("src/v.tsx")).unwrap();
+    assert!(view.contains(&format!("{{/* § {fee}@")), "{view}");
+    // A sibling after the child, a reformat of it and a JSX comment move nothing.
+    write(dir.path(), "src/v.tsx", &view.replace("Thanks", "Bye"));
+    run(dir.path(), &["check"]).success();
+    write(
+        dir.path(),
+        "src/v.tsx",
+        &view.replace(
+            "{p.paid ? <span>Paid</span> : <span>Due</span>}",
+            "{p.paid ? (\n        <span>Paid</span>\n      ) : (\n        <span>Due</span>\n      )}",
+        ),
+    );
+    run(dir.path(), &["check"]).success();
+    write(dir.path(), "src/v.tsx", &view.replace("Due", "Overdue"));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/v.tsx:4: § {fee} changed since its pin"
+        )));
+    // A marker after other text on its line, or with no child below it, fails.
+    write(
+        dir.path(),
+        "src/v.tsx",
+        &view.replace(
+            "<em>Thanks</em>",
+            &format!("<em>Thanks</em>{{/* § {fee} */}}"),
+        ),
+    );
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicate::str::contains(
-            "src/v.tsx:4: a marker inside a JSX expression, `{/* § ... */}`, spans no construct",
-        ))
-        .stdout(predicate::str::contains(
-            "src/s.rs:3: a marker inside the token tree of a Rust macro spans no construct",
+            "src/v.tsx:6: this comment opens like a marker after other text on its line",
         ));
+    write(
+        dir.path(),
+        "src/v.tsx",
+        &view.replace(
+            "<em>Thanks</em>\n",
+            &format!("<em>Thanks</em>\n      {{/* § {fee} */}}\n"),
+        ),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains("src/v.tsx:7"));
     fs::remove_file(dir.path().join("src/v.tsx")).unwrap();
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("src/s.rs")).unwrap();
+    write(dir.path(), "src/s.rs", &pinned.replace("w * 2", "w * 3"));
+    run(dir.path(), &["check"]).success();
+    write(dir.path(), "src/s.rs", &pinned.replace("v + 1", "v + 2"));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "§ {fee} changed since its pin"
+        )));
     write(
         dir.path(),
         "src/s.rs",
@@ -367,6 +415,64 @@ fn a_marker_in_a_jsx_expression_or_a_macro_token_tree_fails_naming_why() {
     );
     run(dir.path(), &["fix", "--write"]).success();
     run(dir.path(), &["check"]).success();
+}
+
+/// A file a name alone gives a grammar, `Dockerfile` with no extension, is walked: `fix` pins
+/// its marker and `check` catches its drift.
+#[test]
+fn a_dockerfile_with_no_extension_is_read() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "Dockerfile",
+        &format!("FROM alpine\n# § {fee}\nRUN apk add curl\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN Dockerfile"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("Dockerfile")).unwrap();
+    write(dir.path(), "Dockerfile", &pinned.replace("curl", "wget"));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "Dockerfile:2: § {fee} changed since its pin"
+        )));
+}
+
+/// A YAML marker after a nested block spans the member below it, and one with nothing below it
+/// fails `fix` as it fails `check`, rather than leave a marker that pins nothing.
+#[test]
+fn a_yaml_marker_after_a_nested_block_is_pinned_and_one_with_nothing_below_fails_fix() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "ci/a.yaml",
+        &format!("steps:\n  - run: make\n  # § {fee}\n  - run: test\n"),
+    );
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("ci/a.yaml")).unwrap();
+    write(
+        dir.path(),
+        "ci/a.yaml",
+        &pinned.replace("run: test", "run: lint"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "§ {fee} changed since its pin"
+        )));
+    write(
+        dir.path(),
+        "ci/a.yaml",
+        &format!("steps:\n  - run: make\n  # § {fee}\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "ci/a.yaml:3: § {fee} is outside every span, so it pins nothing"
+        )));
 }
 
 #[test]
@@ -466,7 +572,7 @@ fn a_follow_mark_on_a_method_call_reads_the_one_method_of_its_name() {
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicate::str::contains(
-            "`silcrow:follow` marks `this.policy.allows`, which names no single function, class or constant of the project, so nothing is followed: by the closed rules of pyw49tg9j",
+            "`silcrow:follow` marks `this.policy.allows`, which names no single function, class or constant of the project, so nothing is followed: a method called on a value denotes the one method of its name, and the project declares 2, `Policy.allows`, `Audit.allows` (jncrstyg1.d). Give the method a name no other method of the project has, or remove the mark.",
         ));
 }
 

@@ -24,7 +24,7 @@ static QUALIFIED_OPEN_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static ADOPT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § v8b14v6pn.a@tgg5e
+    // § v8b14v6pn.a@yv4rs
     Regex::new(&format!(
         r"^\s*\*\*§\s*({PROJECTPATH}):({ID})(?:\.([a-z]+))?\*\*\s*$"
     ))
@@ -50,7 +50,7 @@ static MD_LINK_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static ANCHOR_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § h36xkjqaa.b@cyx1t
+    // § h36xkjqaa.b@y0mx4
     Regex::new(&format!(r"#({ID})(?:\.([a-z]+))?(?:@{DIGEST})?\b")).expect("anchor regex")
 });
 
@@ -65,13 +65,13 @@ static PROVISIONAL_DECLARE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"§\s*\+([a-z0-9-]+)").expect("provisional declare regex"));
 
 static MENTION_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § n71fgy5xw.b@eaz5h
+    // § n71fgy5xw.b@zrzpg
     Regex::new(&format!(r"§\s*({})(?:\.([a-z]+))?\b", marker::ID_READ)).expect("mention regex")
 });
 
 pub fn scan_root(root: &Path) -> Result<Scan> {
-    // § q3ckz9sm8@93tww
-    // § p9e62dtvr.a@98kp7
+    // § q3ckz9sm8@xbstn
+    // § p9e62dtvr.a@18fpe
     let mut notes = Vec::new();
     for path in walk::decision_files(root)? {
         let text =
@@ -91,7 +91,7 @@ pub fn scan_root(root: &Path) -> Result<Scan> {
     for found in crate::par::map(code, |_| 1, |path| file_markers(root, &path, false)) {
         scan.pointers.extend(found?.pointers);
     }
-    // § xs2e8kj86.f@h242v
+    // § xs2e8kj86.f@7vygt
     let docs = walk::doc_files(root)?;
     scan.doc_files = docs
         .iter()
@@ -159,7 +159,7 @@ fn extract_doc_cites(path: &Path, text: &str, scan: &mut Scan) {
 }
 
 pub fn scan_notes(notes: &[(PathBuf, String)]) -> Scan {
-    // § v9apefaqs@msz6p
+    // § v9apefaqs@n4dfq
     let mut scan = Scan::default();
     for (rel, text) in notes {
         parse_note_text(rel, text, &mut scan);
@@ -175,7 +175,7 @@ pub fn scan_text(path: &Path, text: &str) -> Scan {
 }
 
 pub fn parse_note_text(path: &Path, text: &str, scan: &mut Scan) {
-    // § pxmeee9ra.c@var0h
+    // § pxmeee9ra.c@37p9a
     let raw: Vec<&str> = text.lines().collect();
     let fence = fence_mask(&raw);
     // The note is read with each draft `?` and each public `!` taken out, so a law reads, hashes
@@ -343,7 +343,7 @@ fn reject_html_comments(path: &Path, lines: &[&str], fence: &[bool], scan: &mut 
 /// A struck clause, a tombstone or an alias anchor that no law of the note holds can only be
 /// what a deletion left behind.
 fn reject_leftovers(path: &Path, lines: &[&str], fence: &[bool], first: usize, scan: &mut Scan) {
-    // § vw7bmw3s3.f@zdw0n
+    // § vw7bmw3s3.f@13yyt
     let mut held = HashSet::new();
     for law in &scan.laws[first..] {
         held.extend(law.loc.line..=law.end);
@@ -374,7 +374,7 @@ fn reject_leftovers(path: &Path, lines: &[&str], fence: &[bool], first: usize, s
         } else if !hash::aliases_in(line).is_empty() {
             "an alias anchor outside a law head: delete the leftover of the removed law"
         } else if item.is_some() {
-            // § wqhsnrn8a.d@er1vs
+            // § wqhsnrn8a.d@vs6nh
             "a clause item that attaches to no law: no head opens its section above it. Move it under the head of its law, or drop its letter"
         } else {
             continue;
@@ -394,7 +394,7 @@ fn reject_leftovers(path: &Path, lines: &[&str], fence: &[bool], first: usize, s
 /// run, and a run of the same character at least as long with only whitespace after closes it.
 /// A fence that never closes runs to the end.
 pub fn fence_mask(lines: &[&str]) -> Vec<bool> {
-    // § xs2e8kj86.a@b10dw
+    // § xs2e8kj86.a@a2g52
     let mut out = vec![false; lines.len()];
     let mut open: Option<(char, usize)> = None;
     for (i, line) in lines.iter().enumerate() {
@@ -425,7 +425,7 @@ pub fn fence_mask(lines: &[&str]) -> Vec<bool> {
 }
 
 fn extract_laws(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
-    // § q3ckz9sm8.b@edg1q
+    // § q3ckz9sm8.b@m6s1w
     let bounds = section_bounds(lines.len(), &section_headings(lines, fence));
     for (start, end) in bounds {
         let mut marks = Vec::new();
@@ -577,7 +577,7 @@ fn infer_law(
     section_end: usize,
     errors: &mut Vec<FormError>,
 ) -> Result<Law, FormError> {
-    // § p9e62dtvr@5jg2w
+    // § p9e62dtvr@gx2st
     let raw = lines[carry_idx];
     let loc_err = || Location {
         path: path.to_path_buf(),
@@ -755,7 +755,7 @@ fn infer_law(
         al.end = end + 1;
     }
     let mut law_name = strip_letter_token(&carry_text);
-    // § one fxas3vhge@a7wwb
+    // § one fxas3vhge@r7k84
     if let Some(name) = id.strip_prefix('+') {
         let head =
             Regex::new(&format!(r"^§\s*\+{}\s*", regex::escape(name))).expect("head name regex");
@@ -930,7 +930,7 @@ fn extract_pointers(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan
 }
 
 fn extract_markers(path: &Path, text: &str, scan: &mut Scan) {
-    // § p9e62dtvr.c@txcv3
+    // § p9e62dtvr.c@x4t0a
     let fenced = crate::span::unmarked_lines(path, text, None);
     for (idx, line) in text.lines().enumerate() {
         if fenced[idx] {
@@ -954,7 +954,7 @@ fn extract_markers(path: &Path, text: &str, scan: &mut Scan) {
 
 /// Sets in `mask` the lines of the `<silcrow>` block when `path` is an `AGENTS.md`.
 fn mask_agents_block(path: &Path, text: &str, mask: &mut [bool]) {
-    // § yymjgaqr0.e@2d183
+    // § yymjgaqr0.e@rgcmj
     if path.file_name().and_then(|n| n.to_str()) != Some("AGENTS.md") {
         return;
     }
@@ -967,7 +967,7 @@ fn mask_agents_block(path: &Path, text: &str, mask: &mut [bool]) {
 }
 
 pub(crate) fn extract_mentions(path: &Path, text: &str, scan: &mut Scan) {
-    // § mwneg21bd.c@dhqp5
+    // § mwneg21bd.c@2f8kh
     let lines: Vec<&str> = text.lines().collect();
     let mut fence = marker::fenced_lines(true, text);
     mask_agents_block(path, text, &mut fence);
@@ -980,7 +980,7 @@ pub(crate) fn extract_mentions(path: &Path, text: &str, scan: &mut Scan) {
             continue;
         }
         let unquoted = mask_inline_code(line);
-        // § szrkbrw70.b@hr68z
+        // § szrkbrw70.b@apxdz
         for caps in QUALIFIED_RE.captures_iter(&unquoted) {
             let id = hash::normalise_id(&caps[2]);
             scan.mentions.push(Pointer {
@@ -1014,7 +1014,7 @@ pub(crate) fn extract_mentions(path: &Path, text: &str, scan: &mut Scan) {
 /// `text` with every marker, end and mention id, and every digest, in canonical form: what
 /// `fix` writes for a pointer read through case or a Crockford homoglyph.
 pub fn canonical_pointers(markdown: bool, text: &str) -> String {
-    // § n71fgy5xw.b@vt3ep
+    // § n71fgy5xw.b@dyp2f
     let fenced = marker::fenced_lines(markdown, text);
     let mut out = String::with_capacity(text.len());
     for (idx, line) in text.split_inclusive('\n').enumerate() {
@@ -1157,7 +1157,7 @@ fn reject_stray_sign(path: &Path, line: &str, idx: usize, scan: &mut Scan) {
 }
 
 pub(crate) fn rewrite_parse_form(body: &str) -> String {
-    // § dvd9ggj68@mtcwr
+    // § dvd9ggj68@4nhws
     let lines: Vec<&str> = body.lines().collect();
     let fence = fence_mask(&lines);
     let mut out = Vec::with_capacity(lines.len().saturating_mul(2));
@@ -1187,7 +1187,7 @@ pub(crate) fn rewrite_parse_form(body: &str) -> String {
 }
 
 fn rewrite_carrying_bold(line: &str) -> String {
-    // § q3ckz9sm8.a@w2pye
+    // § q3ckz9sm8.a@28ygx
     if !line_opens_with_sign(line) || carrying_block(line).is_none() {
         return line.to_string();
     }
@@ -1217,7 +1217,7 @@ fn paragraph_carrying_is_bold(raw: &str) -> bool {
 }
 
 fn lint_duplicate_ids(scan: &mut Scan) {
-    // § cmx8g7zp2.d@067at
+    // § cmx8g7zp2.d@yyxed
     let mut anchors: HashMap<&str, &Law> = HashMap::new();
     let mut taken = Vec::new();
     for law in &scan.laws {
@@ -1254,10 +1254,10 @@ fn lint_duplicate_ids(scan: &mut Scan) {
         }
     }
     scan.form_errors.extend(taken);
-    // § cmx8g7zp2.a@kbnz7
+    // § cmx8g7zp2.a@mqzk6
     let mut first: HashMap<String, Location> = HashMap::new();
     for law in &scan.laws {
-        // § fxas3vhge.a@kcday
+        // § fxas3vhge.a@12fac
         if hash::is_provisional_id(&law.id) {
             continue;
         }

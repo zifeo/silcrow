@@ -654,6 +654,58 @@ fn a_borrow_of_a_name_raw_parses() {
     moves(&RUST, &real, &body("let p = &raw mut n;"), 2);
 }
 
+fn spanned(src: &str, line: usize) -> Option<&str> {
+    let tree = parse(&RUST, src).expect("parse");
+    span_range(&RUST, src, &tree, line).map(|(s, e)| &src[s..e])
+}
+
+const MACROS: &str = "async fn f() {\n    tokio::select! {\n        // pin\n        v = rx.recv() => { handle(v) }\n        // § one abcdefgh1\n        _ = stop => break,\n        // pin\n        w = tx.ready() => go(w),\n    }\n    let j = json!({\n        \"a\": 1,\n        // pin\n        \"b\": [1, 2],\n        \"c\": 3\n    });\n}\n";
+
+#[test]
+fn a_marker_in_a_macro_spans_the_entry_below_it() {
+    assert_eq!(spanned(MACROS, 3), Some("v = rx.recv() => { handle(v) }"));
+    assert_eq!(spanned(MACROS, 5), Some("_ = stop => break"));
+    assert_eq!(spanned(MACROS, 7), Some("w = tx.ready() => go(w)"));
+    assert_eq!(spanned(MACROS, 12), Some("\"b\": [1, 2]"));
+    assert_eq!(
+        spanned("fn f() {\n    m!(a,\n        // pin\n    );\n}\n", 3),
+        None
+    );
+    for (from, to, line) in [
+        ("handle(v)", "handle(v + 1)", 3),
+        ("rx.recv()", "rx.try_recv()", 3),
+        ("go(w)", "go(w, 1)", 7),
+        ("[1, 2]", "[1, 3]", 12),
+    ] {
+        moves(&RUST, MACROS, &MACROS.replace(from, to), line);
+    }
+    for (from, to, line) in [
+        ("go(w)", "go(w, 1)", 3),
+        ("\"c\": 3", "\"c\": 4", 12),
+        ("{ handle(v) }", "{\n            handle(v)\n        }", 3),
+    ] {
+        stays(&RUST, MACROS, &MACROS.replace(from, to), line);
+    }
+    every_byte_reaches_the_walk(&RUST, MACROS, 12);
+}
+
+#[test]
+fn a_marker_in_a_field_initializer_or_an_arm_guard_spans_that_field_or_arm() {
+    let src = "fn f(a: bool, x: Option<u8>) -> Foo {\n    match x {\n        Some(v)\n            // pin\n            if v > 1 => go(v),\n        _ => stop(),\n    }\n    Foo {\n        limit:\n            // pin\n            if a { 1 } else { 2 },\n        cap: 3,\n    }\n}\n";
+    assert_eq!(
+        spanned(src, 4),
+        Some("Some(v)\n            // pin\n            if v > 1 => go(v),")
+    );
+    assert_eq!(
+        spanned(src, 10),
+        Some("limit:\n            // pin\n            if a { 1 } else { 2 }")
+    );
+    moves(&RUST, src, &src.replace("v > 1", "v > 2"), 4);
+    moves(&RUST, src, &src.replace("{ 1 }", "{ 4 }"), 10);
+    stays(&RUST, src, &src.replace("cap: 3", "cap: 4"), 10);
+    stays(&RUST, src, &src.replace("stop()", "halt()"), 4);
+}
+
 #[test]
 fn a_match_arm_wrapped_in_a_block_stays() {
     let arm = |value: &str| {
@@ -671,4 +723,73 @@ fn a_match_arm_wrapped_in_a_block_stays() {
         &arm("{\n            go(1);\n        }"),
         1,
     );
+    // rustfmt wraps a long `return` or tail `match` in a block, and unwraps it when it fits.
+    for (bare, wrapped) in [
+        ("return go(1),", "{\n            return go(1);\n        }"),
+        ("return go(1),", "{\n            return go(1)\n        }"),
+        ("break,", "{\n            break;\n        }"),
+        (
+            "match k() {\n            0 => a(),\n            _ => b(),\n        },",
+            "{\n            match k() {\n                0 => a(),\n                _ => b(),\n            }\n        }",
+        ),
+    ] {
+        stays(&RUST, &arm(bare), &arm(wrapped), 1);
+    }
+    moves(
+        &RUST,
+        &arm("match k() {\n            0 => a(),\n            _ => b(),\n        },"),
+        &arm("{\n            match k() {\n                0 => a(),\n                _ => b(),\n            };\n        }"),
+        1,
+    );
+    moves(
+        &RUST,
+        &arm("return go(1),"),
+        &arm("{\n            return go(2);\n        }"),
+        1,
+    );
+}
+
+/// A trailing comma rustfmt writes after the arguments of a call inside a standard macro reads
+/// as nothing, and the one of a one-tuple still reads.
+#[test]
+fn a_trailing_comma_of_a_call_in_a_macro_stays() {
+    let src =
+        |args: &str| format!("fn f(n: u8) {{\n    let v = vec![{args}];\n    use_it(v);\n}}\n");
+    stays(&RUST, &src("wrap(n)"), &src("wrap(\n        n,\n    )"), 1);
+    stays(&RUST, &src("Some(n)"), &src("Some(n,)"), 1);
+    moves(&RUST, &src("(n)"), &src("(n,)"), 1);
+    moves(&RUST, &src("wrap(n)"), &src("wrap(n, n)"), 1);
+    let pattern = |p: &str| format!("fn f(t: T) -> bool {{\n    matches!(t, {p})\n}}\n");
+    moves(&RUST, &pattern("(a)"), &pattern("(a,)"), 1);
+    moves(&RUST, &pattern("match (a)"), &pattern("match (a,)"), 1);
+}
+
+/// Parentheses around a value of its own read as the value, and those that decide what an
+/// operator, a call or a field reads still read.
+#[test]
+fn redundant_rust_parentheses_stay() {
+    let body = |b: &str| format!("fn f(a: A, b: i32, c: i32, x: i32) -> bool {{\n    {b}\n}}\n");
+    for (bare, wrapped) in [
+        ("let y = b + c;\n    go(y)", "let y = (b + c);\n    go(y)"),
+        ("return x >= 1;", "return (x >= 1);"),
+        (
+            "if b > c { go(b) } else { go(c) }",
+            "if (b > c) { go(b) } else { go(c) }",
+        ),
+        ("go(!x)", "go(!(x))"),
+        ("go(b + c * x)", "go(b + (c * x))"),
+        ("go(b * c)", "go((b * c))"),
+        ("match b { _ => go(c) }", "match (b) { _ => go(c) }"),
+    ] {
+        stays(&RUST, &body(bare), &body(wrapped), 1);
+    }
+    for (one, other) in [
+        ("go((b + c) * x)", "go(b + c * x)"),
+        ("go((a.f)())", "go(a.f())"),
+        ("go(-(b as i64))", "go(-b as i64)"),
+        ("go(!(b == c))", "go(!b == c)"),
+        ("go(b - (c - x))", "go(b - c - x)"),
+    ] {
+        moves(&RUST, &body(one), &body(other), 1);
+    }
 }

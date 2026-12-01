@@ -18,6 +18,26 @@ pub fn spawn<'scope, T: Send + 'scope>(
 
 /// `items.map(f)` on every core, in input order. The heaviest items by `weight` start
 /// first, so a large file does not start last and hold the run up alone.
+/// `items.map(f)` on every core, in input order, for many items of about one cost each: each
+/// worker takes a run of them at once rather than one at a time.
+pub fn map_many<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    let run = items.len().div_ceil(threads * 4).max(1);
+    let mut runs: Vec<Vec<T>> = Vec::new();
+    let mut items = items.into_iter().peekable();
+    while items.peek().is_some() {
+        runs.push(items.by_ref().take(run).collect());
+    }
+    map(runs, Vec::len, |run| {
+        run.into_iter().map(&f).collect::<Vec<R>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 pub fn map<T: Send, R: Send>(
     items: Vec<T>,
     weight: impl Fn(&T) -> usize,

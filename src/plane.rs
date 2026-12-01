@@ -8,7 +8,7 @@ fn dry_run_notes(ws: &Workspace) {
     if let Some(line) = published_rewrite(ws) {
         println!("{line}\n");
     }
-    // § hqv22s05t.d@m5qpv
+    // § hqv22s05t.d@v2qqs
     let Some(home) = std::env::var_os("HOME") else {
         println!("HOME is unset, so no home skill directory was read.\n");
         return;
@@ -29,7 +29,7 @@ fn dry_run_notes(ws: &Workspace) {
 /// The change of `default-branch` that every comparison reads past, or why the default branch
 /// cannot be read. Nothing before the first commit, or outside git.
 fn published_rewrite(ws: &Workspace) -> Option<String> {
-    // § f46qcnawn.d@3nzas
+    // § f46qcnawn.d@65ecx
     let dirs: Vec<&std::path::Path> = ws.local().iter().map(|p| p.dir.as_path()).collect();
     let born = crate::workspace::git(&ws.root)
         .args(["rev-parse", "--verify", "--quiet", "HEAD"])
@@ -50,7 +50,7 @@ fn published_rewrite(ws: &Workspace) -> Option<String> {
 }
 
 pub fn install(dry_run: bool) -> Result<()> {
-    // § hqv22s05t@27rhv
+    // § hqv22s05t@8gj8j
     let cwd = std::env::current_dir()?;
     let ws = Workspace::discover(&cwd)?;
     // § k3v7hb6mk.c@fq8c4
@@ -69,7 +69,7 @@ pub fn install(dry_run: bool) -> Result<()> {
         );
     }
     // § end ave4h4m3g.b
-    // § yymjgaqr0.i@hdqzf
+    // § yymjgaqr0.i@1em43
     if let Err(e) = crate::policy::ProjectPolicy::from_root(&project) {
         anyhow::bail!("{e} `install` writes no file while the block reads otherwise.");
     }

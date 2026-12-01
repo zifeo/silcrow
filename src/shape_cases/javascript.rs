@@ -314,3 +314,86 @@ fn jsx_parentheses_stay() {
         1,
     );
 }
+
+/// What deno fmt, Prettier and an `eslint --fix` of `no-extra-parens` or `curly` rewrite reads
+/// the same in JavaScript and TypeScript, and the near edits that change the program still
+/// move.
+#[test]
+fn redundant_parentheses_and_braces_stay() {
+    let body = |b: &str| format!("function f(a, b, c, x) {{\n  {b}\n}}\n");
+    let same = [
+        ("return !x;", "return !(x);"),
+        ("return x >= 1;", "return (x >= 1);"),
+        ("const y = a + b;\n  go(y);", "const y = (a + b);\n  go(y);"),
+        ("go((k) => k + a);", "go((k) => (k + a));"),
+        ("go(a, b);", "go((a), b);"),
+        ("if (a < b) g();", "if (a < b) { g(); }"),
+        (
+            "if (a) g();\n  else h();",
+            "if (a) { g(); }\n  else { h(); }",
+        ),
+        (
+            "for (const i of a) g(i);",
+            "for (const i of a) {\n    g(i);\n  }",
+        ),
+        ("while (a) a = g();", "while (a) { a = g(); }"),
+        ("if (a) if (b) g();", "if (a) { if (b) g(); }"),
+        ("if (a) return;", "if (a) {\n    return;\n  }"),
+        ("return a ? b : c;", "return (a ? b : c);"),
+        ("const y = a ? b : c;", "const y = (a ? b : c);"),
+        ("go(a ? b : c, [x]);", "go((a ? b : c), ([x]));"),
+        ("return (k) => k ? a : b;", "return (k) => (k ? a : b);"),
+    ];
+    // Parentheses whose removal changes how the inside parses: an object read as a block with a
+    // label, a sequence split into arguments or statements, an operand that a looser operator
+    // or a unary takes apart, a conditional or an assignment that the operator after it
+    // splits.
+    let other = [
+        ("go((x) => ({ id: x }));", "go((x) => { id: x });"),
+        ("return () => ({});", "return () => {};"),
+        ("return f(() => (a, b));", "return f(() => a, b);"),
+        ("x = (a, b);", "x = a, b;"),
+        ("return (a ? b : 1) + 2;", "return a ? b : 1 + 2;"),
+        ("return (a = b) && c;", "return a = b && c;"),
+        ("return typeof (a + b);", "return typeof a + b;"),
+        ("return (a ? b : c) ? x : 1;", "return a ? b : c ? x : 1;"),
+        ("return (2 ** a) ** b;", "return 2 ** a ** b;"),
+        ("return -(a ** b);", "return (-a) ** b;"),
+        ("return a - (b - c);", "return a - b - c;"),
+        ("return (() => a) || b;", "return () => a || b;"),
+        ("return (a + b) * c;", "return a + b * c;"),
+        ("return !(a + b);", "return !a + b;"),
+        ("go((a, b));", "go(a, b);"),
+        ("return (a?.b).c;", "return a?.b.c;"),
+        ("return (a?.b)();", "return a?.b();"),
+        ("return new (g())();", "return new g()();"),
+        ("(\"use strict\");\n  go();", "\"use strict\";\n  go();"),
+        (
+            "if (a) { if (b) g(); } else h();",
+            "if (a) if (b) g(); else h();",
+        ),
+        ("if (a) { var v = g(); }", "if (a) var v = g();"),
+        ("if (a) { g(); h(); }", "if (a) g(); h();"),
+    ];
+    for lang in [&JAVASCRIPT, &TYPESCRIPT] {
+        for (bare, wrapped) in same {
+            stays(lang, &body(bare), &body(wrapped), 1);
+        }
+        for (one, two) in other {
+            moves(lang, &body(one), &body(two), 1);
+        }
+    }
+}
+
+/// What an `eslint --fix` of `prefer-const` or `curly` rewrites still moves a pin: the language
+/// reads `const` and a declaring block otherwise.
+#[test]
+fn a_lint_fix_still_moves_a_pin() {
+    let body = |b: &str| format!("function f(a) {{\n  {b}\n}}\n");
+    for (one, two) in [
+        ("let v = g(a);\n  go(v);", "const v = g(a);\n  go(v);"),
+        ("if (a) { var v = g(); }", "if (a) var v = g();"),
+    ] {
+        moves(&TYPESCRIPT, &body(one), &body(two), 1);
+    }
+}

@@ -14,8 +14,7 @@ pub fn run(
     json: bool,
     id: Option<String>,
 ) -> Result<()> {
-    // § qv1t5fv0e@f5615
-    let want_json = json || !list_tty::is_tty_stdout();
+    // § v0nc7pmm7@dmatx
     let mut registers = Vec::new();
     for project in projects {
         let scan = parse::scan_root(&project.dir)?;
@@ -31,10 +30,10 @@ pub fn run(
         registers.push((*project, scan));
     }
     if let Some(id) = id {
-        // § n71fgy5xw.a@na5ja
+        // § n71fgy5xw.a@wkcm8
         let id = crate::hash::normalise_id(&id);
         let (project, scan) = &registers[0];
-        return print_one(&project.dir, scan, &retired_ids(scan), &id, want_json);
+        return print_one(&project.dir, scan, &retired_ids(scan), &id, json);
     }
     let shown: Vec<_> = registers
         .iter()
@@ -52,7 +51,7 @@ pub fn run(
             (*project, groups, metas)
         })
         .collect();
-    if want_json {
+    if json {
         print_json(&shown, all);
         return Ok(());
     }
@@ -77,7 +76,7 @@ fn print_one(
     id: &str,
     json: bool,
 ) -> Result<()> {
-    // § kf718b2g7@b666r
+    // § kf718b2g7@wvavv
     if retired.contains(id) {
         anyhow::bail!("`{id}` is retired");
     }
@@ -104,7 +103,7 @@ type Register<'a> = (
 );
 
 fn print_json(registers: &[Register<'_>], all: bool) {
-    // § qv1t5fv0e@gggtf
+    // § v0nc7pmm7@x0xke
     let groups: Vec<_> = registers
         .iter()
         .flat_map(|(project, groups, metas)| groups.iter().map(move |g| (*project, g, metas)))
@@ -318,7 +317,7 @@ fn dump_string(
 }
 
 fn report_duplicate_ids(scan: &parse::Scan) {
-    // § cmx8g7zp2.a@ee8nv
+    // § cmx8g7zp2.a@v4dv8
     let mut seen: HashMap<&str, &crate::model::Location> = HashMap::new();
     for law in &scan.laws {
         if let Some(first) = seen.get(law.id.as_str()) {
@@ -337,7 +336,7 @@ fn report_duplicate_ids(scan: &parse::Scan) {
 }
 
 fn retired_ids(scan: &parse::Scan) -> HashSet<String> {
-    // § zrj8yeg6g.b@b5nee
+    // § zrj8yeg6g.b@540zc
     let mut ids: HashSet<String> = HashSet::new();
     for law in &scan.laws {
         if law.struck {

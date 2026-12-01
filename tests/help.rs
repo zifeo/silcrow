@@ -13,7 +13,6 @@ fn test_help() {
         .arg("-h")
         .assert()
         .success()
-        .stdout(predicate::str::contains("doctor").not())
         .stdout(predicate::str::contains("install"))
         .stdout(predicate::str::contains("--user").not());
 }

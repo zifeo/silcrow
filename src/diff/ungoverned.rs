@@ -89,7 +89,7 @@ pub(super) fn ungoverned(
     keep: impl Fn(&FileHunks) -> bool,
     governed: &[Lines; 2],
 ) -> Result<Vec<FileHunks>> {
-    // § gtp41g8tf@gpkeg
+    // § gtp41g8tf@nrcav
     let mut files = git_hunks(root, base)?;
     if worktree {
         for rel in super::git_lines(root, &["ls-files", "--others", "--exclude-standard"])? {
@@ -117,7 +117,7 @@ pub(super) fn ungoverned(
 /// Keep of each hunk of `file` only its lines that are not blank and that no governed line of
 /// their side holds, each run of them a hunk of its own.
 fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2]) {
-    // § gtp41g8tf@gzect
+    // § gtp41g8tf@sgwmp
     let empty = BTreeSet::new();
     let old_lines = governed[0].get(&file.path).unwrap_or(&empty);
     let new_lines = governed[1].get(&file.path).unwrap_or(&empty);
@@ -307,7 +307,7 @@ fn parse_range(range: &str) -> Option<Hunk> {
 /// The lines of each decision note a law, a clause or a cite of a side stands on, a note
 /// renamed since keyed by its path on the compared side.
 pub(super) fn note_lines(scan: &Scan, renamed: &BTreeMap<String, String>) -> Lines {
-    // § gtp41g8tf.a@ar0qv
+    // § gtp41g8tf.a@p90kv
     let key = |path: &Path| {
         let path = path_of(path);
         renamed.get(&path).cloned().unwrap_or(path)
@@ -342,7 +342,7 @@ pub(super) fn governed(
     notes: [Lines; 2],
     renamed: &BTreeMap<String, String>,
 ) -> [Lines; 2] {
-    // § gtp41g8tf.a@02zfh
+    // § gtp41g8tf.a@jqc92
     let mut out = notes;
     for (path, texts) in files {
         for (side, text) in [&texts.0, &texts.1].into_iter().enumerate() {
@@ -359,6 +359,17 @@ pub(super) fn governed(
                 lines.extend(byte_lines(text, marker.start, marker.end));
                 for (from, to, _) in file.prefix(marker.start, marker.end) {
                     lines.extend(byte_lines(text, from, to));
+                }
+                for (from, to, punch) in file.above(marker.start, marker.end) {
+                    let mut at = from;
+                    for (hole, past) in punch.into_iter().chain([(to, to)]) {
+                        let kept = &text[at..hole.max(at)];
+                        let lead = kept.len() - kept.trim_start().len();
+                        if !kept.trim().is_empty() {
+                            lines.extend(byte_lines(text, at + lead, at + kept.trim_end().len()));
+                        }
+                        at = at.max(past);
+                    }
                 }
             }
         }

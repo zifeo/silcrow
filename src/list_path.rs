@@ -12,11 +12,13 @@ use crate::span::{self, CodeFile};
 use crate::workspace::{ProjectRef, Workspace};
 
 /// How a pin reads the code asked about: inside its span, in the code before the span that
-/// it hashes, in an import line of its file that spells a name it calls, or in a body it follows.
+/// it hashes, in the YAML keys and entries above its span, in an import line of its file that
+/// spells a name it calls, or in a body it follows.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Reads {
     Span,
     Before,
+    Above,
     Imports,
     Follows,
 }
@@ -26,6 +28,7 @@ impl Reads {
         match self {
             Reads::Span => "span",
             Reads::Before => "before",
+            Reads::Above => "above",
             Reads::Imports => "imports",
             Reads::Follows => "follows",
         }
@@ -57,7 +60,7 @@ pub fn run(
     paths: &[String],
     json: bool,
 ) -> Result<()> {
-    // § k40z0sght@1vjs7
+    // § k40z0sght@qe42t
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -74,19 +77,19 @@ pub fn run(
     };
     let laws = group(&scan, &others, hits)?;
     let drafts = note_drafts(&scan, &others, &laws);
-    // § qv1t5fv0e@wj50z
-    if json || !crate::list_tty::is_tty_stdout() {
+    // § v0nc7pmm7@1dhst
+    if json {
         println!("{}", serde_json::to_string(&to_json(&laws, &drafts))?);
     } else {
         print!("{}", to_text(&laws, &drafts));
     }
-    // § end qv1t5fv0e
+    // § end v0nc7pmm7
     Ok(())
 }
 
 /// Reads `<file>[:<line>]`, the file relative to `cwd`, as a range of a code file of the project.
 fn target(root: &Path, cwd: &Path, arg: &str, code: &[CodeFile]) -> Result<Target> {
-    // § k40z0sght.b@5bzdy
+    // § k40z0sght.b@axak1
     let (path, line) = match arg.rsplit_once(':') {
         Some((path, line)) if !path.is_empty() && line.bytes().all(|b| b.is_ascii_digit()) => {
             let line: usize = line
@@ -149,7 +152,7 @@ fn meets(start: usize, end: usize, holes: &[(usize, usize)], range: (usize, usiz
 
 /// Every marker of the project whose pin reads a target, once per marker by the closest way.
 fn hits(code: &[CodeFile], follow: &FollowIndex, targets: &[Target]) -> Vec<Hit> {
-    // § k40z0sght.a@q5eg1
+    // § k40z0sght.a@fsjka
     let at = |rel: &Path, start: usize, end: usize, holes: &[(usize, usize)]| {
         targets
             .iter()
@@ -168,6 +171,12 @@ fn hits(code: &[CodeFile], follow: &FollowIndex, targets: &[Target]) -> Vec<Hit>
                 .any(|(start, end, holes)| at(&file.rel, *start, *end, holes))
             {
                 Some(Reads::Before)
+            } else if file
+                .above(m.start, m.end)
+                .iter()
+                .any(|(start, end, holes)| at(&file.rel, *start, *end, holes))
+            {
+                Some(Reads::Above)
             } else if follow
                 .pin_import_bytes(&file.rel, m.start, m.end, &punch, &prefix)
                 .iter()
@@ -268,7 +277,7 @@ fn note_drafts<'a>(
     others: &'a BTreeMap<String, Scan>,
     laws: &[Governing<'a>],
 ) -> Vec<(Option<String>, Draft<'a>)> {
-    // § k40z0sght.d@yeky0
+    // § k40z0sght.d@wakp0
     let mut notes: Vec<(&Option<String>, &Path)> = Vec::new();
     for g in laws {
         let note = (&g.project, g.law.loc.path.as_path());

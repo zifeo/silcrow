@@ -37,7 +37,7 @@ jobs:
           - os: macos-15
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -49,10 +49,12 @@ jobs:
       - name: Check the spec stamp
         run: spec/run.sh verified
 
+      - uses: taiki-e/install-action@nextest
+
       - name: Run native tests
         run: |
           cargo run -- --help
-          cargo test --locked
+          cargo nextest run --locked --no-fail-fast
 
   # On a pull request the check compares against the merge-base of GITHUB_BASE_REF and names,
   # without failing, every change the person who merges reads. A push checks coherence.

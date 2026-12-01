@@ -141,6 +141,37 @@ fn a_marker_in_test_code_fails_under_error_warns_under_warn_and_pays_the_code_du
 }
 
 #[test]
+fn a_test_markers_rule_sets_the_value_for_the_test_files_it_matches() {
+    let rules = " test-markers=\"error tests/conformance/**:allow tests/conformance/slow/**:warn\"";
+    let dir = tree(rules, "tests/conformance/fee.rs");
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains("0 error(s), 0 warning(s)"));
+    let dir = tree(rules, "tests/conformance/slow/fee.rs");
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains(
+        "admits it with a warning under the `test-markers` rule `tests/conformance/slow/**:warn`",
+    ));
+    let dir = tree(rules, "tests/unit/fee.rs");
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(
+            "sits in test code, and a marker there fails `check` under `test-markers=\"error\"`, the default.",
+        ));
+    run(dir.path(), &["install", "--write"]).success();
+    assert!(fs::read_to_string(dir.path().join("AGENTS.md"))
+        .unwrap()
+        .contains(rules));
+    block(dir.path(), " test-markers=\"error tests/**:never\"");
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(
+            "the `test-markers` rule `tests/**:never` is not `<glob>:<value>`",
+        ));
+}
+
+#[test]
 fn a_marker_in_markdown_outside_docs_fails() {
     for doc in ["docs/architecture.md", "README.md", "notes/design.markdown"] {
         let dir = tree("", "src/fee.rs");

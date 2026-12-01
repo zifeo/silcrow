@@ -14,7 +14,7 @@ pub struct MergeReport {
 }
 
 pub fn parent_conflicts(ws: &Workspace) -> Result<MergeReport> {
-    // § dveb6b5vj@s2mts
+    // § dveb6b5vj@xwsq3
     let root = ws.root.as_path();
     let parents = head_parents(root)?;
     if parents.len() < 2 {
@@ -116,7 +116,7 @@ fn changed_law_ids(
     rev: &str,
     changed: &BTreeSet<PathBuf>,
 ) -> Result<BTreeSet<String>> {
-    // § dveb6b5vj.a@fbcz0
+    // § dveb6b5vj.a@h6mny
     let root = ws.root.as_path();
     let mut ids = BTreeSet::new();
     for rel in changed {
@@ -144,7 +144,7 @@ fn changed_marker_ids(
     rev: &str,
     changed: &BTreeSet<PathBuf>,
 ) -> Result<BTreeSet<String>> {
-    // § dveb6b5vj.a@w71qj
+    // § dveb6b5vj.a@n9q58
     let root = ws.root.as_path();
     let mut ids = BTreeSet::new();
     for rel in changed {
@@ -181,7 +181,7 @@ fn marker_marks_at(
 /// code under it. Each marker counts, so a second marker of one address, or a marker moved to
 /// other code, changes the marks even when it carries no pin.
 fn marker_marks_in_text(rel: &Path, text: &str, project: &str) -> BTreeMap<String, Vec<String>> {
-    // § dveb6b5vj@h1p2j
+    // § dveb6b5vj@78189
     let lines: Vec<&str> = text.lines().collect();
     let rows = crate::span::marker_rows(rel, text, None);
     let marked: BTreeSet<usize> = rows.iter().map(|row| row.idx).collect();
@@ -218,7 +218,7 @@ fn cross_file_collisions(
     laws_right: &BTreeSet<String>,
     markers_right: &BTreeSet<String>,
 ) -> BTreeSet<String> {
-    // § dveb6b5vj@4brg2
+    // § dveb6b5vj@sktbg
     let mut out = BTreeSet::new();
     for id in laws_left.intersection(markers_right) {
         out.insert(id.clone());

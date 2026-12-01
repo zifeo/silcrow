@@ -37,7 +37,7 @@ pub fn canonicalise(carrying: &str) -> String {
     let unaliased = strip_aliases(carrying);
     let stripped = SIGN_RE.replace_all(&unaliased, "");
     // § end nk4k8tqpr.a
-    // § nk4k8tqpr.b@9vx6s
+    // § nk4k8tqpr.b@yyavk
     let composed: String = stripped.nfc().collect();
     let mut out = String::with_capacity(composed.len());
     for (code, part) in code_spans(&composed) {
@@ -54,7 +54,7 @@ pub fn canonicalise(carrying: &str) -> String {
 /// letter `e`. Every character left that is not a letter, a digit or a space goes, the
 /// emphasis and code delimiters with it.
 fn fold_prose(prose: &str) -> impl Iterator<Item = char> + '_ {
-    // § nk4k8tqpr.b@qn95c
+    // § nk4k8tqpr.b@87zfn
     prose
         .chars()
         .flat_map(char::to_lowercase)
@@ -110,7 +110,7 @@ pub(crate) fn code_spans(text: &str) -> Vec<(bool, &str)> {
 /// loses its head, its own ids and anchor wraps, as the id does, and keeps case, digits, signs
 /// and punctuation, since `1.5` and `15` are two obligations.
 pub fn pin_canon(body: &str) -> String {
-    // § k6rfj5k37.f@386s5
+    // § k6rfj5k37.f@84ev0
     let lines: Vec<&str> = body.lines().collect();
     let fence = crate::parse::fence_mask(&lines);
     let mut out = Vec::new();
@@ -147,7 +147,7 @@ pub fn mint_id(carrying: &str) -> String {
 }
 
 fn encode_hash(bytes: &[u8]) -> String {
-    // § nk4k8tqpr.c@14w29
+    // § nk4k8tqpr.c@vk692
     let mut hasher = Hasher::new();
     hasher.update(bytes);
     let mut xof = hasher.finalize_xof();
@@ -212,14 +212,14 @@ fn normalise_symbol(c: char) -> char {
 }
 
 fn encode_bits(bytes: &[u8; 6]) -> String {
-    // § nk4k8tqpr.c@9ameg
+    // § nk4k8tqpr.c@grqds
     let mut value: u64 = 0;
     for &b in bytes {
         value = (value << 8) | u64::from(b);
     }
     value >>= 3;
     let mut out = String::with_capacity(9);
-    // § n71fgy5xw@4qdqt
+    // § n71fgy5xw@rj1va
     let first = ((value >> 40) & 0x1f) as usize % LETTERS.len();
     out.push(LETTERS[first] as char);
     let mut rest = value & ((1u64 << 40) - 1);

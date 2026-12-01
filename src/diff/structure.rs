@@ -102,7 +102,7 @@ fn unstruck(text: &str) -> String {
 
 /// `new` with each changed run of words written `~~old~~ **new**`.
 fn marked_words(old: &str, new: &str) -> String {
-    // § pzp9mfhph.b@9yhj2
+    // § t0jfkh0n1.b@cn2zj
     let mut out: Vec<String> = Vec::new();
     let mut gone: Vec<String> = Vec::new();
     let mut came: Vec<String> = Vec::new();
@@ -304,7 +304,7 @@ fn row(mark: &str, cells: &[String]) -> String {
 
 /// A changed table as a table, a first column marking each row that changed, came or went.
 fn marked_table(old: &[String], new: &[String]) -> String {
-    // § pzp9mfhph.c@4v792
+    // § t0jfkh0n1.c@x91zg
     let (old_head, old_body) = split_header(old);
     let (new_head, new_body) = split_header(new);
     let head: Vec<String> = match (old_head.first(), new_head.first()) {
@@ -354,7 +354,7 @@ fn marked_table(old: &[String], new: &[String]) -> String {
             ),
         });
     }
-    // § end pzp9mfhph.c
+    // § end t0jfkh0n1.c
     out.push('\n');
     out
 }
@@ -388,7 +388,7 @@ fn bullet(item: &str) -> (&str, &str) {
 
 /// A changed list as a list, each item that changed, came or went marked.
 fn marked_list(old: &[String], new: &[String]) -> String {
-    // § pzp9mfhph.d@djdfg
+    // § t0jfkh0n1.d@v04jt
     let mut out = String::new();
     for step in steps(&items(old), &items(new)) {
         out.push_str(&match step {
@@ -410,7 +410,7 @@ fn marked_list(old: &[String], new: &[String]) -> String {
             }
         });
     }
-    // § end pzp9mfhph.d
+    // § end t0jfkh0n1.d
     out.push('\n');
     out
 }
@@ -418,7 +418,7 @@ fn marked_list(old: &[String], new: &[String]) -> String {
 /// A changed fenced block before and after, each in a fence of its own, then the lines that
 /// changed.
 fn marked_fence(old: &[String], new: &[String]) -> String {
-    // § pzp9mfhph.e@ytptn
+    // § t0jfkh0n1.e@8kqd6
     let dedent = |lines: &[String]| -> Vec<String> {
         let margin = lines.first().map_or(0, |l| l.len() - l.trim_start().len());
         lines

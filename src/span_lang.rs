@@ -14,6 +14,8 @@ pub struct LangSpec {
     scoping: Scoping,
     /// Markdown read as MDX, where a comment is also `{/* */}`.
     pub mdx: bool,
+    /// YAML read as a Helm template, whose Go template actions `{{ }}` read as text.
+    template: bool,
 }
 
 /// How the shape walk finds the local bindings of a span.
@@ -38,6 +40,7 @@ macro_rules! lang {
         scoping: $scoping:expr,
         language: $lang:expr
         $(, mdx: $mdx:literal)?
+        $(, template: $template:literal)?
     ) => {
         pub static $id: LangSpec = LangSpec {
             id: $name,
@@ -47,11 +50,12 @@ macro_rules! lang {
             set_language: |parser| parser.set_language(&$lang.into()).is_ok(),
             scoping: $scoping,
             mdx: false $(|| $mdx)?,
+            template: false $(|| $template)?,
         };
     };
 }
 
-// § k6rfj5k37.b@qbgzn
+// § k6rfj5k37.b@sjhd6
 lang! {
     RUST,
     id: "rust",
@@ -73,7 +77,11 @@ lang! {
         "trait_item",
         "macro_definition",
         "closure_expression",
-        "block"
+        "block",
+        // § rr512n5e2.o@12e3k
+        "field_initializer",
+        "match_arm"
+        // § end rr512n5e2.o
     ],
     scoping: Scoping::Rust,
     language: tree_sitter_rust::LANGUAGE
@@ -92,7 +100,7 @@ lang! {
 }
 // § end k6rfj5k37.b
 
-// § k6rfj5k37.b@yxanf
+// § k6rfj5k37.b@fcyr3
 lang! {
     JAVASCRIPT,
     id: "javascript",
@@ -213,6 +221,78 @@ lang! {
     language: tree_sitter_bash::LANGUAGE
 }
 
+// § k6rfj5k37.g@aj5xq
+lang! {
+    YAML,
+    id: "yaml",
+    exts: ["yaml", "yml"],
+    skip: ["comment"],
+    span: ["block_mapping_pair", "block_sequence_item"],
+    scoping: Scoping::Free,
+    language: tree_sitter_yaml::LANGUAGE
+}
+
+lang! {
+    CEDAR,
+    id: "cedar",
+    exts: ["cedar"],
+    skip: ["comment"],
+    span: ["policy", "condition"],
+    scoping: Scoping::Free,
+    language: arborium_cedar::language()
+}
+
+lang! {
+    DOCKERFILE,
+    id: "dockerfile",
+    exts: ["dockerfile", "containerfile"],
+    skip: ["comment"],
+    span: ["source_file"],
+    scoping: Scoping::Free,
+    language: tree_sitter_containerfile::LANGUAGE
+}
+
+lang! {
+    PRISMA,
+    id: "prisma",
+    exts: ["prisma"],
+    skip: ["comment", "developer_comment", "block_comment"],
+    span: [
+        "model_declaration",
+        "enum_declaration",
+        "view_declaration",
+        "type_declaration",
+        "datasource_declaration",
+        "generator_declaration"
+    ],
+    scoping: Scoping::Free,
+    language: tree_sitter_prisma::LANGUAGE
+}
+
+lang! {
+    JSONC,
+    id: "jsonc",
+    exts: ["jsonc"],
+    skip: ["comment"],
+    span: ["object", "array"],
+    scoping: Scoping::Free,
+    language: tree_sitter_json::LANGUAGE
+}
+
+// A Helm template reads as YAML, its own entry so the parse blanks its actions. It stays out
+// of `PINNED`, which lists its extensions under YAML.
+lang! {
+    HELM,
+    id: "yaml",
+    exts: ["yaml", "yml"],
+    skip: ["comment"],
+    span: ["block_mapping_pair", "block_sequence_item"],
+    scoping: Scoping::Free,
+    language: tree_sitter_yaml::LANGUAGE,
+    template: true
+}
+// § end k6rfj5k37.g
+
 // § rr512n5e2.a@v1g6j
 lang! {
     MARKDOWN,
@@ -241,7 +321,7 @@ lang! {
 // § end xs2e8kj86.i
 
 pub static PINNED: &[&LangSpec] = &[
-    // § d1bc2zca5.f@rmj34
+    // § d1bc2zca5.f@cd7qg
     &RUST,
     &PYTHON,
     &JAVASCRIPT,
@@ -251,6 +331,11 @@ pub static PINNED: &[&LangSpec] = &[
     &CSS,
     &HCL,
     &BASH,
+    &YAML,
+    &CEDAR,
+    &DOCKERFILE,
+    &PRISMA,
+    &JSONC,
     &MARKDOWN,
 ];
 
@@ -261,9 +346,39 @@ pub fn lang_for_extension(ext: &str) -> Option<&'static LangSpec> {
 }
 
 pub fn lang_for_path(path: &Path) -> Option<&'static LangSpec> {
-    // § k6rfj5k37.g@tzh23
+    // § k6rfj5k37.g@8sg4j
+    let name = path.file_name()?.to_str()?.to_ascii_lowercase();
+    if let Some(lang) = lang_for_name(&name) {
+        return Some(lang);
+    }
     let ext = path.extension()?.to_str()?;
-    lang_for_extension(&ext.to_ascii_lowercase())
+    let lang = lang_for_extension(&ext.to_ascii_lowercase())?;
+    // § one k6rfj5k37.h@kd1xx
+    let template = lang.id == "yaml"
+        && path
+            .parent()
+            .is_some_and(|dir| dir.components().any(|c| c.as_os_str() == "templates"));
+    Some(if template { &HELM } else { lang })
+}
+
+/// The grammar a file name picks whatever its extension: a Dockerfile, and the JSON configs
+/// whose readers accept comments, read as JSONC.
+fn lang_for_name(name: &str) -> Option<&'static LangSpec> {
+    let docker = ["dockerfile", "containerfile"]
+        .iter()
+        .any(|base| name == *base || name.starts_with(&format!("{base}.")))
+        && !name.ends_with(".dockerignore");
+    let config = |base: &str| {
+        name == format!("{base}.json")
+            || (name.starts_with(&format!("{base}.")) && name.ends_with(".json"))
+    };
+    if docker {
+        Some(&DOCKERFILE)
+    } else if config("tsconfig") || config("jsconfig") || name == "deno.json" {
+        Some(&JSONC)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -367,7 +482,7 @@ pub fn literal_lines(lang: &LangSpec, source: &str, tree: &Tree) -> Vec<bool> {
 /// The 0-based lines of a markdown text inside an indented code block, as CommonMark reads it:
 /// a line indented four columns is code only where no paragraph or list item continues.
 pub fn indented_code_lines(source: &str) -> Vec<usize> {
-    // § xs2e8kj86.a@xjdds
+    // § xs2e8kj86.a@70a6e
     if !source.contains("    ") && !source.contains('\t') {
         return Vec::new();
     }
@@ -402,10 +517,7 @@ pub fn literal_ranges(lang: &LangSpec, tree: &Tree) -> Vec<(usize, usize)> {
         if (lang.skip_kind)(kind) && kind.contains("comment") {
             continue;
         }
-        if ["string", "heredoc", "template"]
-            .iter()
-            .any(|k| kind.contains(k))
-        {
+        if is_literal_kind(lang, kind) {
             out.push((node.start_byte(), node.end_byte()));
             continue;
         }
@@ -413,6 +525,25 @@ pub fn literal_ranges(lang: &LangSpec, tree: &Tree) -> Vec<(usize, usize)> {
     }
     out.sort();
     out
+}
+
+/// A string, a heredoc or a template. A quoted or block YAML scalar is one though its kind does
+/// not say so, and a Cedar policy template is code.
+fn is_literal_kind(lang: &LangSpec, kind: &str) -> bool {
+    let named = ["string", "heredoc", "template"]
+        .iter()
+        .any(|k| kind.contains(k));
+    match lang.id {
+        "yaml" => {
+            named
+                || matches!(
+                    kind,
+                    "double_quote_scalar" | "single_quote_scalar" | "block_scalar"
+                )
+        }
+        "cedar" => kind == "string",
+        _ => named,
+    }
 }
 
 fn in_literal(lang: &LangSpec, tree: &Tree, at: usize) -> bool {
@@ -424,10 +555,7 @@ fn in_literal(lang: &LangSpec, tree: &Tree, at: usize) -> bool {
         if (lang.skip_kind)(kind) && kind.contains("comment") {
             return false;
         }
-        if ["string", "heredoc", "template"]
-            .iter()
-            .any(|k| kind.contains(k))
-        {
+        if is_literal_kind(lang, kind) {
             return true;
         }
         match node.parent() {
@@ -487,10 +615,10 @@ fn shape_with(
     names: &dyn Fn(usize) -> Option<String>,
     callee: bool,
 ) -> String {
-    // § jncrstyg1.f@8yg8a
+    // § jncrstyg1.f@pjd3h
     // Bash has no type syntax, and its variables are dynamically scoped, so a rename
     // reaches every callee: no leaf of a Bash span is a local name.
-    // § k6rfj5k37.d@vd7vb
+    // § k6rfj5k37.d@qg2s0
     let mode = if lang.id == "bash" {
         WalkMode::Complete
     } else if callee {
@@ -539,6 +667,13 @@ fn shape_with(
         serialize_range(lang, source, tree, (*s, *e), (punch, false), mode, &locals)
     };
     let mut out = String::new();
+    // § one kv22y3ap6.j@3mw6t
+    if lang.id == "yaml" {
+        for step in yaml_path(lang, source, tree, (start, end)) {
+            out.push_str(&step);
+            out.push('\n');
+        }
+    }
     for part in &around.before {
         out.push_str(&stretch(part));
         out.push('\n');
@@ -588,6 +723,228 @@ fn shape_with(
     out
 }
 
+/// Each key of a YAML mapping that holds or encloses one of `extents` and that an earlier key
+/// of the same mapping repeats, read as keys read: the 1-based lines of the first and of the
+/// repeat, and the repeat as written.
+pub fn yaml_duplicate_keys(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    extents: impl Iterator<Item = (usize, usize)>,
+) -> Vec<(usize, usize, String)> {
+    // § d1bc2zca5.g@szt9j
+    let mapping = |n: &Node<'_>| matches!(n.kind(), "block_mapping" | "flow_mapping");
+    let mut mappings: Vec<Node<'_>> = Vec::new();
+    for (start, end) in extents {
+        let around = tree.root_node().descendant_for_byte_range(start, end);
+        mappings.extend(std::iter::successors(around, |n| n.parent()).filter(mapping));
+        let mut stack: Vec<Node<'_>> = around.into_iter().collect();
+        while let Some(node) = stack.pop() {
+            if (start..end).contains(&node.start_byte()) && mapping(&node) {
+                mappings.push(node);
+            }
+            let mut cursor = node.walk();
+            stack.extend(
+                node.named_children(&mut cursor)
+                    .filter(|c| c.start_byte() < end && c.end_byte() > start),
+            );
+        }
+    }
+    mappings.sort_by_key(|n| (n.start_byte(), n.id()));
+    mappings.dedup_by_key(|n| n.id());
+    let mut out = Vec::new();
+    for map in mappings {
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut cursor = map.walk();
+        for key in map
+            .named_children(&mut cursor)
+            .filter_map(|pair| pair.child_by_field_name("key"))
+        {
+            let read = serialize_range(
+                lang,
+                source,
+                tree,
+                (key.start_byte(), key.end_byte()),
+                (&[], false),
+                WalkMode::Complete,
+                &HashMap::new(),
+            );
+            let line = key.start_position().row + 1;
+            if let Some(&first) = seen.get(&read) {
+                let text = key.utf8_text(source.as_bytes()).unwrap_or_default();
+                out.push((first, line, text.to_string()));
+            } else {
+                seen.insert(read, line);
+            }
+        }
+    }
+    out
+}
+
+/// A YAML mapping entry whose value is a scalar, an alias or nothing, not a nested collection.
+fn is_scalar_entry(pair: Node<'_>) -> bool {
+    let Some(value) = pair.child_by_field_name("value") else {
+        return true;
+    };
+    let mut cursor = value.walk();
+    let scalar = value.named_children(&mut cursor).any(|n| {
+        matches!(
+            n.kind(),
+            "plain_scalar"
+                | "double_quote_scalar"
+                | "single_quote_scalar"
+                | "block_scalar"
+                | "alias"
+        )
+    });
+    scalar
+}
+
+/// Where a YAML span sits in its document, root first: the key of each mapping entry around
+/// it, read as its keys read, the scalar entries of each mapping around it, which name the item
+/// that mapping is, and the position of each sequence item around it. The node a key sits under
+/// decides what it configures.
+fn yaml_path(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    (start, end): (usize, usize),
+) -> Vec<String> {
+    // § kv22y3ap6.j@vfwdk
+    let read = |node: Node<'_>| {
+        serialize_range(
+            lang,
+            source,
+            tree,
+            (node.start_byte(), node.end_byte()),
+            (&[], false),
+            WalkMode::Complete,
+            &HashMap::new(),
+        )
+    };
+    yaml_above(tree, (start, end))
+        .into_iter()
+        .map(|step| match step {
+            Above::Key(key) => format!("key:{:?}", read(key)),
+            Above::Entries(entries) => {
+                let entries: Vec<String> = entries.into_iter().map(read).collect();
+                format!("entries:{entries:?}")
+            }
+            Above::Item { before, .. } => format!("item:{}", before.len()),
+        })
+        .collect()
+}
+
+/// A step of where a YAML span sits, as `yaml_above` reads it.
+enum Above<'a> {
+    /// The key of a mapping entry around the span.
+    Key(Node<'a>),
+    /// The scalar entries of a mapping around the span, the span's own entry left out.
+    Entries(Vec<Node<'a>>),
+    /// A sequence item around the span, after the items `before` it in `sequence`.
+    Item {
+        sequence: Node<'a>,
+        item: Node<'a>,
+        before: Vec<Node<'a>>,
+    },
+}
+
+/// Where a YAML span sits in its document, root first.
+fn yaml_above(tree: &Tree, (start, end): (usize, usize)) -> Vec<Above<'_>> {
+    let mut out = Vec::new();
+    let mut node = tree.root_node().descendant_for_byte_range(start, end);
+    let mut below: Option<Node<'_>> = None;
+    while let Some(current) = node {
+        node = current.parent();
+        let inner = below.replace(current);
+        if (current.start_byte(), current.end_byte()) == (start, end) {
+            continue;
+        }
+        let members = |kinds: &[&str]| {
+            let mut cursor = current.walk();
+            current
+                .named_children(&mut cursor)
+                .filter(|n| kinds.contains(&n.kind()))
+                .collect::<Vec<_>>()
+        };
+        match current.kind() {
+            "block_mapping_pair" | "flow_pair" => {
+                if let Some(key) = current
+                    .child_by_field_name("key")
+                    .filter(|key| key.end_byte() <= start)
+                {
+                    out.push(Above::Key(key));
+                }
+            }
+            "block_mapping" | "flow_mapping" => {
+                let entries = members(&["block_mapping_pair", "flow_pair"])
+                    .into_iter()
+                    .filter(|n| n.end_byte() <= start || n.start_byte() >= end)
+                    .filter(|n| is_scalar_entry(*n))
+                    .collect();
+                out.push(Above::Entries(entries));
+            }
+            "block_sequence" | "flow_sequence" => {
+                let kind = if current.kind() == "flow_sequence" {
+                    "flow_node"
+                } else {
+                    "block_sequence_item"
+                };
+                let Some(item) = inner
+                    .filter(|n| n.kind() == kind)
+                    .filter(|n| (n.start_byte(), n.end_byte()) != (start, end))
+                else {
+                    continue;
+                };
+                let before = members(&[kind])
+                    .into_iter()
+                    .take_while(|n| n.end_byte() <= item.start_byte())
+                    .collect();
+                out.push(Above::Item {
+                    sequence: current,
+                    item,
+                    before,
+                });
+            }
+            _ => {}
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// The stretches a YAML span reads above itself, as `diff` and `list --path` show them: each
+/// key and scalar entry, and for each sequence item the dashes or separators before it, which
+/// are its position.
+fn yaml_stretches(tree: &Tree, extent: (usize, usize)) -> Vec<Stretch> {
+    let whole = |n: Node<'_>| (n.start_byte(), n.end_byte(), Vec::new());
+    let mut out = Vec::new();
+    for step in yaml_above(tree, extent) {
+        match step {
+            Above::Key(key) => out.push(whole(key)),
+            Above::Entries(entries) => out.extend(entries.into_iter().map(whole)),
+            Above::Item {
+                sequence,
+                item,
+                before,
+            } => {
+                let body = |n: Node<'_>| match n.kind() {
+                    "block_sequence_item" => (
+                        n.child(0).map_or(n.start_byte(), |d| d.end_byte()),
+                        n.end_byte(),
+                    ),
+                    _ => (n.start_byte(), n.end_byte()),
+                };
+                let punch = before.into_iter().map(body).collect();
+                if sequence.start_byte() < item.start_byte() {
+                    out.push((sequence.start_byte(), item.start_byte(), punch));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 1-based line of the first `ERROR` or `MISSING` node that touches the extent, which tests
 /// read to place an error outside a span.
 #[cfg(test)]
@@ -619,7 +976,7 @@ pub fn parse_error_line(tree: &Tree, start: usize, end: usize) -> Option<usize> 
 /// swallow the code after it, which then reads as text. An error closed inside another item
 /// hides nothing the extent reads, so a grammar gap there leaves it hashable.
 pub fn hiding_error_line(source: &str, tree: &Tree, start: usize, end: usize) -> Option<usize> {
-    // § d1bc2zca5.c@t16w8
+    // § d1bc2zca5.c@q9ttx
     let root = tree.root_node();
     if !root.has_error() {
         return None;
@@ -643,7 +1000,7 @@ pub fn hiding_error_line(source: &str, tree: &Tree, start: usize, end: usize) ->
 /// its byte range and the 1-based line of that error: a declaration there may read as no
 /// declaration. The whole item is kept, since a missing token holds no byte of what it swallowed.
 pub fn swallowing_items(source: &str, tree: &Tree) -> Vec<(usize, usize, usize)> {
-    // § d1bc2zca5.c@p3ze5
+    // § d1bc2zca5.c@d8vda
     let root = tree.root_node();
     if !root.has_error() {
         return Vec::new();
@@ -713,7 +1070,21 @@ fn swallows(source: &str, item: Node<'_>, node: Node<'_>) -> bool {
             from + depth < end
                 && !matches!(bytes[from + depth], b'\n' | b'\r')
                 && (depth < own || depth <= top)
+                && !is_conflict_marker(&source[from..])
         })
+}
+
+/// Whether the line `text` opens is a git merge conflict marker, which starts no declaration:
+/// seven `<`, `|` or `>` then a space or its end, or seven `=` alone.
+pub fn is_conflict_marker(text: &str) -> bool {
+    // § fcknw57x1.e@x3ty8
+    let line = text.split('\n').next().unwrap_or_default();
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let labelled = |marker: &str| {
+        line.strip_prefix(marker)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    };
+    line == "=======" || ["<<<<<<<", "|||||||", ">>>>>>>"].into_iter().any(labelled)
 }
 
 /// Whether a span holds no named node of its own once comments, the other skipped kinds and
@@ -728,7 +1099,7 @@ pub fn span_is_empty(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> bool {
-    // § rr512n5e2.d@y1jdd
+    // § rr512n5e2.d@71fn5
     fn holds(
         lang: &LangSpec,
         source: &str,
@@ -774,22 +1145,21 @@ pub fn span_is_empty(
     !holds(lang, source, tree.root_node(), (start, end), punch)
 }
 
-/// Whether, in Rust, Python, JavaScript or TypeScript, the span `start..end` holds at least one
+/// When, in Rust, Python, JavaScript or TypeScript, the span `start..end` holds at least one
 /// statement, a child of a block, outside `punch`, the spans nested in it, and every such
 /// statement is a call, discarded, returned, awaited or followed by `?`, a Rust tail expression
-/// included, whose receivers and arguments are names or fields of names, and whose callee name
-/// `declared` holds as a declaration of the project: the code that acts lies in that
-/// declaration, and no value of the span decides anything the pin hashes. A call to a name the
-/// project does not declare acts through its name and its arguments, which the pin hashes.
-pub fn holds_only_calls(
+/// included, whose receivers and arguments are names or fields of names: the callee name of
+/// each. When the project declares every one, the code that acts lies in those declarations,
+/// and no value of the span decides anything the pin hashes. A call to a name the project does
+/// not declare acts through its name and its arguments, which the pin hashes.
+pub fn only_called_names(
     lang: &LangSpec,
     source: &str,
     tree: &Tree,
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
-    declared: &dyn Fn(&str) -> bool,
-) -> bool {
-    // § rr512n5e2.g@cbenx
+) -> Option<Vec<String>> {
+    // § rr512n5e2.g@grkab
     fn statements<'t>(
         lang: &LangSpec,
         node: Node<'t>,
@@ -885,16 +1255,20 @@ pub fn holds_only_calls(
         lang.id,
         "rust" | "python" | "javascript" | "typescript" | "tsx"
     ) {
-        return false;
+        return None;
     }
     let mut found = Vec::new();
     statements(lang, tree.root_node(), (start, end), punch, &mut found);
-    !found.is_empty()
-        && found.iter().all(|node| {
-            call_of(*node).is_some_and(|call| {
-                !decides(call) && callee_name(call, source).is_some_and(declared)
-            })
+    if found.is_empty() {
+        return None;
+    }
+    found
+        .iter()
+        .map(|node| {
+            let call = call_of(*node).filter(|call| !decides(*call))?;
+            callee_name(call, source).map(str::to_string)
         })
+        .collect()
 }
 
 /// The last name of the callee of a call: `f` of `f(x)`, `a.b.f(x)`, `A::f(x)` or `f::<T>(x)`.
@@ -943,7 +1317,7 @@ pub fn construct_below(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, Option<usize>)> {
-    // § rr512n5e2.e@b0jkk
+    // § rr512n5e2.e@sfzmw
     let comment = node_on_line(lang, source, tree, marker_line)?;
     let mut next = comment.next_named_sibling();
     while let Some(n) = next.filter(|n| (lang.skip_kind)(n.kind())) {
@@ -977,7 +1351,7 @@ pub fn construct_below(
 /// An assignment or a constant outside every span: a statement that binds a name and holds
 /// no body of its own.
 fn binds_a_name(lang: &LangSpec, node: Node<'_>) -> bool {
-    // § rr512n5e2.e@xx0ez
+    // § rr512n5e2.e@pqwqk
     let first = node.named_child(0).map(|c| c.kind()).unwrap_or("");
     match (lang.id, node.kind()) {
         ("rust", kind) => matches!(kind, "const_item" | "static_item"),
@@ -1008,9 +1382,18 @@ fn span_range(
     marker_line: usize,
 ) -> Option<(usize, usize)> {
     let line = source.lines().nth(marker_line.checked_sub(1)?)?;
-    if crate::marker::is_one(line) {
+    if let Some(entry) = macro_entry(lang, source, tree, marker_line) {
+        return entry;
+    }
+    // § one rr512n5e2.m@ra7ps
+    if crate::marker::is_one(line) || spans_below(lang) {
         return one_span(lang, source, tree, marker_line);
     }
+    // § rr512n5e2.k@ffxbr
+    if matches!(lang.id, "tsx" | "javascript") && line.trim_start().starts_with("{/*") {
+        return one_span(lang, source, tree, marker_line);
+    }
+    // § end rr512n5e2.k
     if lang.id == "markdown" {
         return markdown_section(source, tree, marker_line);
     }
@@ -1018,6 +1401,51 @@ fn span_range(
         Some(span) => Some((span.start_byte(), span.end_byte())),
         None => top_function(lang, source, tree, marker_line),
     }
+}
+
+/// The entry of a Rust macro below the marker on 1-based `marker_line`, when the token tree of
+/// a macro holds the marker: its tokens up to the next `,` or `;` of that tree, or through a
+/// `{ }` group after `=>`, an arm of `tokio::select!`. `None` when no token tree holds the
+/// marker, and `Some(None)` when no token follows it in its tree.
+fn macro_entry(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    marker_line: usize,
+) -> Option<Option<(usize, usize)>> {
+    // § rr512n5e2.n@9qbjz
+    if lang.id != "rust" {
+        return None;
+    }
+    let comment = node_on_line(lang, source, tree, marker_line)?;
+    if !(lang.skip_kind)(comment.kind()) || comment.parent()?.kind() != "token_tree" {
+        return None;
+    }
+    let (mut first, mut last, mut arrow) = (None, None, false);
+    let mut next = comment.next_sibling();
+    while let Some(token) = next {
+        next = token.next_sibling();
+        if (lang.skip_kind)(token.kind()) {
+            continue;
+        }
+        if next.is_none() || matches!(token.kind(), "," | ";") {
+            break;
+        }
+        first.get_or_insert(token.start_byte());
+        last = Some(token.end_byte());
+        let group = token.kind() == "token_tree" && source[token.start_byte()..].starts_with('{');
+        if arrow && group {
+            break;
+        }
+        arrow = token.kind() == "=>";
+    }
+    Some(first.zip(last))
+}
+
+/// Whether every marker of `lang` spans the member below it, as a `§ one` marker does: a
+/// language whose grouping constructs are the members themselves.
+fn spans_below(lang: &LangSpec) -> bool {
+    matches!(lang.id, "yaml" | "dockerfile")
 }
 
 /// The span of a marker that no construct holds, on the line above a module-level function:
@@ -1028,7 +1456,7 @@ fn top_function(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.l@e3jvm
+    // § rr512n5e2.l@544xw
     let (start, end) = one_span(lang, source, tree, marker_line)?;
     let mut node = tree
         .root_node()
@@ -1050,6 +1478,7 @@ fn top_function(
     };
     let named = |n: Node<'_>, field: &str| n.child_by_field_name(field).is_some_and(function);
     let holds = function(node)
+        || (lang.id == "cedar" && node.kind() == "policy")
         || (node.kind() == "decorated_definition" && named(node, "definition"))
         || (node.kind() == "export_statement" && named(node, "declaration"));
     holds.then_some((start, end))
@@ -1059,7 +1488,7 @@ fn top_function(
 /// a statement of a body, a field, an argument, a match arm or case clause, an enum variant,
 /// an object or dict entry, a class member, an element of a document.
 fn holds_members(lang: &LangSpec, kind: &str) -> bool {
-    // § rr512n5e2.i@14wxt
+    // § rr512n5e2.i@zdbea
     match lang.id {
         "rust" => matches!(
             kind,
@@ -1092,10 +1521,19 @@ fn holds_members(lang: &LangSpec, kind: &str) -> bool {
                 | "object_type"
                 | "interface_body"
                 | "enum_body"
+                | "jsx_element"
         ),
         "html" => matches!(kind, "document" | "element"),
         "css" => matches!(kind, "stylesheet" | "block"),
         "hcl" => matches!(kind, "body"),
+        "yaml" => matches!(
+            kind,
+            "block_mapping" | "block_sequence" | "flow_mapping" | "flow_sequence"
+        ),
+        "cedar" => matches!(kind, "policy_set" | "condition"),
+        "dockerfile" => kind == "source_file",
+        "prisma" => matches!(kind, "program" | "statement_block" | "enum_block"),
+        "jsonc" => matches!(kind, "object" | "array"),
         "bash" => matches!(
             kind,
             "program" | "compound_statement" | "do_group" | "case_statement"
@@ -1115,7 +1553,7 @@ fn one_span(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.h@vhmea
+    // § rr512n5e2.h@3zgnc
     let at = line_to_byte(source, marker_line)?;
     let at = at + (source[at..].len() - source[at..].trim_start().len());
     let mut comment = tree.root_node().descendant_for_byte_range(at, at + 1)?;
@@ -1124,7 +1562,7 @@ fn one_span(
             (n.kind() == "html_block" && source[n.start_byte()..].trim_start().starts_with("<!--"))
                 || (lang.mdx && is_mdx_comment(source, n))
         } else {
-            n.kind() != "attribute_item" && (lang.skip_kind)(n.kind())
+            (n.kind() != "attribute_item" && (lang.skip_kind)(n.kind())) || is_jsx_comment(lang, n)
         }
     };
     while !is_comment(comment) {
@@ -1133,9 +1571,22 @@ fn one_span(
     if comment.start_position().row + 1 != marker_line {
         return None;
     }
+    if lang.id == "yaml" {
+        let member = yaml_member_below(tree, comment.end_byte())?;
+        return Some((member.start_byte(), yaml_member_end(source, member)));
+    }
     let mut next = comment.next_named_sibling();
     let mut first = None;
-    while let Some(n) = next.filter(|n| (lang.skip_kind)(n.kind()) || is_comment(*n)) {
+    // § rr512n5e2.k@5avg2
+    let blank_text = |n: Node<'_>| {
+        n.kind() == "jsx_text"
+            && n.utf8_text(source.as_bytes())
+                .is_ok_and(|t| t.trim().is_empty())
+    };
+    // § end rr512n5e2.k
+    while let Some(n) =
+        next.filter(|n| (lang.skip_kind)(n.kind()) || is_comment(*n) || blank_text(*n))
+    {
         if n.kind() == "attribute_item" {
             first.get_or_insert(n.start_byte());
         }
@@ -1156,12 +1607,69 @@ fn one_span(
     let ends_construct = match lang.id {
         "markdown" => matches!(node.kind(), "section" | "atx_heading" | "setext_heading"),
         "html" => node.kind() == "end_tag",
+        // § rr512n5e2.k@611md
+        "tsx" | "javascript" if parent.kind() == "jsx_element" => !matches!(
+            node.kind(),
+            "jsx_element" | "jsx_self_closing_element" | "jsx_expression"
+        ),
+        // § end rr512n5e2.k
         _ => false,
     };
     if ends_construct || !holds_members(lang, parent.kind()) {
         return None;
     }
     Some((first.unwrap_or(node.start_byte()), node.end_byte()))
+}
+
+/// The YAML member right below a comment that ends at `after`: the first mapping entry or
+/// sequence item that opens after it, at any depth, the outermost of those that open on one
+/// byte. YAML hangs a comment inside whatever node it follows, the nested block of the item
+/// above or the node before an entry, so the tree around the comment does not place it.
+fn yaml_member_below(tree: &Tree, after: usize) -> Option<Node<'_>> {
+    let member = |n: Node<'_>| match n.kind() {
+        "block_mapping_pair" | "block_sequence_item" => true,
+        "flow_pair" => n.parent().is_some_and(|p| p.kind() == "flow_mapping"),
+        "flow_node" => n.parent().is_some_and(|p| p.kind() == "flow_sequence"),
+        _ => false,
+    };
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if node.end_byte() <= after {
+            continue;
+        }
+        if node.start_byte() >= after && member(node) {
+            return Some(node);
+        }
+        let mut cursor = node.walk();
+        let children: Vec<Node<'_>> = node.named_children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+    }
+    None
+}
+
+/// The end of the last code of a YAML member: a comment below it may hang inside it. A Helm
+/// action, which the parse reads as a comment, is code.
+fn yaml_member_end(source: &str, member: Node<'_>) -> usize {
+    let comment = |n: &Node<'_>| n.kind() == "comment" && source[n.start_byte()..].starts_with('#');
+    let mut end = member.start_byte();
+    let mut stack = vec![member];
+    while let Some(node) = stack.pop() {
+        if comment(&node) {
+            continue;
+        }
+        let mut cursor = node.walk();
+        let inner: Vec<Node<'_>> = node.children(&mut cursor).filter(|n| !comment(n)).collect();
+        let scalar = matches!(
+            node.kind(),
+            "plain_scalar" | "double_quote_scalar" | "single_quote_scalar" | "block_scalar"
+        );
+        if inner.is_empty() || scalar {
+            end = end.max(node.end_byte());
+        } else {
+            stack.extend(inner);
+        }
+    }
+    end
 }
 
 /// The section that holds the marker: from the last heading above it to the next heading of
@@ -1225,10 +1733,48 @@ fn parse(lang: &LangSpec, source: &str) -> Option<Tree> {
     let shadow = match lang.id {
         "rust" => unraw(source),
         "typescript" | "tsx" => untype_tags(source),
+        "yaml" if lang.template => untemplate(source),
+        "jsonc" => untrail(source),
         _ => None,
     };
-    let tree = parser.parse(shadow.as_deref().unwrap_or(source), None)?;
+    let mut tree = parser.parse(shadow.as_deref().unwrap_or(source), None)?;
+    if lang.id == "bash" && tree.root_node().has_error() {
+        if let Some(shadow) = unbase(source, &tree) {
+            tree = parser.parse(&shadow, None)?;
+        }
+    }
     (depth(&tree) <= MAX_DEPTH).then_some(tree)
+}
+
+/// The grammar knows an arithmetic number with a base, `10#ff` or `10#${x}`, but not one whose
+/// digits are a plain expansion, `10#$x`, and fails there. The tree is parsed again from a copy
+/// where the `$` after each such failed base reads `0`, so the number is one token of the same
+/// bytes, which the walk reads from the source as written.
+fn unbase(source: &str, tree: &Tree) -> Option<String> {
+    // § d1bc2zca5.c@2rthg
+    let bytes = source.as_bytes();
+    let mut shadow: Option<String> = None;
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if !node.has_error() {
+            continue;
+        }
+        let text = &source[node.start_byte()..node.end_byte()];
+        let base = text
+            .strip_suffix('#')
+            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
+        let at = node.end_byte();
+        let named = bytes
+            .get(at + 1)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+        if node.is_error() && base && bytes.get(at) == Some(&b'$') && named {
+            shadow
+                .get_or_insert_with(|| source.to_string())
+                .replace_range(at..at + 1, "0");
+        }
+        stack.extend(node.children(&mut node.walk()));
+    }
+    shadow
 }
 
 fn depth(tree: &Tree) -> usize {
@@ -1271,8 +1817,137 @@ fn unraw(source: &str) -> Option<String> {
     shadow
 }
 
+/// The byte ranges of the Go template actions of `source`, `{{` to `}}`, a `}}` inside a quoted
+/// string or a comment of the action left in it. Scanning stops at an action that never closes.
+fn template_actions(source: &str) -> Vec<(usize, usize)> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0;
+    'actions: while let Some(rel) = source[at..].find("{{") {
+        let start = at + rel;
+        let mut i = start + 2;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'}' if bytes.get(i + 1) == Some(&b'}') => {
+                    out.push((start, i + 2));
+                    at = i + 2;
+                    continue 'actions;
+                }
+                quote @ (b'"' | b'\'' | b'`') => {
+                    i += 1;
+                    while i < bytes.len() && bytes[i] != quote {
+                        i += if bytes[i] == b'\\' && quote != b'`' {
+                            2
+                        } else {
+                            1
+                        };
+                    }
+                }
+                b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                    let Some(close) = source[i + 2..].find("*/") else {
+                        break 'actions;
+                    };
+                    i += close + 3;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        break;
+    }
+    out
+}
+
+/// A Helm template as YAML reads it, each action blanked to the same length, so every node
+/// keeps its bytes: a line that holds only actions opens with `#`, a comment, and an action
+/// beside other text is a run of `x`, a plain scalar. The walk reads each from the source.
+fn untemplate(source: &str) -> Option<String> {
+    // § k6rfj5k37.h@00wcn
+    let actions = template_actions(source);
+    if actions.is_empty() {
+        return None;
+    }
+    let in_action = |at: usize| {
+        let next = actions.partition_point(|&(_, end)| end <= at);
+        actions.get(next).is_some_and(|&(start, _)| start <= at)
+    };
+    let mut shadow = String::with_capacity(source.len());
+    for line in source.split_inclusive('\n') {
+        let at = shadow.len();
+        let text = line.trim_end_matches(['\n', '\r']);
+        let mut code = text
+            .char_indices()
+            .filter(|(_, c)| !c.is_whitespace())
+            .map(|(i, _)| at + i)
+            .peekable();
+        let first = code.peek().copied();
+        let alone = first.is_some() && code.all(in_action);
+        for (i, c) in text.char_indices() {
+            if alone && Some(at + i) == first {
+                shadow.push('#');
+                shadow.push_str(&" ".repeat(c.len_utf8() - 1));
+            } else if !alone && in_action(at + i) {
+                shadow.push_str(&"x".repeat(c.len_utf8()));
+            } else {
+                shadow.push(c);
+            }
+        }
+        shadow.push_str(&line[text.len()..]);
+    }
+    Some(shadow)
+}
+
+/// The grammar knows JSON with comments but no trailing comma, which JSONC readers accept, and
+/// fails the file. The tree is parsed from a copy where each comma that only whitespace and
+/// comments separate from a closing `}` or `]` is a blank, so every node keeps its bytes.
+fn untrail(source: &str) -> Option<String> {
+    // § k6rfj5k37.a@zk926
+    let bytes = source.as_bytes();
+    let mut trailing = Vec::new();
+    let mut comma = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let rest = &bytes[i..];
+        let skip = if rest.starts_with(b"//") {
+            rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len())
+        } else if rest.starts_with(b"/*") {
+            rest[2..]
+                .windows(2)
+                .position(|w| w == b"*/")
+                .map_or(rest.len(), |end| end + 4)
+        } else if rest[0] == b'"' {
+            let mut end = 1;
+            while end < rest.len() && rest[end] != b'"' {
+                end += if rest[end] == b'\\' { 2 } else { 1 };
+            }
+            comma = None;
+            end + 1
+        } else {
+            match bytes[i] {
+                b',' => comma = Some(i),
+                b'}' | b']' => trailing.extend(comma.take()),
+                b if b.is_ascii_whitespace() => {}
+                _ => comma = None,
+            }
+            1
+        };
+        i += skip;
+    }
+    if trailing.is_empty() {
+        return None;
+    }
+    let mut shadow = source.to_string();
+    for at in trailing {
+        shadow.replace_range(at..at + 1, " ");
+    }
+    Some(shadow)
+}
+
 static TYPED_TAG: LazyLock<regex::Regex> = LazyLock::new(|| {
-    let arg = r#"[^<>()`'"=;]"#;
+    // An object type, braces two deep at most, may hold the `;`, quotes, parentheses and angle
+    // brackets that end the type arguments outside it.
+    let braced = r#"\{(?:[^{}`]|\{[^{}`]*\})*\}"#;
+    let arg = format!(r#"(?:[^<>()`'"=;{{}}]|{braced})"#);
     regex::Regex::new(&format!(
         r"[\w$)\]](<{arg}*(?:<{arg}*(?:<{arg}*>{arg}*)*>{arg}*)*>)\s*`"
     ))
@@ -1284,7 +1959,7 @@ static TYPED_TAG: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// arguments are blanks of the same length, which the shape erases as it erases every type, so
 /// every node keeps its bytes.
 fn untype_tags(source: &str) -> Option<String> {
-    // § d1bc2zca5.c@42ad8
+    // § d1bc2zca5.c@7cjb8
     let mut shadow: Option<String> = None;
     for caps in TYPED_TAG.captures_iter(source) {
         let args = caps.get(1).expect("type arguments");
@@ -1488,7 +2163,7 @@ type Step<'a> = (Node<'a>, Option<&'a str>);
 const CLOSE: &str = ".";
 
 fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
-    // § k6rfj5k37.a@fhaa4
+    // § k6rfj5k37.a@wqrfx
     if node.end_byte() <= walk.start || node.start_byte() >= walk.end {
         return;
     }
@@ -1506,10 +2181,20 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
         walk.out.push(format!("ERROR:{:?}", lf(text)));
         return;
     }
+    // § one k6rfj5k37.h@1m14v
+    if walk.lang.template && kind == "comment" && !walk.source[node.start_byte()..].starts_with('#')
+    {
+        let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
+        walk.out.push(format!("action:{:?}", lf(text)));
+        return;
+    }
     if (walk.lang.skip_kind)(kind) && !is_kept_attribute(walk.source, node) {
         return;
     }
     if walk.lang.mdx && is_mdx_comment(walk.source, node) {
+        return;
+    }
+    if is_jsx_comment(walk.lang, node) {
         return;
     }
     if matches!(walk.mode, WalkMode::Callee) {
@@ -1545,7 +2230,21 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
             return;
         }
     }
+    if walk.lang.id == "markdown" && kind == "section" {
+        // The grammar opens a section at an ATX heading only. Its bounds follow from the
+        // levels of the headings, which the stream keeps.
+        walk_children(walk, node);
+        return;
+    }
     if walk.lang.id == "markdown" {
+        if let Some((level, inline)) = heading_parts(node) {
+            walk.out.push(format!("heading:{level}"));
+            if let Some(inline) = inline {
+                walk_node(walk, inline, None);
+            }
+            walk.out.push(CLOSE.to_string());
+            return;
+        }
         if let Some(form) = markdown_form(walk.source, node) {
             walk.out.push(form);
             return;
@@ -1554,7 +2253,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
     if walk.lang.id == "markdown" && matches!(kind, "inline" | "html_block") {
         // The block grammar leaves prose and raw HTML outside every leaf, so the node
         // itself is the leaf. An HTML comment is a comment, as in code.
-        let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
+        let text = &without_continuations(walk.source, node);
         let text = &if walk.lang.mdx && kind == "inline" {
             strip_mdx_comments(text)
         } else {
@@ -1573,9 +2272,17 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
         }
         return;
     }
-    if let Some(value) = plain_string(walk.lang, walk.source, node) {
+    if let Some(value) = plain_string(walk.lang, walk.source, node)
+        .or_else(|| joined_string(walk.lang, walk.source, node))
+    {
         walk.out.push(format!("string:{value:?}"));
         return;
+    }
+    if walk.lang.id == "yaml" {
+        if let Some(value) = yaml_scalar(walk.source, node) {
+            walk.out.push(value);
+            return;
+        }
     }
     if walk.lang.id == "css" && kind == "color_value" {
         // A hex color is read the same in either case.
@@ -1602,7 +2309,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
 /// What a leaf writes: its kind, then the number of the local it names, its bytes inside a
 /// literal, or its text with each run of whitespace collapsed.
 fn leaf_token(walk: &Walk<'_>, node: Node<'_>) -> String {
-    // § k6rfj5k37.a@dtzg9
+    // § k6rfj5k37.a@d73jg
     let kind = node.kind();
     let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
     if is_string_quote(walk.lang, node) {
@@ -1617,6 +2324,8 @@ fn leaf_token(walk: &Walk<'_>, node: Node<'_>) -> String {
         return format!("{kind}:{local}");
     }
     let text = match (walk.lang.id, kind) {
+        // A Dockerfile keyword reads the same in any case.
+        ("dockerfile", _) if !node.is_named() && kind.eq_ignore_ascii_case(text) => String::new(),
         ("python", "string_start") => {
             let prefix = text.trim_end_matches(['\'', '"']).to_ascii_lowercase();
             prefix.replace('u', "")
@@ -1647,7 +2356,7 @@ fn collapse(text: &str) -> String {
 /// `text` with each CRLF read as LF, as git commits a file under `text` and `eol`, so the line
 /// endings of a checkout never move a pin, in every grammar.
 fn lf(text: &str) -> std::borrow::Cow<'_, str> {
-    // § k6rfj5k37.a@a5vkn
+    // § k6rfj5k37.a@0z1qk
     if !text.contains("\r\n") {
         return text.into();
     }
@@ -1659,7 +2368,7 @@ fn lf(text: &str) -> std::borrow::Cow<'_, str> {
 /// keeps the bytes of its quoted attribute values, and an inline element that keeps its
 /// whitespace keeps the bytes of its text, as the HTML grammar reads them.
 fn prose_text(text: &str) -> String {
-    // § k6rfj5k37.a@gm252
+    // § k6rfj5k37.a@b0cag
     let text = &with_titles_quoted(text);
     let mut parts = Vec::new();
     let mut prose = String::new();
@@ -1708,7 +2417,7 @@ const KEEPS_TEXT: &[&str] = &[
 /// attribute of a raw open tag, and the text of an element of `KEEPS_TEXT` up to its close,
 /// are raw. A tag after a backslash is text.
 fn raw_html(text: &str) -> Vec<(bool, String)> {
-    // § k6rfj5k37.a@8azav
+    // § k6rfj5k37.a@c34bp
     let mut out = Vec::new();
     let (mut prose, mut at) = (0, 0);
     while let Some(rel) = text[at..].find('<') {
@@ -1792,7 +2501,7 @@ fn reference_resolutions(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<String> {
-    // § kv22y3ap6.i@1ws6k
+    // § kv22y3ap6.i@g27fm
     let mut found = Vec::new();
     let mut inlines = Vec::new();
     let mut stack = vec![tree.root_node()];
@@ -1903,41 +2612,60 @@ fn footnote_definition(text: &str) -> Option<(&str, &str)> {
 
 /// Markdown prose with the title of each inline link or image written between `"`, as it
 /// renders the same between `'` or `( )`, when the title holds no `"`: a title that does keeps
-/// its delimiters, so no two texts that render apart read alike.
+/// its delimiters, so no two texts that render apart read alike. The whitespace just inside the
+/// parentheses of a link or image renders nothing and goes. Each delimiter of an emphasis is
+/// one control character and of a strong emphasis another, as `*` and `_` render alike there,
+/// and no prose holds either character.
 fn with_titles_quoted(text: &str) -> std::borrow::Cow<'_, str> {
-    // § k6rfj5k37.a@4q4bj
-    if !text.contains("](") {
+    // § k6rfj5k37.a@fpehq
+    if !text.contains("](") && !text.contains(['*', '_']) {
         return text.into();
     }
     let tree = inline_tree(text);
-    let mut titles = Vec::new();
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         let mut cursor = node.walk();
-        stack.extend(node.named_children(&mut cursor));
-        let in_link = node
-            .parent()
-            .is_some_and(|p| matches!(p.kind(), "inline_link" | "image"));
-        if node.kind() != "link_title" || !in_link || node.has_error() {
-            continue;
-        }
+        stack.extend(node.children(&mut cursor));
+        let parent = node.parent();
+        let in_link = parent.is_some_and(|p| matches!(p.kind(), "inline_link" | "image"));
         let (start, end) = (node.start_byte(), node.end_byte());
-        let inner = &text[start + 1..end - 1];
-        if !text[start..end].starts_with('"') && !inner.contains('"') {
-            titles.push((start, end));
+        match node.kind() {
+            "link_title" if in_link && !node.has_error() => {
+                let inner = &text[start + 1..end - 1];
+                if !text[start..end].starts_with('"') && !inner.contains('"') {
+                    edits.push((start, end, format!("\"{inner}\"")));
+                }
+            }
+            "(" if in_link && !parent.is_some_and(|p| p.has_error()) => {
+                let next = node.next_sibling().map_or(end, |n| n.start_byte());
+                edits.push((end, next, String::new()));
+            }
+            ")" if in_link && !parent.is_some_and(|p| p.has_error()) => {
+                let prev = node.prev_sibling().map_or(start, |n| n.end_byte());
+                edits.push((prev, start, String::new()));
+            }
+            "emphasis_delimiter" => {
+                let strong = parent.is_some_and(|p| p.kind() == "strong_emphasis");
+                let mark = if strong { '\u{3}' } else { '\u{2}' };
+                edits.push((start, end, mark.to_string()));
+            }
+            _ => {}
         }
     }
-    if titles.is_empty() {
+    edits.retain(|(start, end, with)| start < end && text[*start..*end] != **with);
+    if edits.is_empty() {
         return text.into();
     }
-    titles.sort();
+    edits.sort();
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    for (start, end) in titles {
+    for (start, end, with) in edits {
+        if start < at {
+            continue;
+        }
         out.push_str(&text[at..start]);
-        out.push('"');
-        out.push_str(&text[start + 1..end - 1]);
-        out.push('"');
+        out.push_str(&with);
         at = end;
     }
     out.push_str(&text[at..]);
@@ -1948,7 +2676,7 @@ fn with_titles_quoted(text: &str) -> std::borrow::Cow<'_, str> {
 /// `<pre>`, a `<script>` or a `<style>` keep their bytes, comments go and the rest of its
 /// whitespace collapses. Empty when it holds nothing but comments, as a marker's block does.
 fn html_block_text(text: &str) -> String {
-    // § k6rfj5k37.a@m1s66
+    // § k6rfj5k37.a@9c0yh
     let text = lf(text);
     let Some(tree) = parse(&HTML, &text) else {
         return format!("{text:?}");
@@ -1973,6 +2701,18 @@ fn html_block_text(text: &str) -> String {
         return String::new();
     }
     format!("{:?}", parts.join("\n"))
+}
+
+/// Whether a JSX expression container holds comments alone, `{/* */}`, which renders nothing:
+/// the comment of JSX children.
+fn is_jsx_comment(lang: &LangSpec, node: Node<'_>) -> bool {
+    let mut cursor = node.walk();
+    matches!(lang.id, "tsx" | "javascript")
+        && node.kind() == "jsx_expression"
+        && node.named_child_count() > 0
+        && node
+            .named_children(&mut cursor)
+            .all(|n| (lang.skip_kind)(n.kind()))
 }
 
 /// Whether an MDX block is a paragraph of `{/* */}` comments alone, which renders nothing, as
@@ -2013,7 +2753,7 @@ fn strip_mdx_comments(text: &str) -> String {
 /// Markdown prose with each HTML comment read as a space: only one that closes, and that no
 /// backslash escapes, since CommonMark renders any other as text.
 fn strip_html_comments(text: &str) -> String {
-    // § k6rfj5k37.a@ckk1f
+    // § k6rfj5k37.a@qvxc9
     let mut out = String::with_capacity(text.len());
     let (mut kept, mut at) = (0, 0);
     while let Some(rel) = text[at..].find("<!--") {
@@ -2066,6 +2806,19 @@ fn literal_effect(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<bool>
             kind,
             "quoted_template" | "heredoc_template" | "template_literal"
         ),
+        "yaml" => matches!(
+            kind,
+            "double_quote_scalar" | "single_quote_scalar" | "block_scalar"
+        ),
+        "cedar" | "prisma" | "jsonc" => kind == "string",
+        "dockerfile" => matches!(
+            kind,
+            "double_quoted_string"
+                | "single_quoted_string"
+                | "json_string"
+                | "shell_command"
+                | "heredoc_block"
+        ),
         "bash" => matches!(
             kind,
             "string"
@@ -2111,7 +2864,7 @@ fn self_documenting(node: Node<'_>) -> bool {
 /// escaped quote read as the quote, so `'it\'s'` and `"it's"` are one value. A raw Python
 /// string keeps its backslashes.
 fn plain_string(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<String> {
-    // § k6rfj5k37.a@57x4e
+    // § k6rfj5k37.a@60wxm
     if node.kind() != "string" {
         return None;
     }
@@ -2151,6 +2904,31 @@ fn plain_string(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<String>
     Some(unescape_quotes(&lf(body)))
 }
 
+/// The one string Python reads an implicit concatenation of plain strings as, `"a " "b"` being
+/// `"a b"`, when every part has the same prefix and no backslash: an escape cut at a part's
+/// end, `"\1" "2"`, reads otherwise than joined, `"\12"`.
+fn joined_string(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<String> {
+    // § k6rfj5k37.a@n3trh
+    if lang.id != "python" || node.kind() != "concatenated_string" {
+        return None;
+    }
+    let mut cursor = node.walk();
+    let mut prefix = None;
+    let mut joined = String::new();
+    for part in node.named_children(&mut cursor) {
+        if (lang.skip_kind)(part.kind()) {
+            continue;
+        }
+        let value = plain_string(lang, source, part)?;
+        let (head, body) = value.split_once(':')?;
+        if body.contains('\\') || prefix.get_or_insert(head.to_string()) != head {
+            return None;
+        }
+        joined.push_str(body);
+    }
+    Some(format!("{}:{joined}", prefix?))
+}
+
 /// `body` with each backslash before a quote dropped, every other escape kept as written.
 fn unescape_quotes(body: &str) -> String {
     let mut out = String::with_capacity(body.len());
@@ -2172,6 +2950,104 @@ fn unescape_quotes(body: &str) -> String {
     out
 }
 
+/// The plain scalars YAML 1.1 reads as a boolean or a null though they open with a letter.
+const YAML_1_1_WORDS: &[&str] = &["y", "yes", "n", "no", "true", "false", "on", "off", "null"];
+
+/// What a YAML scalar writes when its spelling is formatting, or `None` to keep its bytes. A
+/// plain scalar that every YAML version reads as a string, and a quoted one with no escape and
+/// no line break, write their value: `"web"`, `'web'` and `web` are one string. Any other plain
+/// scalar keeps its type apart, its lines folded as YAML folds them. A block scalar with no
+/// indentation indicator writes its lines without the indentation they share.
+fn yaml_scalar(source: &str, node: Node<'_>) -> Option<String> {
+    // § k6rfj5k37.a@k3vpy
+    let text = lf(node.utf8_text(source.as_bytes()).ok()?);
+    let quoted = || {
+        text.get(1..text.len().checked_sub(1)?)
+            .filter(|body| !body.contains('\n'))
+    };
+    match node.kind() {
+        "plain_scalar" => {
+            let value = folded(&text);
+            // A template action may render any text, so a scalar that holds one keeps its type.
+            let string = node
+                .named_child(0)
+                .is_some_and(|c| c.kind() == "string_scalar")
+                && value.starts_with(|c: char| c.is_ascii_alphabetic())
+                && !value.contains("{{")
+                && !YAML_1_1_WORDS.contains(&value.to_ascii_lowercase().as_str());
+            let kind = if string { "string" } else { "plain" };
+            Some(format!("{kind}:{value:?}"))
+        }
+        "single_quote_scalar" => Some(format!("string:{:?}", quoted()?.replace("''", "'"))),
+        "double_quote_scalar" => {
+            let body = quoted().filter(|body| !body.contains('\\'))?;
+            Some(format!("string:{body:?}"))
+        }
+        "block_scalar" => block_scalar(source, node, &text),
+        _ => None,
+    }
+}
+
+/// A plain YAML scalar as YAML folds it: each line trimmed, a line break between two lines read
+/// as a space, and each empty line as a line break.
+fn folded(text: &str) -> String {
+    let mut out = String::new();
+    let mut breaks = 0;
+    for (i, line) in text
+        .split('\n')
+        .map(|l| l.trim_matches([' ', '\t']))
+        .enumerate()
+    {
+        if i > 0 && line.is_empty() {
+            breaks += 1;
+            continue;
+        }
+        if i > 0 {
+            out.push_str(if breaks == 0 { " " } else { "" });
+            out.push_str(&"\n".repeat(breaks));
+        }
+        breaks = 0;
+        out.push_str(line);
+    }
+    out
+}
+
+/// A YAML block scalar as its header and its lines without the indentation of its first line
+/// that is not blank, and under `+`, which keeps them, the count of the line breaks after it.
+/// `None` under an indentation indicator, which reads the indentation of the node around it.
+fn block_scalar(source: &str, node: Node<'_>, text: &str) -> Option<String> {
+    let header = node.child(0)?.utf8_text(source.as_bytes()).ok()?;
+    if header.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (_, body) = text.split_once('\n')?;
+    let lines: Vec<&str> = body.split('\n').collect();
+    let indent = lines
+        .iter()
+        .find(|line| !line.trim().is_empty())
+        .map_or(0, |line| line.len() - line.trim_start_matches(' ').len());
+    let mut value = Vec::new();
+    for line in lines {
+        match line.get(indent..) {
+            Some(rest) if line[..indent].bytes().all(|b| b == b' ') => value.push(rest),
+            _ if line.trim().is_empty() => value.push(""),
+            _ => return None,
+        }
+    }
+    let kept = match header.contains('+') {
+        true => source[node.end_byte()..]
+            .chars()
+            .take_while(|c| c.is_whitespace())
+            .filter(|&c| c == '\n')
+            .count(),
+        false => 0,
+    };
+    Some(format!(
+        "block_scalar:{header}:{:?}:{kept}",
+        value.join("\n")
+    ))
+}
+
 /// An HTML element whose text keeps its whitespace as written.
 fn keeps_whitespace(source: &str, element: Node<'_>) -> bool {
     let tag = element
@@ -2187,28 +3063,34 @@ fn keeps_whitespace(source: &str, element: Node<'_>) -> bool {
 
 /// A quote that opens or closes a string whose value does not depend on which quote it is.
 fn is_string_quote(lang: &LangSpec, node: Node<'_>) -> bool {
-    let parent = node.parent().map(|p| p.kind());
+    // Finding a parent walks down from the root, so it is asked only of a quote.
+    let parent = || node.parent().map(|p| p.kind());
     if lang.id == "markdown" {
         // The delimiters of a link title, `"`, `'` or `( )`, render nothing.
-        return matches!(node.kind(), "\"" | "'" | "(" | ")") && parent == Some("link_title");
+        return matches!(node.kind(), "\"" | "'" | "(" | ")") && parent() == Some("link_title");
     }
     let quote = matches!(node.kind(), "\"" | "'") && !node.is_named();
     quote
         && match lang.id {
-            "javascript" | "typescript" | "tsx" => parent == Some("string"),
-            "css" => parent == Some("string_value"),
-            "html" => parent == Some("quoted_attribute_value"),
+            "javascript" | "typescript" | "tsx" => parent() == Some("string"),
+            "css" => parent() == Some("string_value"),
+            "html" => parent() == Some("quoted_attribute_value"),
             _ => false,
         }
 }
 
 /// What a markdown node renders when its spelling is formatting: a table delimiter cell is its
-/// alignment, however many dashes it holds, and the marker of an ordered list item after the
-/// first is its delimiter, since only the first number renders, as the list's start.
+/// alignment, however many dashes it holds, and the number of an ordered list item after the
+/// first is nothing, since only the first number renders, as the list's start. A bullet `*`,
+/// `-` or `+` is one bullet, and the delimiter `.` or `)` of an ordered item is formatting: a
+/// list that changes its marker in one item only is two lists, which the tree reads apart.
 fn markdown_form(source: &str, node: Node<'_>) -> Option<String> {
-    // § k6rfj5k37.a@eydav
+    // § k6rfj5k37.a@93shj
     let kind = node.kind();
     match kind {
+        "list_marker_star" | "list_marker_minus" | "list_marker_plus" => {
+            Some("list_marker_bullet".to_string())
+        }
         "pipe_table_delimiter_cell" => {
             let mut cursor = node.walk();
             let kinds: Vec<_> = node.children(&mut cursor).map(|c| c.kind()).collect();
@@ -2225,13 +3107,59 @@ fn markdown_form(source: &str, node: Node<'_>) -> Option<String> {
             let digits = text.trim_end_matches(['.', ')']);
             if first {
                 let start: u64 = digits.parse().ok()?;
-                Some(format!("{kind}:{start}"))
+                Some(format!("list_marker_ordered:{start}"))
             } else {
-                Some(kind.to_string())
+                Some("list_marker_ordered".to_string())
             }
         }
         _ => None,
     }
+}
+
+/// The text of a Markdown node with the `>` or indentation that continues a quote or a list
+/// item on each of its lines read as a space, so prose wrapped inside a quote reads as wrapped
+/// prose.
+fn without_continuations(source: &str, node: Node<'_>) -> String {
+    // § k6rfj5k37.a@2adjp
+    let mut out = String::new();
+    let mut at = node.start_byte();
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "block_continuation" {
+            out.push_str(&source[at..child.start_byte()]);
+            out.push(' ');
+            at = child.end_byte();
+        }
+    }
+    out.push_str(&source[at..node.end_byte()]);
+    out
+}
+
+/// The level and the text of a Markdown heading, which render the same whether it is written
+/// ATX, `## Title`, or setext, `Title` above a line of `-`.
+fn heading_parts(node: Node<'_>) -> Option<(u32, Option<Node<'_>>)> {
+    // § k6rfj5k37.a@mtzkc
+    if !matches!(node.kind(), "atx_heading" | "setext_heading") {
+        return None;
+    }
+    let mut cursor = node.walk();
+    let parts: Vec<Node<'_>> = node.named_children(&mut cursor).collect();
+    let level = parts.iter().find_map(|m| {
+        let kind = m.kind();
+        kind.strip_prefix("atx_h")
+            .or_else(|| kind.strip_prefix("setext_h"))
+            .and_then(|rest| rest.chars().next()?.to_digit(10))
+    })?;
+    let inline = parts.iter().find_map(|p| match p.kind() {
+        "inline" => Some(*p),
+        "paragraph" => {
+            let mut cursor = p.walk();
+            let found = p.named_children(&mut cursor).find(|c| c.kind() == "inline");
+            found
+        }
+        _ => None,
+    });
+    Some((level, inline))
 }
 
 /// The text of an ATX heading without its closing sequence, a run of `#` after a space or
@@ -2255,7 +3183,7 @@ fn without_closing_sequence(text: &str) -> &str {
 /// `0.5` are one number, as are `5.` and `5.0`. An integer keeps its form, which Python reads
 /// as another type than a float.
 fn decimal(lang: &LangSpec, text: &str) -> String {
-    // § k6rfj5k37.a@89ask
+    // § k6rfj5k37.a@2b7n3
     if !matches!(lang.id, "javascript" | "typescript" | "tsx" | "python") {
         return text.to_string();
     }
@@ -2319,10 +3247,15 @@ fn jsx_text(text: &str) -> String {
 /// semicolon insertion writes when it is absent, or that stands alone in a class body. The
 /// `!` of a TypeScript non-null assertion and the `const` of `as const` do nothing at run time.
 fn is_formatting(lang: &LangSpec, node: Node<'_>) -> bool {
-    // § k6rfj5k37.a@2gsza
+    // § k6rfj5k37.a@0z9j8
     let kind = node.kind();
     match lang.id {
-        "python" => kind == "line_continuation",
+        // Python 3.9 reads `with (a as x, b as y):` as `with a as x, b as y:`.
+        "python" => {
+            kind == "line_continuation"
+                || (matches!(kind, "(" | ")")
+                    && node.parent().is_some_and(|p| p.kind() == "with_clause"))
+        }
         // The comma after the last arm, or after an arm whose value is a block, is optional.
         "rust" if kind == "," => node.parent().is_some_and(|p| p.kind() == "match_arm"),
         "javascript" | "typescript" | "tsx" if !node.is_named() => {
@@ -2355,7 +3288,7 @@ fn next_token<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
 /// one expression, which the Python AST does not keep, a TypeScript non-null assertion, and
 /// the parentheses of an arrow function's one plain parameter, `(a) => a` being `a => a`.
 fn transparent_child<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
-    // § k6rfj5k37.a@yfjcj
+    // § k6rfj5k37.a@ys6dh
     let named = || {
         let mut cursor = node.walk();
         node.named_children(&mut cursor)
@@ -2378,11 +3311,16 @@ fn transparent_child<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
         ("rust", "block") if node.parent().is_some_and(|p| p.kind() == "match_arm") => {
             tail_only(node)
         }
+        ("rust", "parenthesized_expression") => {
+            let inner = only()?;
+            rust_redundant_parentheses(node).then_some(inner)
+        }
         ("python", "parenthesized_expression") => only(),
         ("javascript" | "typescript" | "tsx", "parenthesized_expression") => {
             let inner = only()?;
             redundant_parentheses(node, inner).then_some(inner)
         }
+        ("javascript" | "typescript" | "tsx", "statement_block") => one_statement_body(node),
         ("typescript" | "tsx", "non_null_expression") => only(),
         ("javascript" | "typescript" | "tsx", "formal_parameters")
             if node.parent().is_some_and(|p| p.kind() == "arrow_function") =>
@@ -2411,18 +3349,80 @@ fn transparent_child<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
 }
 
 /// Whether JavaScript parentheses around `inner` only restate what the grammar reads without
-/// them: around JSX, as Prettier writes a multi-line element, or around an operand of a binary
-/// operator that binds tighter, or as tightly on the left, as in `(a && b) || c`.
+/// them, by a closed list of positions, every other pair being kept: around JSX, as Prettier
+/// writes a multi-line element; inside another pair; around an operand of a binary operator
+/// that binds tighter, or as tightly on the left, as in `(a && b) || c`; around a primary
+/// expression, a name, a literal, a member, an index or a call; and around any other
+/// expression where the grammar takes a whole expression between delimiters of its own: an
+/// argument, an element, a value of a declarator, pair or assignment, a branch of a ternary,
+/// an index, a spread, a template substitution, a `return` and an arrow body that does not
+/// open with `{`. Kept everywhere: a sequence, `(a, b)`, an expression holding `in`, which a
+/// `for` head reads otherwise, a statement of its own, where `("use strict")` is no directive
+/// and `({})` is no block, and the object of a member, call, `new` or template, where they end
+/// an optional chain, `(a?.b).c`.
 fn redundant_parentheses(parens: Node<'_>, inner: Node<'_>) -> bool {
-    // § k6rfj5k37.a@mpps8
+    // § k6rfj5k37.a@yessr
     if inner.kind().starts_with("jsx_") {
         return true;
     }
     let Some(parent) = parens.parent() else {
         return false;
     };
-    if inner.kind() != "binary_expression" || parent.kind() != "binary_expression" {
+    if parent.kind() == "parenthesized_expression" {
+        return true;
+    }
+    let holds = |field: &str| {
+        parent
+            .child_by_field_name(field)
+            .is_some_and(|n| n.id() == parens.id())
+    };
+    let ends_chain = match parent.kind() {
+        "member_expression" | "subscript_expression" => holds("object"),
+        "call_expression" => holds("function"),
+        "new_expression" => holds("constructor"),
+        _ => false,
+    };
+    let opens_body =
+        parent.kind() == "arrow_function" && holds("body") && first_token(inner).kind() == "{";
+    if ends_chain
+        || opens_body
+        || parent.kind() == "expression_statement"
+        || inner.kind() == "sequence_expression"
+        || holds_in_operator(inner)
+    {
         return false;
+    }
+    if parent.kind() != "binary_expression" || inner.kind() != "binary_expression" {
+        return matches!(
+            inner.kind(),
+            "identifier"
+                | "this"
+                | "super"
+                | "number"
+                | "string"
+                | "template_string"
+                | "regex"
+                | "true"
+                | "false"
+                | "null"
+                | "undefined"
+                | "array"
+                | "member_expression"
+                | "subscript_expression"
+                | "call_expression"
+        ) || match parent.kind() {
+            "arguments"
+            | "array"
+            | "template_substitution"
+            | "spread_element"
+            | "return_statement" => true,
+            "variable_declarator" | "pair" => holds("value"),
+            "assignment_expression" | "augmented_assignment_expression" => holds("right"),
+            "ternary_expression" => holds("consequence") || holds("alternative"),
+            "subscript_expression" => holds("index"),
+            "arrow_function" => holds("body"),
+            _ => false,
+        };
     }
     let rank = |n: Node<'_>| {
         let op = n.child_by_field_name("operator")?;
@@ -2458,8 +3458,113 @@ fn redundant_parentheses(parens: Node<'_>, inner: Node<'_>) -> bool {
     inner_rank > outer_rank || (inner_rank == outer_rank && left && outer_rank != 11)
 }
 
+/// Whether a binary `in` stands anywhere in `node`.
+fn holds_in_operator(node: Node<'_>) -> bool {
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if n.kind() == "binary_expression"
+            && n.child_by_field_name("operator")
+                .is_some_and(|op| op.kind() == "in")
+        {
+            return true;
+        }
+        let mut cursor = n.walk();
+        stack.extend(n.children(&mut cursor));
+    }
+    false
+}
+
+/// The first token of `node`, its leftmost leaf.
+fn first_token(node: Node<'_>) -> Node<'_> {
+    let mut at = node;
+    while let Some(child) = at.child(0) {
+        at = child;
+    }
+    at
+}
+
+/// Whether Rust parentheses stand where an expression is a value of its own, so the tree
+/// without them differs whenever the program does: not the receiver of a field, a method, a
+/// call, an index or `?`, where `(a.f)()` calls a field and `a.f()` a method.
+fn rust_redundant_parentheses(parens: Node<'_>) -> bool {
+    // § k6rfj5k37.a@1a7x4
+    parens.parent().is_some_and(|p| {
+        matches!(
+            p.kind(),
+            "let_declaration"
+                | "return_expression"
+                | "break_expression"
+                | "arguments"
+                | "if_expression"
+                | "while_expression"
+                | "match_expression"
+                | "match_arm"
+                | "assignment_expression"
+                | "compound_assignment_expr"
+                | "array_expression"
+                | "field_initializer"
+                | "unary_expression"
+                | "reference_expression"
+                | "binary_expression"
+                | "parenthesized_expression"
+                | "closure_expression"
+        )
+    })
+}
+
+/// The one statement a JavaScript block of an `if`, `else`, loop or `do` holds, when it holds
+/// nothing else and declares nothing: `if (a) { f(); }` is `if (a) f();`. A block that
+/// declares keeps its braces, since they scope the name, and a dangling `else` still reads
+/// apart, since the tree nests it otherwise.
+fn one_statement_body(block: Node<'_>) -> Option<Node<'_>> {
+    // § k6rfj5k37.a@g175m
+    let parent = block.parent()?;
+    let body = match parent.kind() {
+        "if_statement" => parent
+            .child_by_field_name("consequence")
+            .is_some_and(|n| n.id() == block.id()),
+        "else_clause" | "do_statement" => true,
+        "for_statement" | "for_in_statement" | "while_statement" => parent
+            .child_by_field_name("body")
+            .is_some_and(|n| n.id() == block.id()),
+        _ => false,
+    };
+    if !body {
+        return None;
+    }
+    let mut cursor = block.walk();
+    let parts: Vec<_> = block
+        .children(&mut cursor)
+        .filter(|c| c.kind() != "comment")
+        .collect();
+    match parts.as_slice() {
+        [open, one, close]
+            if open.kind() == "{"
+                && close.kind() == "}"
+                && matches!(
+                    one.kind(),
+                    "expression_statement"
+                        | "return_statement"
+                        | "throw_statement"
+                        | "break_statement"
+                        | "continue_statement"
+                        | "if_statement"
+                        | "for_statement"
+                        | "for_in_statement"
+                        | "while_statement"
+                        | "do_statement"
+                ) =>
+        {
+            Some(*one)
+        }
+        _ => None,
+    }
+}
+
 /// The expression a Rust closure's block body holds when it holds nothing else: no statement,
-/// no item, no attribute and no label, so `|p| { expr }` is `|p| expr`.
+/// no item, no attribute and no label, so `|p| { expr }` is `|p| expr`. The grammar reads a
+/// tail `match` or other block-like expression as a statement, and `{ return e; }` leaves the
+/// block before its value counts, so both are their expression too.
 fn tail_only(block: Node<'_>) -> Option<Node<'_>> {
     let mut cursor = block.walk();
     let parts: Vec<_> = block
@@ -2483,6 +3588,42 @@ fn tail_only(block: Node<'_>) -> Option<Node<'_>> {
                 ) =>
         {
             Some(*tail)
+        }
+        [open, tail, close]
+            if open.kind() == "{"
+                && close.kind() == "}"
+                && tail.kind() == "expression_statement" =>
+        {
+            let mut cursor = tail.walk();
+            let inner: Vec<_> = tail
+                .children(&mut cursor)
+                .filter(|c| !matches!(c.kind(), "line_comment" | "block_comment"))
+                .collect();
+            let leaves = |n: &Node<'_>| {
+                matches!(
+                    n.kind(),
+                    "return_expression" | "break_expression" | "continue_expression"
+                )
+            };
+            let block_like = |n: &Node<'_>| {
+                matches!(
+                    n.kind(),
+                    "match_expression"
+                        | "if_expression"
+                        | "loop_expression"
+                        | "while_expression"
+                        | "for_expression"
+                        | "block"
+                        | "unsafe_block"
+                        | "async_block"
+                        | "const_block"
+                )
+            };
+            match inner.as_slice() {
+                [expr] if leaves(expr) || block_like(expr) => Some(*expr),
+                [expr, semi] if semi.kind() == ";" && leaves(expr) => Some(*expr),
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -2522,7 +3663,7 @@ fn walk_children<'a>(walk: &mut Walk<'a>, node: Node<'a>) {
 /// a format specifier, the text of a code block or a string around its escapes. Outside a
 /// literal, whitespace there is formatting.
 fn gap(walk: &mut Walk<'_>, from: usize, to: usize) {
-    // § k6rfj5k37.a@a3z21
+    // § k6rfj5k37.a@jam0h
     let (from, to) = (from.max(walk.start), to.min(walk.end));
     if from >= to {
         return;
@@ -2549,11 +3690,27 @@ fn gap(walk: &mut Walk<'_>, from: usize, to: usize) {
     if at < to {
         kept.push_str(&walk.source[at..to]);
     }
+    // A grammar may cut a CRLF line break between its two bytes.
+    if kept.ends_with('\r') && walk.source.as_bytes().get(to) == Some(&b'\n') {
+        kept.pop();
+    }
+    // The line break that ends a Markdown file renders nothing, inside a code block too.
+    if walk.lang.id == "markdown" && to == walk.source.len() && kept.ends_with('\n') {
+        kept.pop();
+        if kept.ends_with('\r') {
+            kept.pop();
+        }
+    }
     if kept.is_empty() {
         return;
     }
     if walk.literal {
         walk.out.push(format!("gap:{:?}", lf(&kept)));
+        return;
+    }
+    // A JSONC gap outside a string holds only whitespace and the trailing commas `untrail`
+    // blanked, which are formatting.
+    if walk.lang.id == "jsonc" {
         return;
     }
     let joined = if walk.lang.id == "bash" {
@@ -2583,7 +3740,7 @@ fn is_trailing_separator(
     before: &[Step<'_>],
     rest: &[Step<'_>],
 ) -> bool {
-    // § k6rfj5k37.a@g3tvd
+    // § k6rfj5k37.a@w0q0k
     let node = rest[0].0;
     if node.is_named() || node.kind() != "," {
         return false;
@@ -2598,7 +3755,7 @@ fn is_trailing_separator(
     let trailing = next.is_none_or(|(n, _)| matches!(n.kind(), ")" | "]" | "}" | ">"));
     trailing
         && after_element
-        && !is_one_tuple(parent)
+        && !is_one_tuple(source, parent)
         && !is_one_key(lang, parent)
         && !in_user_macro(source, parent)
 }
@@ -2606,7 +3763,7 @@ fn is_trailing_separator(
 /// A token tree of a macro the standard library does not define: its own rules may read a
 /// trailing comma, so it is a token there and not formatting.
 fn in_user_macro(source: &str, node: Node<'_>) -> bool {
-    // § k6rfj5k37.a@kzkdw
+    // § k6rfj5k37.a@epb00
     const STD: &[&str] = &[
         "assert",
         "assert_eq",
@@ -2666,10 +3823,27 @@ fn is_one_key(lang: &LangSpec, parent: Node<'_>) -> bool {
     commas == 1
 }
 
+/// The words Rust reserves, which a token tree spells as names: `match (x,)` reads a tuple.
+const RUST_KEYWORDS: &[&str] = &[
+    "as", "async", "await", "box", "break", "const", "continue", "crate", "do", "dyn", "else",
+    "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "macro", "match",
+    "mod", "move", "mut", "priv", "pub", "ref", "return", "self", "Self", "static", "struct",
+    "super", "trait", "true", "try", "type", "typeof", "union", "unsafe", "unsized", "use",
+    "virtual", "where", "while", "yield", "gen",
+];
+
 /// A nested Rust token tree `( x , )` with one comma. The token tree of the invocation
-/// itself holds arguments, whose trailing comma is formatting.
-fn is_one_tuple(tree: Node<'_>) -> bool {
+/// itself holds arguments, whose trailing comma is formatting, and so does one right after a
+/// name that is no keyword, `f(x,)`, a call or a tuple struct.
+fn is_one_tuple(source: &str, tree: Node<'_>) -> bool {
     if tree.kind() != "token_tree" || tree.parent().is_none_or(|p| p.kind() != "token_tree") {
+        return false;
+    }
+    let called = tree.prev_sibling().is_some_and(|p| {
+        p.kind() == "identifier"
+            && !RUST_KEYWORDS.contains(&p.utf8_text(source.as_bytes()).unwrap_or_default())
+    });
+    if called {
         return false;
     }
     let mut cursor = tree.walk();
@@ -2924,8 +4098,11 @@ struct Around {
 /// no function around, the top-level statement around the span stands for it. The names and the
 /// visibility of the function and of the headers are punched out.
 fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usize)) -> Around {
-    // § kv22y3ap6.b@eq3y3
-    if matches!(lang.id, "markdown" | "html" | "hcl") {
+    // § kv22y3ap6.b@rv586
+    if !matches!(
+        lang.id,
+        "rust" | "python" | "javascript" | "typescript" | "tsx" | "bash" | "css"
+    ) {
         return Around::default();
     }
     let (code_start, code_end) = code_extent(lang, tree, start, end);
@@ -2938,7 +4115,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
     let top_level = |n: &&Node<'_>| n.parent().is_some_and(|p| p.id() == root.id());
     // The outermost unit: a nested function reads the locals of every function around it.
     let function = chain.iter().rposition(|n| is_unit(lang, *n));
-    // § kv22y3ap6.c@2jeqs
+    // § kv22y3ap6.c@bp8bg
     let Some(at) = function.or_else(|| chain.iter().position(|n| top_level(&n))) else {
         return Around::default();
     };
@@ -2971,7 +4148,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
         };
         out.before.push((from, start, punch));
     }
-    // § pyw49tg9j.c@p5x5a
+    // § pyw49tg9j.c@akd6f
     // The call that receives a closure the span sits in reads whole, its arguments after the
     // closure included: a dependency array or a delay decides when the span runs.
     let closure = chain[..at].iter().position(|n| {
@@ -3058,13 +4235,18 @@ fn code_extent(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> (usize
 pub type Stretch = (usize, usize, Vec<(usize, usize)>);
 
 /// What a stretch that `shape_in_span` reads beyond a span is, so `diff` can name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Read {
     /// The prefix of the span: its function from its first byte, the headers around it, and
     /// the rest of a loop around the span.
     Prefix,
     /// A Rust attribute that governs the span from outside its prefix, as (g) reads it.
     Attribute,
+    /// What a YAML span sits under, as kv22y3ap6.j reads it: the keys and scalar entries
+    /// around it and the position of each sequence item around it.
+    Above,
 }
 
 /// Every stretch `shape_in_span` reads for the span `start..end` beyond the span, outer first,
@@ -3096,7 +4278,18 @@ pub fn read_stretches(
         .map(|stretch| (Read::Prefix, stretch))
         .collect();
     out.extend(attributes.into_iter().map(|attr| (Read::Attribute, attr)));
+    let above = above_stretches(lang, tree, (start, end));
+    out.extend(above.into_iter().map(|stretch| (Read::Above, stretch)));
     out
+}
+
+/// The stretches above a span that its pin reads, as `Read::Above` names them: none outside
+/// YAML.
+pub fn above_stretches(lang: &LangSpec, tree: &Tree, extent: (usize, usize)) -> Vec<Stretch> {
+    match lang.id {
+        "yaml" => yaml_stretches(tree, extent),
+        _ => Vec::new(),
+    }
 }
 
 /// The Rust attributes that govern the extent from outside it, outer first: a `cfg` on the
@@ -3266,9 +4459,14 @@ fn local_numbers(
     ranges: &[Range<'_>],
     binders: &[Range<'_>],
 ) -> HashMap<usize, String> {
-    // § k6rfj5k37.d@na44j
+    // § k6rfj5k37.d@4m2b0
     let extent = Extent { ranges };
-    let all: Vec<Range<'_>> = ranges.iter().chain(binders).copied().collect();
+    // A span nested in the extent is cut out of what it writes, but the locals it binds are
+    // still numbered in place, so a read of one in the extent survives a rename and a rebind
+    // to another of them still moves.
+    let unpunched: Vec<Range<'_>> = ranges.iter().map(|&(s, e, _)| (s, e, &[][..])).collect();
+    let whole = Extent { ranges: &unpunched };
+    let all: Vec<Range<'_>> = unpunched.iter().chain(binders).copied().collect();
     let wide = Extent { ranges: &all };
     let (sites, refs) = match lang.scoping {
         Scoping::Free => return HashMap::new(),
@@ -3293,14 +4491,14 @@ fn local_numbers(
         .collect();
     let mut sites: Vec<Site<'_>> = sites
         .into_iter()
-        .filter(|s| extent.holds(s.node) || read.contains(&s.node.id()))
+        .filter(|s| whole.holds(s.node) || read.contains(&s.node.id()))
         .collect();
     sites.sort_by_key(|s| s.node.start_byte());
     // Numbered among the outer sites the extent reads, a read rebound to another such local
     // would write the same number, so a variable no site of the extent binds keeps its text.
     let inner: HashSet<(&str, usize, usize)> = sites
         .iter()
-        .filter(|s| extent.holds(s.node))
+        .filter(|s| whole.holds(s.node))
         .map(|s| (text(s.node), s.from, s.to))
         .collect();
     let mut variables: HashMap<(&str, usize, usize), usize> = HashMap::new();
@@ -3427,7 +4625,7 @@ fn format_captures(text: &str) -> Vec<(usize, usize)> {
 /// byte range: the names the follow index may resolve to a constant. A binding of the same
 /// name in the item shadows the constant, as it does for the shape.
 pub fn free_names(lang: &LangSpec, source: &str, tree: &Tree) -> Vec<(String, usize, usize)> {
-    // § kv22y3ap6.e@gj445
+    // § kv22y3ap6.e@7bs3s
     if !matches!(
         lang.id,
         "rust" | "javascript" | "typescript" | "tsx" | "python"
@@ -3467,30 +4665,36 @@ pub fn free_names(lang: &LangSpec, source: &str, tree: &Tree) -> Vec<(String, us
         let ranges: &[Range<'_>] = &[(item.start_byte(), item.end_byte(), &[])];
         let locals = local_numbers(lang, source, tree, ranges, &[]);
         let extent = Extent { ranges };
-        visit(item, None, Some(root), &extent, &mut |node, field, _| {
-            // The capitalised tag of a JSX element reads the component it names.
-            let tag = node.parent().is_some_and(|p| {
-                matches!(
-                    p.kind(),
-                    "jsx_opening_element" | "jsx_closing_element" | "jsx_self_closing_element"
-                )
-            }) && node
-                .utf8_text(source.as_bytes())
-                .is_ok_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()));
-            let declared = !tag
-                && field.is_some_and(|f| matches!(f, "name" | "macro" | "label" | "attribute"));
-            // A JavaScript shorthand `{ MAX }` reads the name it keys.
-            let read = matches!(node.kind(), "identifier" | "shorthand_property_identifier");
-            // A name a refutable Rust pattern binds may be a constant it matches: read by
-            // name, as a constant is.
-            let matched = lang.id == "rust" && refutable(node);
-            if read && !declared && (matched || !locals.contains_key(&node.id())) {
-                if let Ok(name) = node.utf8_text(source.as_bytes()) {
-                    out.push((name.to_string(), node.start_byte(), node.end_byte()));
+        visit(
+            item,
+            None,
+            Some(root),
+            &extent,
+            &mut |node, field, parent| {
+                // The capitalised tag of a JSX element reads the component it names.
+                let tag = parent.is_some_and(|p| {
+                    matches!(
+                        p.kind(),
+                        "jsx_opening_element" | "jsx_closing_element" | "jsx_self_closing_element"
+                    )
+                }) && node
+                    .utf8_text(source.as_bytes())
+                    .is_ok_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()));
+                let declared = !tag
+                    && field.is_some_and(|f| matches!(f, "name" | "macro" | "label" | "attribute"));
+                // A JavaScript shorthand `{ MAX }` reads the name it keys.
+                let read = matches!(node.kind(), "identifier" | "shorthand_property_identifier");
+                // A name a refutable Rust pattern binds may be a constant it matches: read by
+                // name, as a constant is.
+                let matched = || lang.id == "rust" && refutable(node);
+                if read && !declared && (!locals.contains_key(&node.id()) || matched()) {
+                    if let Ok(name) = node.utf8_text(source.as_bytes()) {
+                        out.push((name.to_string(), node.start_byte(), node.end_byte()));
+                    }
                 }
-            }
-            true
-        });
+                true
+            },
+        );
     }
     out
 }
@@ -3581,7 +4785,10 @@ fn query_locals<'a>(
             "local.scope" => {
                 scopes.insert(capture.node.id());
             }
-            "local.definition" if !defs.iter().any(|d| d.id() == capture.node.id()) => {
+            // § one pyw49tg9j.a@pkhsq
+            "local.definition"
+                if !defs.iter().any(|d| d.id() == capture.node.id()) && !in_type(capture.node) =>
+            {
                 let class = capture.node.parent().is_some_and(|p| {
                     matches!(p.kind(), "class_declaration" | "abstract_class_declaration")
                 });
@@ -3634,6 +4841,12 @@ fn query_locals<'a>(
         })
         .collect();
     (sites, refs)
+}
+
+/// A name inside type syntax, a tuple label or a parameter of a function type, which binds
+/// nothing the code around it reads.
+fn in_type(node: Node<'_>) -> bool {
+    std::iter::successors(node.parent(), |n| n.parent()).any(|n| is_type_syntax(n.kind()))
 }
 
 fn ancestor<'a>(node: Node<'a>, kinds: &[&str]) -> Option<Node<'a>> {
@@ -3874,7 +5087,7 @@ fn python_locals<'a>(
                     .iter()
                     .position(|p| p.kind() == "positional_separator");
                 for (at, param) in params.into_iter().enumerate() {
-                    // § k6rfj5k37.d@k97cf
+                    // § k6rfj5k37.d@eqtez
                     // A caller may bind a parameter by its name, so the name is part of the
                     // signature: only one before `/`, or a `*args` or `**kwargs`, is numbered.
                     let splat = |n: Node<'_>| {
@@ -4031,7 +5244,7 @@ fn is_python_reference(field: Option<&str>, parent: Option<Node<'_>>) -> bool {
 /// stream. The token names no address: a remint of the nested law moves no pin of another.
 /// A hole only the close of the span follows is dropped once the walk ends.
 fn hole(walk: &mut Walk<'_>, at: usize) {
-    // § rr512n5e2.c@518dg
+    // § rr512n5e2.c@aqhvp
     if !std::mem::replace(&mut walk.holes[at], true) {
         walk.out.push("hole".to_string());
     }
@@ -4073,7 +5286,7 @@ pub(crate) fn line_to_byte(source: &str, line: usize) -> Option<usize> {
 }
 
 pub(crate) fn encode_digest(serialized: &str) -> String {
-    // § d1bc2zca5.b@wk7bj
+    // § d1bc2zca5.b@ycapx
     use blake3::Hasher;
     const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
     let mut hasher = Hasher::new();
@@ -4097,6 +5310,29 @@ mod lang_contracts {
     //! Each submodule documents comment forms, marker wrappers, and span root AST kinds.
 
     use super::*;
+
+    #[test]
+    fn a_conflict_marker_is_seven_signs_then_a_label_or_the_line_end() {
+        for line in [
+            "<<<<<<< HEAD",
+            "<<<<<<<",
+            "|||||||  base",
+            "=======",
+            "=======\r",
+            ">>>>>>> feat\nx",
+        ] {
+            assert!(is_conflict_marker(line), "{line:?}");
+        }
+        for line in [
+            "========",
+            "<<<<<<<<",
+            " =======",
+            ">>>>>>>x",
+            "a <<<<<<< b",
+        ] {
+            assert!(!is_conflict_marker(line), "{line:?}");
+        }
+    }
 
     fn assert_comment_invariant(lang: &LangSpec, clean: &str, commented: &str, marker_line: usize) {
         let a = mint_span_digest(lang, clean, marker_line, &[]).expect("clean digest");
@@ -4314,6 +5550,36 @@ mod lang_contracts {
             let src = "resource \"a\" \"b\" {\n  x = 1\n}\n";
             let commented = "resource \"a\" \"b\" {\n  # line\n  x = 1\n}\n";
             assert_comment_invariant(&HCL, src, commented, 1);
+        }
+    }
+
+    mod yaml {
+        //! Wrappers: `#`.
+        //! Comments skipped: `comment`.
+        //! Spans: the mapping entry or sequence item below the marker.
+        use super::*;
+
+        #[test]
+        fn contract() {
+            let src = "# pin\na:\n  b: 1\n";
+            let commented = "# pin\na:\n  # line\n  b:   1 # trailing\n";
+            assert_comment_invariant(&YAML, src, commented, 1);
+            assert_whitespace_invariant(&YAML, src, commented, 1);
+        }
+    }
+
+    mod cedar {
+        //! Wrappers: `//`.
+        //! Comments skipped: `comment`.
+        //! Span roots: `policy`, `condition`, and a policy below a marker no policy holds.
+        use super::*;
+
+        #[test]
+        fn contract() {
+            let src = "// pin\npermit (principal, action, resource)\nwhen { context.a };\n";
+            let commented = "// pin\npermit (principal, action, resource)\nwhen {\n  // line\n  context.a // trailing\n};\n";
+            assert_comment_invariant(&CEDAR, src, commented, 1);
+            assert_whitespace_invariant(&CEDAR, src, commented, 1);
         }
     }
 

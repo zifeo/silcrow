@@ -339,6 +339,50 @@ fn a_tagged_template_with_type_arguments_parses_and_its_types_are_technical() {
 }
 
 #[test]
+fn a_tagged_template_with_an_object_type_argument_parses() {
+    let f = |args: &str, id: &str| {
+        format!("function f(sql: Q) {{\n  // pin\n  return sql<{args}>`select a, b from t where id = ${{{id}}}`;\n}}\n")
+    };
+    for args in [
+        "{ a: number; b: string }",
+        "{ a: number, b: { c: string; d?: Array<number> } }",
+        "{ a: (x: number) => string; b: 'x' | \"y\" }",
+        "Array<{ a: number; b: string }>",
+    ] {
+        for lang in [&TYPESCRIPT, &TSX] {
+            let src = f(args, "1");
+            assert!(!parse(lang, &src).unwrap().root_node().has_error(), "{src}");
+            stays(lang, &src, &f("Row", "1"), 2);
+            moves(lang, &src, &f(args, "2"), 2);
+        }
+    }
+    let cmp = "function f(a: number, b: { c: number }) {\n  // pin\n  if (a < b.c) { g(); }\n  return h(a > b.c ? `x` : `y`);\n}\n";
+    assert!(!parse(&TYPESCRIPT, cmp).unwrap().root_node().has_error());
+    moves(
+        &TYPESCRIPT,
+        cmp,
+        &cmp.replace("if (a < b.c) { g(); }", "if (a < b.c) { k(); }"),
+        2,
+    );
+}
+
+/// A known false reading, a stated limit: a comparison whose `<` follows a name at once and
+/// whose `>` frames text a type argument may hold before a template reads as a tagged template
+/// with type arguments, whose blanked bytes the shape erases.
+#[test]
+fn a_comparison_framing_a_template_reads_as_type_arguments() {
+    let src = "function f() {\n  // pin\n  return a<b ? {x} : y > `t`;\n}\n";
+    assert!(!parse(&TYPESCRIPT, src).unwrap().root_node().has_error());
+    stays(
+        &TYPESCRIPT,
+        src,
+        &src.replace("b ? {x} : y", "c ? {z} : w"),
+        2,
+    );
+    moves(&TYPESCRIPT, src, &src.replace("`t`", "`u`"), 2);
+}
+
+#[test]
 fn a_comparison_before_a_parenthesis_keeps_its_operators() {
     let src = "function f(a: number, b: number) {\n  // pin\n  return a < b && b > (a + 1);\n}\n";
     assert!(!parse(&TYPESCRIPT, src).unwrap().root_node().has_error());
@@ -348,6 +392,54 @@ fn a_comparison_before_a_parenthesis_keeps_its_operators() {
         pair(&TYPESCRIPT, src, 2).shape,
         pair(&TYPESCRIPT, swapped, 2).shape
     );
+}
+
+#[test]
+fn a_labelled_tuple_type_parses_in_every_position() {
+    let forms = [
+        "function f(p: [a: string, b?: number, ...rest: boolean[]]): [x: number, y?: string] {\n  // pin\n  return g(p);\n}\n",
+        "function f<T extends [a: string, ...b: number[]]>(t: T): Promise<[ok: boolean]> {\n  // pin\n  return g(t);\n}\n",
+        "function f() {\n  // pin\n  const m = new Map<string, [k: string, v?: number]>();\n  const [s] = useState<[a: number, b?: string]>([1]);\n  return g<[first: string, ...more: number[]]>(m, s) as [r: number];\n}\n",
+        "const f = <T,>(x: [a: T, ...b: T[]]): [c: T] => {\n  // pin\n  return g(x) satisfies [d: T];\n};\n",
+        "class C {\n  p: [a: string] = [\"x\"];\n  m(...args: [a: string, b?: number]): void {\n    // pin\n    g(args);\n  }\n}\n",
+        "function f(sql: Q) {\n  // pin\n  return sql<[id: number, name?: string]>`select id, name from t`;\n}\n",
+    ];
+    for lang in [&TYPESCRIPT, &TSX] {
+        for src in forms {
+            let tree = parse(lang, src).unwrap();
+            assert!(!tree.root_node().has_error(), "{}: {src}", lang.id);
+            let marker = src.lines().position(|l| l.contains("// pin")).unwrap() + 1;
+            assert!(
+                mint_span_digests(lang, src, marker, &[]).is_some(),
+                "{}: {src}",
+                lang.id
+            );
+        }
+    }
+}
+
+/// A tuple label or a parameter of a function type names a part of a type and binds nothing: a
+/// body name it spells is free.
+#[test]
+fn a_name_inside_a_type_binds_no_name_of_the_body() {
+    let h = |name: &str| {
+        format!("function f(cb: (x: number, {name}: string) => void) {{\n  // pin\n  return {name}(cb);\n}}\n")
+    };
+    for lang in [&TYPESCRIPT, &TSX] {
+        moves(lang, &h("rest"), &h("other"), 2);
+    }
+    let f = |name: &str| {
+        format!("function f(p: [a: number, b?: number, ...{name}: number[]]) {{\n  // pin\n  return {name}(p);\n}}\n")
+    };
+    for lang in [&TYPESCRIPT, &TSX] {
+        moves(lang, &f("rest"), &f("other"), 2);
+    }
+    let g = |name: &str| {
+        format!("function f(p: [{name}: number, b?: number]): [{name}?: number] {{\n  // pin\n  return {name}(p);\n}}\n")
+    };
+    for lang in [&TYPESCRIPT, &TSX] {
+        moves(lang, &g("rest"), &g("other"), 2);
+    }
 }
 
 #[test]

@@ -76,7 +76,7 @@ fn tree() -> tempfile::TempDir {
 
 fn list(root: &Path, paths: &[&str]) -> Value {
     let mut com = com();
-    com.current_dir(root).arg("list");
+    com.current_dir(root).args(["list", "--json"]);
     for path in paths {
         com.args(["--path", path]);
     }
@@ -212,7 +212,7 @@ fn a_path_resolves_from_the_working_directory() {
     let dir = tree();
     let out = com()
         .current_dir(dir.path().join("src"))
-        .args(["list", "--path", "same.rs:2"])
+        .args(["list", "--json", "--path", "same.rs:2"])
         .assert()
         .success()
         .get_output()
