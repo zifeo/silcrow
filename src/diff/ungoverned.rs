@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{byte_line, path_of, read_worktree, FileMap, Side};
 use crate::parse::Scan;
-use crate::span;
+use crate::{fallback, span, span_lang};
 
 /// One line range of a hunk: its first line and how many lines it holds.
 type Range = (usize, usize);
@@ -88,12 +88,14 @@ pub(super) fn ungoverned(
     worktree: bool,
     keep: impl Fn(&FileHunks) -> bool,
     governed: &[Lines; 2],
+    texts: &FileMap,
+    sides: Option<&[Side; 2]>,
 ) -> Result<Vec<FileHunks>> {
-    // § gtp41g8tf@nrcav
+    // § gtp41g8tf@bxr36
     let mut files = git_hunks(root, base)?;
     if worktree {
         for rel in super::git_lines(root, &["ls-files", "--others", "--exclude-standard"])? {
-            // § r4dndth75.g@9yb3s
+            // § r4dndth75.g@w9fhh
             // Git lists a nested checkout as one entry, and no verb reads behind its `.git`.
             if root.join(&rel).join(".git").exists() {
                 continue;
@@ -101,10 +103,19 @@ pub(super) fn ungoverned(
             files.push(untracked(root, &rel));
         }
     }
+    // § gtp41g8tf.b@ct9de
+    let tests = crate::policy::TestPaths::at(root)?;
+    let rows = test_rows(texts, sides);
+    // § end gtp41g8tf.b
     let mut out = Vec::new();
     for mut file in files.into_iter().filter(|file| keep(file)) {
+        // § one gtp41g8tf.b@9z7je, kwxna1ebv.c@6vdnk
+        if tests.holds(Path::new(&file.path)) {
+            continue;
+        }
         let empty = file.hunks.is_empty();
-        drop_governed(&mut file, governed);
+        let reads = sides_read(&file, texts, &rows);
+        drop_governed(&mut file, governed, &reads);
         let created_or_gone = file.old_path.is_none() || file.new_path.is_none();
         if !file.hunks.is_empty() || file.binary || (empty && created_or_gone) {
             out.push(file);
@@ -114,10 +125,170 @@ pub(super) fn ungoverned(
     Ok(out)
 }
 
-/// Keep of each hunk of `file` only its lines that are not blank and that no governed line of
-/// their side holds, each run of them a hunk of its own.
-fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2]) {
-    // § gtp41g8tf@sgwmp
+/// What each line of one side of a file reads, by 1-based line: its code once comments go and
+/// whitespace runs between tokens collapse, its indentation kept, `None` where that cannot be
+/// shown, and whether Rust code compiled only for tests holds it.
+#[derive(Default)]
+struct Read {
+    code: Vec<Option<String>>,
+    tests: BTreeSet<usize>,
+}
+
+impl Read {
+    /// `tests` the 0-based inclusive rows of the side's test code.
+    fn of(rel: &Path, text: &str, tests: &[(usize, usize)]) -> Self {
+        // § gtp41g8tf.b@ank10
+        let file = span::CodeFile::new(rel.to_path_buf(), text.to_string());
+        let tests = tests
+            .iter()
+            .flat_map(|&(first, last)| first + 1..=last + 1)
+            .collect();
+        let lines: Vec<(usize, &str)> = text
+            .split_inclusive('\n')
+            .scan(0, |at, line| {
+                let start = *at;
+                *at += line.len();
+                Some((start, line))
+            })
+            .collect();
+        // Whitespace inside a literal of a tested grammar is a byte of the program; with no
+        // tested grammar its runs collapse too, as the fallback hashes them.
+        let (comments, literals) = match (file.lang, file.tree()) {
+            (Some(lang), Some(tree)) => (
+                span_lang::comment_ranges(lang, tree),
+                span_lang::literal_ranges(lang, tree),
+            ),
+            (Some(_), None) => {
+                return Self {
+                    code: vec![None; lines.len()],
+                    tests,
+                }
+            }
+            (None, _) => {
+                let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or("?");
+                (fallback::comment_ranges(ext, text), Vec::new())
+            }
+        };
+        let within = |ranges: &[(usize, usize)], at: usize| {
+            ranges.iter().any(|&(start, end)| start <= at && at < end)
+        };
+        let code = lines
+            .iter()
+            .map(|&(start, line)| {
+                let end = start + line.len();
+                // A literal that spans a line break reads its break: no line of it compares alone.
+                let broken = literals
+                    .iter()
+                    .any(|&(from, to)| from < end && start < to && text[from..to].contains('\n'));
+                if broken {
+                    return None;
+                }
+                let mut out = String::new();
+                for (rel, ch) in line.char_indices() {
+                    let at = start + rel;
+                    if within(&comments, at) {
+                        continue;
+                    }
+                    if ch.is_whitespace() && !within(&literals, at) {
+                        if !out.ends_with(' ') {
+                            out.push(' ');
+                        }
+                    } else {
+                        out.push(ch);
+                    }
+                }
+                // Indentation is syntax in Python and YAML, so it stays as written.
+                let code = out.trim();
+                let lead = &line[..line.len() - line.trim_start().len()];
+                Some(match code.is_empty() {
+                    true => String::new(),
+                    false => format!("{lead}{code}"),
+                })
+            })
+            .collect();
+        // § end gtp41g8tf.b
+        Self { code, tests }
+    }
+
+    /// The code of the 1-based lines `first..first + count` that hold some, or `None` when
+    /// a line of them cannot be read so.
+    fn code(&self, (first, count): Range) -> Option<Vec<&str>> {
+        let mut out = Vec::new();
+        for line in first..first + count {
+            let code = self.code.get(line.checked_sub(1)?)?.as_deref()?;
+            if !code.is_empty() {
+                out.push(code);
+            }
+        }
+        Some(out)
+    }
+}
+
+/// The 0-based inclusive rows of Rust code compiled only for tests of each side, by path: read
+/// over every file of the side when the diff read them, so a `mod` item of an untouched file
+/// still makes test code of the file it loads, and over the touched files otherwise.
+type TestRows = [BTreeMap<PathBuf, Vec<(usize, usize)>>; 2];
+
+fn test_rows(texts: &FileMap, sides: Option<&[Side; 2]>) -> TestRows {
+    // § gtp41g8tf.b@ge98c
+    match sides {
+        Some(sides) => sides
+            .each_ref()
+            .map(|side| span::test_rows_of(&side.files.values().collect::<Vec<_>>())),
+        None => [0, 1].map(|at| {
+            let files: Vec<span::CodeFile> = texts
+                .iter()
+                .filter_map(|(path, texts)| {
+                    let text = [&texts.0, &texts.1][at].as_ref()?;
+                    Some(span::CodeFile::new(PathBuf::from(path), text.clone()))
+                })
+                .collect();
+            span::test_rows(&files)
+        }),
+    }
+}
+
+/// What each side of `file` reads, from the texts the comparison holds; a side it does not hold
+/// reads as nothing.
+fn sides_read(file: &FileHunks, files: &FileMap, rows: &TestRows) -> [Read; 2] {
+    let Some((old, new)) = files.get(&file.path) else {
+        return Default::default();
+    };
+    let paths = [&file.old_path, &file.new_path];
+    let mut out: [Read; 2] = Default::default();
+    for (side, text) in [old, new].into_iter().enumerate() {
+        if let (Some(path), Some(text)) = (paths[side], text) {
+            // The comparison point is read under the path the compared side gives the file.
+            let tests = [Path::new(&file.path), Path::new(path)]
+                .iter()
+                .find_map(|p| rows[side].get(*p))
+                .map_or(&[][..], Vec::as_slice);
+            out[side] = Read::of(Path::new(path), text, tests);
+        }
+    }
+    out
+}
+
+/// Whether the two sides of `hunk` read alike, each side whole known to `reads`.
+fn alike(hunk: &Hunk, reads: &[Read; 2]) -> bool {
+    // § gtp41g8tf.b@b92p5
+    fn side(read: &Read, range: Range) -> Option<Vec<&str>> {
+        match range.1 {
+            0 => Some(Vec::new()),
+            _ => read.code(range),
+        }
+    }
+    match (side(&reads[0], hunk.old), side(&reads[1], hunk.new)) {
+        (Some(old), Some(new)) => old == new,
+        _ => false,
+    }
+}
+
+/// Keep of each hunk of `file` only its lines that are not blank, that no governed line of
+/// their side holds and that lie outside test code, each run of them a hunk of its own, and of
+/// those runs the ones whose two sides read otherwise.
+fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2], reads: &[Read; 2]) {
+    // § gtp41g8tf@j89a4
     let empty = BTreeSet::new();
     let old_lines = governed[0].get(&file.path).unwrap_or(&empty);
     let new_lines = governed[1].get(&file.path).unwrap_or(&empty);
@@ -137,8 +308,8 @@ fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2]) {
             // A blank line carries no rule: it neither stands alone nor joins a run.
             let governs = line[1..].trim().is_empty()
                 || match removed {
-                    true => old_lines.contains(&old),
-                    false => new_lines.contains(&new),
+                    true => old_lines.contains(&old) || reads[0].tests.contains(&old),
+                    false => new_lines.contains(&new) || reads[1].tests.contains(&new),
                 };
             if governs {
                 kept.extend(run.take());
@@ -163,6 +334,7 @@ fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2]) {
         }
         kept.extend(run);
     }
+    kept.retain(|hunk| !alike(hunk, reads));
     file.hunks = kept;
 }
 
@@ -462,7 +634,11 @@ mod tests {
                 },
             ],
         };
-        drop_governed(&mut file, &[Lines::new(), Lines::new()]);
+        drop_governed(
+            &mut file,
+            &[Lines::new(), Lines::new()],
+            &Default::default(),
+        );
         let lines: Vec<&[String]> = file.hunks.iter().map(|h| h.lines.as_slice()).collect();
         assert_eq!(lines, [&["+x".to_string()][..], &["+y".to_string()][..]]);
     }
@@ -496,7 +672,7 @@ mod tests {
             |at: &[usize]| Lines::from([("src/a.rs".to_string(), at.iter().copied().collect())]);
         let keep = |governed: [Lines; 2]| {
             let mut kept = file.clone();
-            drop_governed(&mut kept, &governed);
+            drop_governed(&mut kept, &governed, &Default::default());
             kept.hunks
                 .iter()
                 .map(|h| h.lines[0].clone())
@@ -513,7 +689,11 @@ mod tests {
             }],
             ..file.clone()
         };
-        drop_governed(&mut mixed, &[Lines::new(), lines(&[6])]);
+        drop_governed(
+            &mut mixed,
+            &[Lines::new(), lines(&[6])],
+            &Default::default(),
+        );
         let runs: Vec<(Range, Range, usize)> = mixed
             .hunks
             .iter()

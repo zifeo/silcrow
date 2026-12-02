@@ -49,14 +49,14 @@ const HELP_AFTER: &str = "\
 `install` writes the skill pointer, the `AGENTS.md` block and the hooks in this repo, the pointer at `.agents/skills/silcrow/SKILL.md`, \
 and `install --dry-run` reports each one that differs from this binary.";
 
-// § dfkjbzska.d@cjftm
-/// The version `--version` prints, with the hashing scheme of `scheme::PARTS` written as its
-/// trailer, which a test holds equal, so `upgrade` can read the scheme of the binary it installed.
+// § jc61m72fb.d@4yy4t
+/// The version `--version` prints, with the hashing scheme of `scheme::PARTS` written as a block
+/// records it, which a test holds equal, so `upgrade` can read the scheme of the binary it installed.
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    ", hashing scheme 25 rust=26 js=26 python=26 yaml=26 helm=26 toml=26 ini=26 kcl=26"
+    ", hashing scheme 25 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26"
 );
-// § end dfkjbzska.d
+// § end jc61m72fb.d
 
 #[derive(Parser)]
 #[command(
@@ -250,7 +250,7 @@ struct CheckArgs {
 
 #[derive(Parser)]
 struct FixArgs {
-    // § jed5hb8sa.a@q3new
+    // § jed5hb8sa.a@7md7w
     /// After a hashing scheme change, remint the pin digests that held at `HEAD`, or with no
     /// scheme change recorded, every law id that does not hash its sentence
     #[arg(long)]
@@ -285,7 +285,7 @@ struct EjectArgs {
 
 #[derive(Parser)]
 struct UpgradeArgs {
-    /// Install this version (e.g. 0.2.2) instead of the latest
+    /// Install this version (e.g. 0.2.3) instead of the latest
     #[arg(long, value_name = "VERSION")]
     version: Option<String>,
     /// Skip the confirm
@@ -405,7 +405,7 @@ fn run() -> Result<()> {
     let flags = cli.command.as_ref().and_then(Commands::write_flags);
     let flags = flags.unwrap_or_default();
     let mode = WriteMode::resolve(flags.dry_run, flags.write, dev_build());
-    // § g24nqa18j.b@9t3cq
+    // § g24nqa18j.b@fe7pk
     if let Some(Commands::Upgrade(args)) = &cli.command {
         return upgrade::self_upgrade(args.version.as_deref(), args.yes, dev_build());
     }
@@ -741,7 +741,7 @@ fn run_check(
     prefix: bool,
     output: CheckOutput,
 ) -> Result<()> {
-    // § f46qcnawn.a@7646m
+    // § f46qcnawn.a@tkcgc
     let point = check_point(ws, base, output.json)?;
     // § j44p1s9z8.f@jfav5
     let every = ws.local();
@@ -751,22 +751,17 @@ fn run_check(
     };
     // § end j44p1s9z8.f
     let mut report = check::validate(ws, projects, prefix)?;
-    // § dfkjbzska.b@gsaq8
-    let recorded = hook::recorded_scheme_at(&ws.root, "HEAD")?;
+    // § jc61m72fb.b@wk2gr
+    // A block whose scheme does not read fails the check of its project, which names it.
+    let recorded = check::recorded_schemes(&ws.root, projects);
     let several = ws.local().len() > 1;
-    let steps = match recorded {
-        None if report.drifts.len() > report.held && check::has_history(&ws.root) => {
-            Some(check::unrecorded_scheme_steps(several))
-        }
-        recorded => check::scheme_steps(recorded.as_ref(), &scheme::Scheme::binary(), several),
-    };
-    if let Some(steps) = steps {
+    if let Some(steps) = check::scheme_steps(&recorded, &scheme::Scheme::binary(), several) {
         match output.json {
             true => eprint!("{steps}"),
             false => print!("{steps}"),
         }
     }
-    // § end dfkjbzska.b
+    // § end jc61m72fb.b
     if prefix {
         report.errors.extend(hook::stray_markers(ws)?);
     }
@@ -775,7 +770,7 @@ fn run_check(
         report
             .errors
             .extend(check::returned_tokens(projects, base, prefix)?);
-        // § j44p1s9z8.k@yacb4
+        // § j44p1s9z8.k@2wndh
         let (packet, holds, shared) = diff::packet(ws, projects, base)?;
         let review = holds || !report.named.is_empty();
         let packet = match (review, report.named.is_empty()) {
@@ -784,7 +779,7 @@ fn run_check(
             (true, false) => format!("{}{shared}{packet}", check::named_summary(&report.named)),
         };
         if let Some(out) = &output.review_out {
-            // § j44p1s9z8.ka@dy661
+            // § j44p1s9z8.ka@53py6
             std::fs::write(out, &packet).with_context(|| {
                 format!(
                     "cannot write the review packet to `{}`, the file --review-out names",
@@ -793,7 +788,7 @@ fn run_check(
             })?;
         }
         if review {
-            // § gbcb9abtz.b@8902m
+            // § gbcb9abtz.b@7k5xp
             match output.json {
                 true => eprint!("{packet}"),
                 false => print!("{packet}"),
@@ -827,7 +822,7 @@ fn run_check(
     }
     let label = output.filter.as_ref().map(|filter| filter.label.as_str());
     let owned = check::owned(ws, &fork, untagged, &report);
-    // § j7vy53sbp.d@3s0y0
+    // § j7vy53sbp.d@7c7mx
     let closed = match (output.json, point.is_some()) {
         (true, _) => check::print_json(
             &report,
@@ -958,7 +953,7 @@ mod tests {
 
     #[test]
     fn the_version_names_the_hashing_scheme_of_this_binary() {
-        // § dfkjbzska.d@t5zax
+        // § jc61m72fb.d@xaw23
         assert!(
             VERSION.ends_with(&format!(", hashing scheme {}", scheme::Scheme::binary())),
             "{VERSION}"

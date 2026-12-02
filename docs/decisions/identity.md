@@ -108,7 +108,7 @@ A published id is already in other branches, other projects and links nobody con
 
 ## Genealogy
 
-The history of a law lives in git, so it travels with every clone and needs no store to keep in sync. The walk reads the commits that add or remove an id, and follows each remint to the id before it, in both directions. Re-pins and remints of its markers are counted from the same history. A commit counts as a scheme remint only when its patch moves nothing but digests, ids and alias anchors, so a trailer cannot hide a re-pin. Whether the scheme changed in such a commit is read from its trailers, which a person can write by hand ([gyhzk1qye.c](git.md#gyhzk1qye)), so a hand-written trailer on a token-only commit that re-pins a drift is counted as a remint: a known limit. `diff` and a comparing `check` read only the scheme trailer of the history of the comparison point, never a trailer the branch writes.
+The history of a law lives in git, so it travels with every clone and needs no store to keep in sync. The walk reads the commits that add or remove an id, and follows each remint to the id before it, in both directions. Re-pins and remints of its markers are counted from the same history. A commit counts as a scheme remint only when it changes the scheme the block of its project records and its patch moves nothing else but digests, ids and alias anchors. Both are read from the trees, which a forge carries whole through a squash or a rebase, so a rewritten message neither makes nor hides a remint. A token-only commit that re-pins a drift beside a hand edit of the scheme is counted as a remint: a known limit. `diff` and a comparing `check` read the scheme the blocks of the comparison point record, never one the branch writes.
 
 ```
 $ silcrow log j9v4c2lab
@@ -123,7 +123,7 @@ $ silcrow log j9v4c2lab
 
 - (a) The walk follows the law through every remint in both directions, from any id or alias of its lineage. A commit renames a law only when it replaces the head of one id with the head of another.
 
-- (b) `log` counts the re-pins and the remints of every marker of the lineage, and `--verbose` lists each re-pin commit. A commit is a remint only when its patch moves nothing but digests, ids and alias anchors.
+- (b) `log` counts the re-pins and the remints of every marker of the lineage, and `--verbose` lists each re-pin commit. A commit is a remint only when it changes the scheme the block of its project records and its patch moves nothing else but digests, ids and alias anchors.
 
 - (c) A step that is only a scheme remint is hidden unless `--verbose`.
 

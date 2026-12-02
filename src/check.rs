@@ -1338,7 +1338,7 @@ fn drift_reads(
 /// stands, read as `diff` reads a drift: its span first, then the code before it, a followed
 /// callee, an import line, its law or clause text, and a scheme the binary moved. A drift that
 /// commit does not hold, or under which nothing it reads moved, is read since the commit that
-/// wrote its digest when the history last records this binary's scheme, and names every input
+/// wrote its digest when the block records a scheme, and names every input
 /// when that commit holds nothing either. Each message comes with whether the scheme is the
 /// drift's only cause.
 fn drift_messages(
@@ -1348,7 +1348,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<(String, bool)>> {
-    // § z0xqn70bp.a@5fae6
+    // § z0xqn70bp.a@c4vg0
     let fallback = || drifts.iter().map(|d| (d.message(None), false)).collect();
     if drifts.is_empty() {
         return Ok(Vec::new());
@@ -1361,7 +1361,7 @@ fn drift_messages(
     }
     let now = crate::diff::Tree::of(code, follow, &scan.laws);
     let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
-    let recorded = crate::hook::recorded_scheme_at(root, "HEAD")?;
+    let recorded = scheme::recorded_in(root)?;
     let binary = scheme::Scheme::binary();
     let bump = |recorded: Option<&scheme::Scheme>, path: &Path| {
         let moved = recorded?.moved(&binary, &scheme::parts_of(path));
@@ -1399,9 +1399,8 @@ fn drift_messages(
     });
     // A pin under which nothing moved since HEAD drifted before it: a commit that skipped the
     // hooks, or one that reminted the other pins around it. Its cause is what moved since the
-    // commit that wrote its digest, read once per such commit. While the history records
-    // another version of a part a pin reads, that pin drifts, so it reads that part as its cause
-    // instead.
+    // commit that wrote its digest, read once per such commit. While the block records another
+    // version of a part a pin reads, that pin drifts, so it reads that part as its cause instead.
     let mut earlier: BTreeMap<String, crate::diff::Tree> = BTreeMap::new();
     let mut out = Vec::new();
     for (d, found) in drifts.iter().zip(causes) {
@@ -1413,19 +1412,19 @@ fn drift_messages(
             _ => None,
         };
         let written = match &writer {
-            Some(rev) => crate::hook::recorded_scheme_at(root, rev)?,
+            Some(rev) => scheme::recorded_at(root, rev)?,
             None => None,
         };
-        // § z0xqn70bp.f@jhnkv
+        // § z0xqn70bp.f@mq438
         // A merge can bring a digest that a commit wrote under this binary's scheme while the
-        // history of `HEAD` records another: the scheme then moved nothing under it.
+        // block records another: the scheme then moved nothing under it.
         let current = written.is_some() && bump(written.as_ref(), &d.path).is_none();
         // § end z0xqn70bp.f
         let scheme_only = found.is_none() && moved.is_some() && !current;
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
             None if scheme_only => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@8gg8w
+            // § one z0xqn70bp.e@0jr08
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
@@ -1444,11 +1443,16 @@ fn drift_messages(
                         ),
                     };
                     let block = Path::new("AGENTS.md");
+                    // The scheme the block records is read by no pin.
                     let tag = |text: Option<String>| {
                         text.and_then(|text| {
                             let start = text.find("<silcrow")?;
                             let end = text[start..].find('>')?;
-                            Some(text[start..start + end].to_string())
+                            let tag = &text[start..start + end];
+                            Some(match scheme::attr_from_agents(&text, "scheme") {
+                                Some(value) => tag.replacen(&format!(" scheme=\"{value}\""), "", 1),
+                                None => tag.to_string(),
+                            })
                         })
                     };
                     let block_moved = tag(crate::published::blobs_at(root, &rev, &[block.into()])?
@@ -1742,7 +1746,7 @@ fn test_code_markers(
     notes: &walk::Notes,
     report: &mut CheckReport,
 ) {
-    // § xs2e8kj86.k@8zdc7
+    // § xs2e8kj86.k@48dx5
     let rows = span::test_rows(code);
     for file in code {
         if crate::marker::is_markdown(&file.rel)
@@ -3129,33 +3133,80 @@ pub fn named_by_law(named: &[String]) -> Vec<(String, Vec<&String>)> {
     out
 }
 
-/// The steps that move a workspace from the scheme its history records to `binary`, or `None`
-/// when it records none or this one. `several` adds `--all` where a workspace holds more than one
-/// project.
+/// The steps that move each project whose block records another scheme than `binary` to it, or
+/// `None` when none does. `recorded` holds the `AGENTS.md` of each project, relative to the
+/// workspace root, with the scheme its block records. `several` adds `--all` where a workspace
+/// holds more than one project.
 pub fn scheme_steps(
-    recorded: Option<&scheme::Scheme>,
+    recorded: &[(PathBuf, scheme::Scheme)],
     binary: &scheme::Scheme,
     several: bool,
 ) -> Option<String> {
-    // § dfkjbzska.a@68qv5
-    let recorded = recorded.filter(|&recorded| recorded != binary)?;
-    // § dfkjbzska.f@2q6ft
-    let moved = scheme::describe(&recorded.moved_all(binary));
+    // § jc61m72fb.a@r75ab
+    // § jc61m72fb.e@2pn8r
+    let mut groups: Vec<(&scheme::Scheme, Vec<String>)> = Vec::new();
+    for (path, recorded) in recorded.iter().filter(|(_, recorded)| recorded != binary) {
+        let path = format!("`{}`", path.display());
+        match groups.iter_mut().find(|(scheme, _)| *scheme == recorded) {
+            Some((_, paths)) => paths.push(path),
+            None => groups.push((recorded, vec![path])),
+        }
+    }
+    // § end jc61m72fb.e
+    if groups.is_empty() {
+        return None;
+    }
+    // § jc61m72fb.f@053p7
+    let mut moved: Vec<scheme::Move> = Vec::new();
+    for (recorded, _) in &groups {
+        for part in recorded.moved_all(binary) {
+            if !moved.contains(&part) {
+                moved.push(part);
+            }
+        }
+    }
+    let moved = scheme::describe(&moved);
+    // § jc61m72fb.e@xdpje
+    let records: Vec<String> = groups
+        .iter()
+        .map(|(recorded, paths)| {
+            let verb = match paths.len() {
+                1 => "records",
+                _ => "record",
+            };
+            format!(
+                "The Silcrow block of {} {verb} hashing scheme {recorded}",
+                scheme::join_and(paths)
+            )
+        })
+        .collect();
+    // § end jc61m72fb.e
+    let under = match groups.as_slice() {
+        [(recorded, _)] => format!("scheme {recorded}"),
+        _ => "the scheme its block records".to_string(),
+    };
     let all = if several { " --all" } else { "" };
     Some(format!(
-        "The history of HEAD records hashing scheme {recorded}, and this binary hashes with scheme {binary}: the scheme moved for {moved}, so a pin that reads a part that moved and held reads as drifted. Move to scheme {binary} in this order:\n  1. `silcrow fix --remint{all}` rewrites each pin that held under scheme {recorded} and reads a part that moved, and names every other such pin.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`, or with `silcrow accept --drifted{all}` once every drift is read.\n\n"
+        "{}, and this binary hashes with scheme {binary}: the scheme moved for {moved}, so a pin that reads a part that moved and held reads as drifted. Move to scheme {binary} in this order:\n  1. `silcrow fix --remint{all}` rewrites each pin that held under {under} and reads a part that moved, names every other such pin, and records scheme {binary} in the block.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`, or with `silcrow accept --drifted{all}` once every drift is read.\n\n",
+        records.join("; ")
     ))
-    // § end dfkjbzska.f
+    // § end jc61m72fb.f
 }
 
-/// The steps for a workspace whose history records no scheme while more pins drift than hold,
-/// as a scheme change leaves them.
-pub fn unrecorded_scheme_steps(several: bool) -> String {
-    // § dfkjbzska.e@ggmjx
-    let all = if several { " --all" } else { "" };
-    format!(
-        "No commit in the history of HEAD records a hashing scheme, as the hooks do with `Silcrow-Scheme`, and more pins drift than hold, as a scheme change leaves them, so another release may have pinned this project. To move it to this binary's scheme:\n  1. `silcrow fix --remint{all}` rewrites each pin nothing it reads moved since the commit that wrote its digest, and names every other.\n  2. Commit that change alone, before any other edit.\n  3. Read each drift left with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`.\n\n"
-    )
+/// The `AGENTS.md` of each of `projects`, relative to `ws_root`, with the scheme its block
+/// records in the worktree, for each block that records one that reads.
+pub fn recorded_schemes(
+    ws_root: &Path,
+    projects: &[&crate::workspace::ProjectRef],
+) -> Vec<(PathBuf, scheme::Scheme)> {
+    projects
+        .iter()
+        .filter_map(|project| {
+            let recorded = scheme::recorded_in(&project.dir).ok()??;
+            let dir = project.dir.strip_prefix(ws_root).unwrap_or(&project.dir);
+            Some((dir.join("AGENTS.md"), recorded))
+        })
+        .collect()
 }
 
 /// Whether the repository at `root` has a commit.
@@ -3785,10 +3836,11 @@ mod tests {
     #[test]
     fn scheme_steps_name_the_remint_its_commit_and_the_reading_in_order() {
         let s = |value: &str| scheme::Scheme::parse(value).unwrap();
-        let (old, now) = (s("24"), s("25"));
-        assert_eq!(scheme_steps(None, &now, false), None);
-        assert_eq!(scheme_steps(Some(&now), &now, true), None);
-        let one = scheme_steps(Some(&old), &now, false).unwrap();
+        let block = |path: &str, scheme: &str| (PathBuf::from(path), s(scheme));
+        let now = s("25");
+        assert_eq!(scheme_steps(&[], &now, false), None);
+        assert_eq!(scheme_steps(&[block("AGENTS.md", "25")], &now, true), None);
+        let one = scheme_steps(&[block("AGENTS.md", "24")], &now, false).unwrap();
         assert!(
             one.contains("the scheme moved for every part from 24 to 25,"),
             "{one}"
@@ -3798,12 +3850,27 @@ mod tests {
         let read = one.find("`silcrow diff --law <address>`").unwrap();
         assert!(remint < commit && commit < read, "{one}");
         assert!(!one.contains("--all"), "{one}");
-        let parts = scheme_steps(Some(&s("25 md=24 yaml=23")), &s("25 yaml=26"), false).unwrap();
+        let parts = scheme_steps(
+            &[block("AGENTS.md", "25 md=24 yaml=23")],
+            &s("25 yaml=26"),
+            false,
+        )
+        .unwrap();
         assert!(
-            parts.starts_with("The history of HEAD records hashing scheme 25 md=24 yaml=23, and this binary hashes with scheme 25 yaml=26: the scheme moved for md from 24 to 25 and yaml from 23 to 26,"),
+            parts.starts_with("The Silcrow block of `AGENTS.md` records hashing scheme 25 md=24 yaml=23, and this binary hashes with scheme 25 yaml=26: the scheme moved for md from 24 to 25 and yaml from 23 to 26,"),
             "{parts}"
         );
-        let several = scheme_steps(Some(&old), &now, true).unwrap();
+        let several = scheme_steps(
+            &[block("AGENTS.md", "24"), block("lib/AGENTS.md", "25")],
+            &now,
+            true,
+        )
+        .unwrap();
+        assert!(
+            several.starts_with("The Silcrow block of `AGENTS.md` records hashing scheme 24,"),
+            "{several}"
+        );
+        assert!(!several.contains("lib/AGENTS.md"), "{several}");
         assert!(
             several.contains("`silcrow fix --remint --all`"),
             "{several}"
@@ -3811,6 +3878,26 @@ mod tests {
         assert!(
             several.contains("`silcrow accept --drifted --all`"),
             "{several}"
+        );
+        // Blocks that record different schemes are named each with its own, and the moved parts
+        // of all of them once.
+        let mixed = scheme_steps(
+            &[
+                block("AGENTS.md", "24"),
+                block("lib/AGENTS.md", "24"),
+                block("web/AGENTS.md", "25 yaml=24"),
+            ],
+            &s("25 yaml=26"),
+            true,
+        )
+        .unwrap();
+        assert!(
+            mixed.starts_with("The Silcrow block of `AGENTS.md` and `lib/AGENTS.md` record hashing scheme 24; The Silcrow block of `web/AGENTS.md` records hashing scheme 25 yaml=24, and this binary"),
+            "{mixed}"
+        );
+        assert!(
+            mixed.contains("rewrites each pin that held under the scheme its block records"),
+            "{mixed}"
         );
     }
 
@@ -4443,7 +4530,7 @@ const X: u8 = 1;
         std::fs::create_dir_all(dir.path().join("docs/decisions")).unwrap();
         std::fs::write(
             dir.path().join("AGENTS.md"),
-            "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\">\n</silcrow>\n",
+            format!("<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\" scheme=\"{}\">\n</silcrow>\n", scheme::Scheme::binary()),
         )
         .unwrap();
         std::fs::write(

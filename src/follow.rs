@@ -70,6 +70,12 @@ pub fn parse_decl_mark(line: &str) -> Option<DeclMark> {
     }
 }
 
+/// Whether `line` is a marker, a `§ one` list, an end or a follow mark: an annotation of
+/// Silcrow's, not code.
+pub fn is_annotation(line: &str) -> bool {
+    crate::marker::is_pointer_line(line) || mark_payload(line).is_some()
+}
+
 pub fn parse_call_mark(line: &str) -> Option<CallMark> {
     // § jncrstyg1.e@tc8rq
     let payload = mark_payload(line)?;
@@ -455,7 +461,7 @@ impl FollowIndex {
     /// The index, reading the calls of every file when `every` asks, and otherwise only those a
     /// pin reads: both answer alike for every span of the tree.
     fn build(files: &[CodeFile], tests: &TestPaths, every: bool) -> Self {
-        // § d1bc2zca5@twp9x
+        // § d1bc2zca5@a0b5k
         let test_rows = crate::span::test_rows(files);
         let cfg_rows = crate::span::cfg_rows(files);
         let rows = |table: &BTreeMap<PathBuf, Vec<(usize, usize)>>, f: &CodeFile| {
@@ -1059,6 +1065,37 @@ impl FollowIndex {
                 }
             })
             .collect()
+    }
+
+    /// The file, first byte and owner of each function of the project named `name`, a member
+    /// of a class, an `impl` or a trait when `member` holds and any other function when it does
+    /// not, that no marker of its own makes a boundary.
+    pub fn functions_named(
+        &self,
+        name: &str,
+        member: bool,
+    ) -> Vec<(PathBuf, usize, Option<String>)> {
+        // § b97mwqfe3@q5brq
+        self.functions
+            .iter()
+            .filter(|rec| {
+                rec.name == name
+                    && rec.kind == Kind::Function
+                    && rec.member == member
+                    && rec.test.is_none()
+                    && !rec.boundary
+            })
+            .map(|rec| (rec.path.clone(), rec.start, rec.owner.clone()))
+            .collect()
+    }
+
+    /// Whether the call whose name starts at byte `at` of `path` names a local binding of a
+    /// function around it.
+    pub fn calls_local(&self, path: &Path, at: usize) -> bool {
+        // § b97mwqfe3@7mdqg
+        in_file(&self.calls_in, path)
+            .iter()
+            .any(|&i| self.calls[i].name_at == at && self.calls[i].local)
     }
 
     /// The file and the 1-based line of a parse error that may have swallowed a declaration of

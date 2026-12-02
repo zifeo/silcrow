@@ -6,9 +6,9 @@ Silcrow is an overlay on the agent CLI a project already uses, and it replaces n
 
 **§ <a id="yymjgaqr0">yymjgaqr0</a> A project plugs Silcrow in through one block at the top of its `AGENTS.md`, and the rest of the file is the project's to edit.**
 
-- (a) The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the whole configuration of the project: `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers` and `note-words`.
+- (a) The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the whole configuration of the project, `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers` and `note-words`, then `scheme`, the hashing scheme its pins were written in.
 
-- (b) `install` writes all seven attributes in the block, keeping every value it finds and writing the default of each one the block omits.
+- (b) `install` writes the seven attributes of the configuration in the block, keeping every value it finds and writing the default of each one the block omits.
 
 - (c) When the block names no `default-branch`, `install` writes it from `origin/HEAD`, else from the current branch.
 
@@ -20,7 +20,7 @@ Silcrow is an overlay on the agent CLI a project already uses, and it replaces n
 
 - (g) A block that a commit holds is read in the names and values it was written in.
 
-- (h) The block of the tree writes each of the seven attributes, and `check` fails one it omits, naming each and `install`, which writes them.
+- (h) The block of the tree writes each of the seven attributes of the configuration, and `check` fails one it omits, naming each and `install`, which writes them.
 
 - (i) `install` fails on a block whose attributes `check` fails, an attribute it does not know or a value it cannot read, naming each unknown attribute as `check` does, and writes no file.
 
@@ -82,6 +82,8 @@ An adoption that checks its own work finds what it already believes: a writer th
 
 - (d) A later round reads only what the last fix touched, and the review stops when a round confirms nothing new, or at a cap on rounds.
 
+- (e) A finder judges, from the placement lines the packet shows under each new or moved pin and in its placement item, whether each marker sits on the code that decides its clause.
+
 A reviewer asked to find problems always finds some, and a judge drifts toward a view it was told. The finder therefore cites a line and a clause a verifier can check without reading its argument, a finding no verifier confirms never reaches the author, and holding is an answer. A loop with no cap on its rounds does not converge, and a round that confirms nothing new is the sign it is done.
 
 Silcrow manages only its own hooks. A hook another tool wrote may run Silcrow through a line its owner added, and nothing Silcrow can read says whether it does, so `check --all` in CI is the gate. A global git template often holds a `pre-commit` that `git init` copied into every repository, which no one in this repository wrote: overwriting it would still be silent, so `install` names it as that copy and leaves the choice to the person.
@@ -101,6 +103,10 @@ Silcrow manages only its own hooks. A hook another tool wrote may run Silcrow th
 - (f) While a hook manager runs the hooks, `install` writes no hook and fails, naming the manager and, for each hook Silcrow does not run, the line `silcrow hook <event> "$@"` to add to it, and `install --dry-run` and `check` name the same.
 
   - (fa) A hook manager runs the hooks while `core.hooksPath` is set, while the git config holds a `hook.*` entry, or while a file of the hooks directory is one that hk, husky, lefthook or pre-commit wrote and not the copy of the git template.
+
+- (g) `install` deletes the `commit-msg` hook an older release of Silcrow wrote, an event this binary runs none of. Until then `check` names that hook, and `silcrow hook commit-msg` names `install` on stderr and lets the commit through.
+
+A binary upgraded before `install` runs meets the `commit-msg` script an older release wrote to record the hashing scheme, which the `AGENTS.md` block records now. Failing every commit on it would teach `--no-verify`, which skips every hook, so the script names `install` and passes.
 
 A manager's configuration file in the tree says how its hooks would run once installed, not that they run: the pre-commit framework is often configured for CI alone, with Silcrow's own scripts in the hooks directory. A manager runs the hooks once its install wrote them, as files of the hooks directory or as git config entries, or pointed git elsewhere. A pre-commit shim that `git init` copied from a global template into every repository is that copy, which (c) names with the choice to delete it.
 

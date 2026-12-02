@@ -91,7 +91,7 @@ pub fn write_file(root: &Path, path: &Path, old: &str, body: &str, dry_run: bool
     Ok(())
 }
 
-// § yymjgaqr0.a@t2k52
+// § yymjgaqr0.a@jche9
 const OPEN_TAG: &str = "<silcrow";
 const CLOSE_TAG: &str = "</silcrow>";
 // § end yymjgaqr0.a
@@ -111,7 +111,7 @@ pub struct Drift {
 
 /// The `AGENTS.md` block of one project, when it differs. Reads and writes nothing else.
 pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
-    // § fgbh1bkcj@d6tqr
+    // § fgbh1bkcj@5cs0g
     let Some(branch) = default_branch_attr(project) else {
         return Ok(Some(Drift {
             path: project.join("AGENTS.md"),
@@ -121,13 +121,15 @@ pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
             manager: None,
         }));
     };
-    Ok(agents_restore(project, &branch)?.map(|(path, _)| Drift {
-        path,
-        versioned: true,
-        add: None,
-        install_in: None,
-        manager: None,
-    }))
+    Ok(
+        agents_restore(project, &branch, false)?.map(|(path, _)| Drift {
+            path,
+            versioned: true,
+            add: None,
+            install_in: None,
+            manager: None,
+        }),
+    )
 }
 
 fn default_branch_attr(project: &Path) -> Option<String> {
@@ -137,7 +139,7 @@ fn default_branch_attr(project: &Path) -> Option<String> {
 
 /// How a drifted component reads: absent, or present and different.
 pub fn drift_label(d: &Drift) -> String {
-    // § fgbh1bkcj.e@77b4f
+    // § fgbh1bkcj.e@7n3z6
     if let Some(line) = &d.add {
         let root = d.path.parent().unwrap_or(&d.path);
         match crate::hook::foreign_origin(root, &d.path) {
@@ -150,6 +152,12 @@ pub fn drift_label(d: &Drift) -> String {
                 d.path.display()
             ),
         }
+    } else if !d.versioned && crate::hook::is_retired(&d.path) {
+        // § hqv22s05t.g@g062n
+        format!(
+            "{} is a hook an older release of Silcrow wrote for an event this binary runs none of",
+            d.path.display()
+        )
     } else if d.path.exists() {
         format!("{} differs from this binary", d.path.display())
     } else {
@@ -207,13 +215,14 @@ pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
         ),
     };
     for (path, add) in hooks {
-        // § hqv22s05t.f@e29nt
+        // § hqv22s05t.f@s6xem
         let event = path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         let manager = manager
             .clone()
+            .filter(|_| !crate::hook::is_retired(&path))
             .map(|m| (m, crate::hook::call_line(ws_root, event)));
         out.push(Drift {
             path,
@@ -268,20 +277,24 @@ pub fn report_drift(ws_root: &Path, project: Option<&Path>) -> Result<()> {
 
 /// The `AGENTS.md` block and the git hooks, written by `silcrow install`.
 pub fn install_block_and_hooks(ws_root: &Path, project: &Path, dry_run: bool) -> Result<()> {
-    // § ave4h4m3g.b@4mt3v
+    // § ave4h4m3g.b@e53ez
     // § yymjgaqr0.c@jtgg5
     let branch = match default_branch_attr(project) {
         Some(branch) => branch,
         None => crate::published::default_branch(ws_root)?,
     };
     // § end yymjgaqr0.c
+    // A `.git` that names no git directory fails here with its own cause, before the walk that
+    // looks for a pin would fail on it inside git.
+    crate::hook::hooks_dir(ws_root)?;
     ensure_agents(ws_root, project, &branch, dry_run)?;
     crate::hook::install(ws_root, dry_run)
 }
 
-/// The path and the text `AGENTS.md` should hold, when it differs.
-fn agents_restore(root: &Path, branch: &str) -> Result<Option<(PathBuf, String)>> {
-    // § yymjgaqr0.b@4g1z4
+/// The path and the text `AGENTS.md` should hold, when it differs. `record` writes this binary's
+/// scheme in a block that records none while the project holds no pin, which no scheme wrote.
+fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(PathBuf, String)>> {
+    // § yymjgaqr0.b@vzfwa
     let path = root.join("AGENTS.md");
     let notes = agents_notes(&path);
     let policy = match crate::policy::ProjectPolicy::from_root(root) {
@@ -289,7 +302,16 @@ fn agents_restore(root: &Path, branch: &str) -> Result<Option<(PathBuf, String)>
         Err(_) if path.is_file() => return Ok(None),
         Err(_) => crate::policy::ProjectPolicy::defaults(),
     };
-    let canonical = canonical_block(&notes, branch, &policy);
+    // § sz5rb62rg.b@ww55x
+    let found =
+        read_if_present(&path)?.and_then(|text| crate::scheme::attr_from_agents(&text, "scheme"));
+    let scheme = match found {
+        Some(found) => Some(found),
+        None if record && !holds_a_pin(root)? => Some(crate::scheme::Scheme::binary().to_string()),
+        None => None,
+    };
+    // § end sz5rb62rg.b
+    let canonical = canonical_block(&notes, branch, &policy, scheme.as_deref());
     if !path.is_file() {
         return Ok(Some((path, format!("{canonical}\n"))));
     }
@@ -298,7 +320,7 @@ fn agents_restore(root: &Path, branch: &str) -> Result<Option<(PathBuf, String)>
 }
 
 fn ensure_agents(ws_root: &Path, root: &Path, branch: &str, dry_run: bool) -> Result<()> {
-    let Some((path, restored)) = agents_restore(root, branch)? else {
+    let Some((path, restored)) = agents_restore(root, branch, true)? else {
         return Ok(());
     };
     let old = read_if_present(&path)?.unwrap_or_default();
@@ -375,9 +397,31 @@ const PRINCIPLES: &str = "Engineering principles:\n\
     - Verifiability: prefer deterministic behavior that can be checked directly, leave a test for new non-trivial logic, and name what was skipped or left unchecked.\n\
     - Order: make it work, then make it right, then make it fast only when a measured need or a law demands it.\n";
 
-/// The block for `policy`, with every attribute written: one the block omits at its default.
-fn canonical_block(notes: &str, branch: &str, policy: &crate::policy::ProjectPolicy) -> String {
-    // § yymjgaqr0.d@vxcj7
+/// Whether a file of the project at `root` holds a pin, a marker with a digest.
+fn holds_a_pin(root: &Path) -> Result<bool> {
+    for path in crate::walk::code_files(root)? {
+        let text = std::fs::read_to_string(&path)?;
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        let rows = crate::span::marker_rows(rel, &text, None);
+        if rows
+            .iter()
+            .any(|row| row.markers.iter().any(|marker| marker.digest.is_some()))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The block for `policy`, with every attribute written: one the block omits at its default,
+/// and the hashing scheme it records, which has none.
+fn canonical_block(
+    notes: &str,
+    branch: &str,
+    policy: &crate::policy::ProjectPolicy,
+    scheme: Option<&str>,
+) -> String {
+    // § yymjgaqr0.d@sgrgw
     let (tests, words) = (policy.tests_attr(), policy.note_words_attr());
     let duties: String = [
         ("code", policy.code_attr()),
@@ -388,6 +432,7 @@ fn canonical_block(notes: &str, branch: &str, policy: &crate::policy::ProjectPol
     ]
     .into_iter()
     .map(|(attr, value)| format!(" {attr}=\"{value}\""))
+    .chain(scheme.map(|scheme| format!(" scheme=\"{scheme}\"")))
     .collect();
     format!(
         "<silcrow notes=\"{notes}\" default-branch=\"{branch}\"{duties}>\n\
@@ -406,18 +451,59 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         ensure_agents(dir.path(), dir.path(), "main", false).unwrap();
         let text = std::fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
+        let binary = crate::scheme::Scheme::binary().to_string();
         assert!(block_is_well_formed(
             &text,
             &canonical_block(
                 crate::walk::DEFAULT_NOTES,
                 "main",
                 &crate::policy::ProjectPolicy::defaults(),
+                Some(&binary),
             )
         ));
         assert!(
-            text.starts_with("<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\">"),
+            text.starts_with(&format!("<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\" scheme=\"{binary}\">")),
             "{text}"
         );
+    }
+
+    /// `install` records this binary's scheme only where no pin was written under any scheme,
+    /// and keeps the scheme a block records.
+    #[test]
+    fn install_records_the_scheme_only_for_a_project_with_no_pin() {
+        let dir = tempfile::tempdir().unwrap();
+        let block = "<silcrow notes=\"docs/decisions/**/*.md\">\nx\n</silcrow>\n";
+        std::fs::write(dir.path().join("AGENTS.md"), block).unwrap();
+        std::fs::write(
+            dir.path().join("a.rs"),
+            "fn f() {\n    // § abcdefgh1\n    go();\n}\n",
+        )
+        .unwrap();
+        let (_, text) = agents_restore(dir.path(), "main", true).unwrap().unwrap();
+        let binary = crate::scheme::Scheme::binary();
+        assert_eq!(
+            crate::scheme::recorded(&text).unwrap(),
+            Some(binary.clone())
+        );
+        let (_, probed) = agents_restore(dir.path(), "main", false).unwrap().unwrap();
+        assert_eq!(crate::scheme::recorded(&probed).unwrap(), None);
+        crate::walk::forget();
+        std::fs::write(
+            dir.path().join("a.rs"),
+            "fn f() {\n    // § abcdefgh1@aaaaa\n    go();\n}\n",
+        )
+        .unwrap();
+        let (_, text) = agents_restore(dir.path(), "main", true).unwrap().unwrap();
+        assert_eq!(crate::scheme::recorded(&text).unwrap(), None);
+        let older = block.replace("\">", "\" scheme=\"24\">");
+        std::fs::write(dir.path().join("AGENTS.md"), older).unwrap();
+        let (_, text) = agents_restore(dir.path(), "main", true).unwrap().unwrap();
+        assert!(
+            text.contains(" note-words=\"error:3000\" scheme=\"24\">"),
+            "{text}"
+        );
+        std::fs::write(dir.path().join("AGENTS.md"), &text).unwrap();
+        assert_eq!(agents_restore(dir.path(), "main", true).unwrap(), None);
     }
 
     #[test]
@@ -425,13 +511,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let block = "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"spec/**\">\nx\n</silcrow>\n";
         std::fs::write(dir.path().join("AGENTS.md"), block).unwrap();
-        let (_, text) = agents_restore(dir.path(), "main").unwrap().unwrap();
+        let (_, text) = agents_restore(dir.path(), "main", false).unwrap().unwrap();
         assert!(
             text.contains(" docs=\"\" tests=\"spec/**\" test-markers=\"error\""),
             "{text}"
         );
         std::fs::write(dir.path().join("AGENTS.md"), &text).unwrap();
-        assert_eq!(agents_restore(dir.path(), "main").unwrap(), None);
+        assert_eq!(agents_restore(dir.path(), "main", false).unwrap(), None);
     }
 
     #[test]
@@ -439,13 +525,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let block = "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" docs=\"\" test-markers=\"warn\">\nx\n</silcrow>\n";
         std::fs::write(dir.path().join("AGENTS.md"), block).unwrap();
-        let (_, text) = agents_restore(dir.path(), "main").unwrap().unwrap();
+        let (_, text) = agents_restore(dir.path(), "main", false).unwrap().unwrap();
         assert!(
             text.starts_with("<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"warn\" note-words=\"error:3000\">"),
             "{text}"
         );
         std::fs::write(dir.path().join("AGENTS.md"), &text).unwrap();
-        assert_eq!(agents_restore(dir.path(), "main").unwrap(), None);
+        assert_eq!(agents_restore(dir.path(), "main", false).unwrap(), None);
     }
 
     #[test]
@@ -456,7 +542,7 @@ mod tests {
         ] {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join("AGENTS.md"), original).unwrap();
-            assert_eq!(agents_restore(dir.path(), "main").unwrap(), None);
+            assert_eq!(agents_restore(dir.path(), "main", false).unwrap(), None);
         }
     }
 
@@ -468,7 +554,7 @@ mod tests {
             "<silcrow notes=\"docs/**/*.md   !docs/archive/**\">\nx\n</silcrow>\n",
         )
         .unwrap();
-        let (_, text) = agents_restore(dir.path(), "main").unwrap().unwrap();
+        let (_, text) = agents_restore(dir.path(), "main", false).unwrap().unwrap();
         assert!(
             text.starts_with(
                 "<silcrow notes=\"docs/**/*.md !docs/archive/**\" default-branch=\"main\""
@@ -498,6 +584,7 @@ mod tests {
             crate::walk::DEFAULT_NOTES,
             "main",
             &crate::policy::ProjectPolicy::defaults(),
+            Some("25"),
         );
         std::fs::write(dir.path().join("AGENTS.md"), format!("{block}\n")).unwrap();
         assert!(ensure_agents(dir.path(), dir.path(), "main", false).is_ok());

@@ -311,7 +311,7 @@ pub fn require_history(root: &Path) -> Result<()> {
 /// none, whose patch adds a line holding it. A merge combines two trees no digest was written
 /// for, so it never is.
 pub fn written_last(root: &Path, paths: &[PathBuf], pin: &str) -> Result<bool> {
-    // § jed5hb8sa.a@6cccv
+    // § jed5hb8sa.a@pgnkw
     let mut args = vec![
         "--literal-pathspecs".to_string(),
         "log".into(),

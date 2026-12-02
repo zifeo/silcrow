@@ -13,6 +13,7 @@ use crate::span;
 use crate::span_lang;
 use crate::walk;
 
+mod placement;
 mod review;
 mod structure;
 mod ungoverned;
@@ -75,9 +76,9 @@ pub fn packet(
     projects: &[&crate::workspace::ProjectRef],
     base: &str,
 ) -> Result<(String, bool, String)> {
-    // § j44p1s9z8.k@1anp4
+    // § j44p1s9z8.k@7gptt
     let review = gather(ws, projects, true, Some(base.to_string()), &[], false)?;
-    let holds = !review.rules.is_empty() || !review.block.is_empty();
+    let holds = !review.rules.is_empty() || !review.block.is_empty() || !review.placed.is_empty();
     Ok((
         review::review_markdown(&review),
         holds,
@@ -93,7 +94,7 @@ fn gather(
     laws: &[String],
     verbose: bool,
 ) -> Result<review::Review> {
-    // § cme63msgx.b@h5hjv
+    // § cme63msgx.b@hzffw
     let Some(first) = projects.first() else {
         bail!("silcrow diff found no project to read");
     };
@@ -138,14 +139,46 @@ fn gather(
         .collect();
     let mut rules = Vec::new();
     let mut ungoverned = Vec::new();
+    let mut placed = Vec::new();
     for mut piece in pieces {
         ungoverned.append(&mut piece.ungoverned);
+        placed.extend(piece.placed.iter().map(|(change, placement)| {
+            review::Placed {
+                address: qualify(&piece.key, &change.address),
+                path: format!(
+                    "{}{}",
+                    piece.shown,
+                    change.new_path.as_deref().unwrap_or_default()
+                ),
+                lines: change.lines,
+                starts: [
+                    (change.old_path.as_deref(), change.old_text.as_deref(), 0),
+                    (change.new_path.as_deref(), change.new_text.as_deref(), 1),
+                ]
+                .map(|(path, shown, side)| {
+                    path.and_then(|path| piece.files.get(path))
+                        .and_then(|texts| [&texts.0, &texts.1][side].as_deref())
+                        .zip(shown)
+                        .and_then(|(text, shown)| review::opening_line(text, shown))
+                        .unwrap_or(1)
+                }),
+                old: change.old_text.clone(),
+                new: change.new_text.clone(),
+                placement: placement.clone(),
+            }
+        }));
         if piece.changes.is_empty() {
             continue;
         }
         let root = piece.root.as_path();
         let new_rev = diff_ends(root, &base_ref)?.new_rev;
-        let stable = collect_stable_markers(root, new_rev.as_deref(), &piece.changes)?;
+        let listed: Vec<Change> = piece
+            .changes
+            .iter()
+            .chain(piece.placed.iter().map(|(change, _)| change))
+            .cloned()
+            .collect();
+        let stable = collect_stable_markers(root, new_rev.as_deref(), &piece.changes, &listed)?;
         piece.changes.extend(stable);
         piece.changes.sort();
         piece.changes.dedup();
@@ -167,6 +200,7 @@ fn gather(
             &follow,
             &callers,
             &shown,
+            &piece.placements,
         ));
     }
     Ok(review::Review::gather(
@@ -175,6 +209,7 @@ fn gather(
         folded,
         block,
         rules,
+        placed,
         ungoverned,
     ))
 }
@@ -211,6 +246,12 @@ struct Piece {
     /// Every law and clause address either side declares, struck ones included, as the
     /// workspace root reads them.
     declared: BTreeSet<String>,
+    /// What the review shows under each new or moved pin, by its file and its line on the
+    /// compared side, paths in the lists read from the workspace root.
+    placements: placement::Placements,
+    /// The pins that moved only through annotation lines, out of `changes`, as the placement
+    /// item lists them.
+    placed: Vec<placement::Placed>,
 }
 
 fn project_piece(
@@ -220,7 +261,7 @@ fn project_piece(
     laws: &[String],
     verbose: bool,
 ) -> Result<Piece> {
-    // § n4fbh9vd4.d@h61x2
+    // § n4fbh9vd4.d@sspxh
     let root = project.dir.as_path();
     let key = (project.key != ".").then(|| project.key.clone());
     let kept = |change: &Change| {
@@ -252,6 +293,13 @@ fn project_piece(
     changes.dedup();
     let (folded, sides);
     (changes, folded, sides) = sort_markers(ws, root, base_ref, changes, &files, verbose)?;
+    // Paths read from the workspace root, so a nested project's files never read as another's.
+    let shown = shown_prefix(ws, root);
+    let (placements, placed);
+    (changes, placements, placed) = match sides.as_ref() {
+        Some([old_side, new_side]) => placement::sort(changes, &files, old_side, new_side, &shown)?,
+        None => (changes, BTreeMap::new(), Vec::new()),
+    };
     let marked: BTreeSet<String> = changes
         .iter()
         .flat_map(|change| [change.address.clone(), split_address(&change.address).0])
@@ -275,8 +323,6 @@ fn project_piece(
     };
     let owners = Owners::read(ws, root, &ends)?;
     let unread = nested_touched(project, &paths, &owners);
-    // Paths read from the workspace root, so a nested project's files never read as another's.
-    let shown = shown_prefix(ws, root);
     let ungoverned = match laws.is_empty() {
         false => Vec::new(),
         true => {
@@ -304,6 +350,8 @@ fn project_piece(
                 ends.new_rev.is_none(),
                 |file| held.contains(&file.path),
                 &governed,
+                &files,
+                sides.as_ref(),
             )?;
             for file in &mut hunks {
                 for path in [&mut file.old_path, &mut file.new_path]
@@ -329,6 +377,8 @@ fn project_piece(
         block,
         ungoverned,
         declared,
+        placements,
+        placed,
     })
 }
 
@@ -435,8 +485,9 @@ fn collect_stable_markers(
     root: &Path,
     new_rev: Option<&str>,
     changes: &[Change],
+    listed: &[Change],
 ) -> Result<Vec<Change>> {
-    // § yjrm4q97t.a@9hz85
+    // § yjrm4q97t.a@1ghc4
     // A recall is context: the law it names gains no unchanged pin from it.
     let addresses: BTreeSet<String> = changes
         .iter()
@@ -456,7 +507,7 @@ fn collect_stable_markers(
         for row in span::marker_rows(rel, &text, None) {
             for marker in row.markers {
                 let addr = marker.display();
-                if !addresses.contains(&addr) || marker_listed(changes, &addr, &rel_s) {
+                if !addresses.contains(&addr) || marker_listed(listed, &addr, &rel_s) {
                     continue;
                 }
                 let bit = row.line.trim().to_string();
@@ -2056,8 +2107,23 @@ fn review_of(
         key: &None,
         docs: &crate::walk::Patterns::default(),
     };
-    let rules = review::law_entries(changes, files, follow, &Callers::new(), &shown);
-    review::Review::gather("HEAD".into(), Vec::new(), 0, Vec::new(), rules, Vec::new())
+    let rules = review::law_entries(
+        changes,
+        files,
+        follow,
+        &Callers::new(),
+        &shown,
+        &placement::Placements::new(),
+    );
+    review::Review::gather(
+        "HEAD".into(),
+        Vec::new(),
+        0,
+        Vec::new(),
+        rules,
+        Vec::new(),
+        Vec::new(),
+    )
 }
 
 #[cfg(test)]
@@ -2584,7 +2650,7 @@ struct SchemeReads<'a> {
     ends: &'a DiffEnds,
     sides: std::cell::RefCell<[Option<SideTokens>; 2]>,
     files: std::cell::RefCell<BTreeMap<(usize, PathBuf), span::PinTokens>>,
-    /// The scheme the comparison point records, read on first need.
+    /// The scheme the block of the project records at the comparison point, read on first need.
     recorded: std::cell::OnceCell<Option<crate::scheme::Scheme>>,
 }
 
@@ -2701,7 +2767,7 @@ impl<'a> SchemeReads<'a> {
     /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
     /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@0fncb
+        // § n4fbh9vd4.d@ksm47
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -2710,7 +2776,8 @@ impl<'a> SchemeReads<'a> {
             return Ok(false);
         };
         if self.recorded.get().is_none() {
-            let read = crate::hook::recorded_scheme_at(self.ws_root, &self.ends.old_rev)?;
+            let dir = self.ws_root.join(&self.root_rel);
+            let read = crate::scheme::recorded_at(&dir, &self.ends.old_rev)?;
             let _ = self.recorded.set(read);
         }
         let recorded = self.recorded.get().and_then(Option::as_ref);
@@ -3009,6 +3076,11 @@ pub struct Moved {
     /// Each callee no longer followed only because its one declaration, `name` in `path`, left
     /// the cone of the span's file.
     pub left: Vec<(String, String)>,
+    /// Whether the pin reads a line of code, markers, ends and follow marks aside, that it did
+    /// not read before.
+    pub reads_more: bool,
+    /// The file of the span and of each followed body, on either side.
+    pub files: BTreeSet<String>,
 }
 
 /// For a pin in a file with no tested grammar, which no tree parses: whether its stretch and
@@ -3031,7 +3103,7 @@ pub fn fallback_moved(
 
 /// What moved under the pin of `address` from `old` to `new`.
 pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<Moved> {
-    // § bx4hdwv3s.a@b642q
+    // § bx4hdwv3s.a@wabk6
     let side = |(tree, pin): &(&Tree, PinAt)| {
         span_side(pin.path, pin.text, (Some(pin.line), pin.bit), &tree.side)
     };
@@ -3055,6 +3127,37 @@ pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<
     let above = reads.iter().any(is_above);
     let import = imports(&then) != imports(&now);
     let text = text(old.0) != text(new.0);
+    // § bx4hdwv3s.f@n4a16
+    let code = |side: &SpanSide| {
+        let mut out: BTreeMap<String, usize> = BTreeMap::new();
+        let shown = side.reads.iter().map(|(_, shown, _)| shown.as_str());
+        let bodies = side.callees.iter().map(|(_, _, _, body)| body.as_str());
+        for line in std::iter::once(side.span.as_str())
+            .chain(shown)
+            .chain(bodies)
+            .flat_map(str::lines)
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !crate::follow::is_annotation(line))
+        {
+            *out.entry(line.to_string()).or_default() += 1;
+        }
+        out
+    };
+    let (read_then, read_now) = (code(&then), code(&now));
+    let reads_more = read_now
+        .iter()
+        .any(|(line, n)| read_then.get(line).is_none_or(|was| was < n));
+    let files: BTreeSet<String> = [old.1.path, new.1.path]
+        .into_iter()
+        .map(str::to_string)
+        .chain(
+            then.callees
+                .iter()
+                .chain(&now.callees)
+                .map(|(_, path, _, _)| path.clone()),
+        )
+        .collect();
+    // § end bx4hdwv3s.f
     Ok(Moved {
         span,
         prefix,
@@ -3067,6 +3170,8 @@ pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<
             .into_iter()
             .map(|c| (c.name.clone(), now.left[&c.name].clone()))
             .collect(),
+        reads_more,
+        files,
     })
 }
 
@@ -3274,7 +3379,7 @@ fn read_stretches_of(
     start: usize,
     end: usize,
 ) -> Vec<(span_lang::Read, String, String)> {
-    // § n4fbh9vd4.c@cv1sp
+    // § n4fbh9vd4.c@6d93e
     let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
         return Vec::new();
     };
@@ -3730,8 +3835,15 @@ mod tests {
             old: Some("main".to_string()),
             new: Some("evil".to_string()),
         }];
-        let review =
-            review::Review::gather("HEAD".into(), Vec::new(), 0, rows, Vec::new(), Vec::new());
+        let review = review::Review::gather(
+            "HEAD".into(),
+            Vec::new(),
+            0,
+            rows,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
         let out = review::review_markdown(&review);
         assert!(out.contains("\n## Silcrow block changed\n"), "{out}");
         assert!(out.contains("--- a/AGENTS.md\n"), "{out}");
@@ -4180,10 +4292,18 @@ mod tests {
                 &FollowIndex::default(),
                 &Callers::new(),
                 &shown,
+                &placement::Placements::new(),
             ));
         }
-        let review =
-            review::Review::gather("HEAD".into(), Vec::new(), 0, Vec::new(), rules, Vec::new());
+        let review = review::Review::gather(
+            "HEAD".into(),
+            Vec::new(),
+            0,
+            Vec::new(),
+            rules,
+            Vec::new(),
+            Vec::new(),
+        );
         let diff = review::review_markdown(&review);
         assert_eq!(diff.matches("## § abcdefgh1: new").count(), 1, "{diff}");
         assert_eq!(diff.matches("## § lib:abcdefgh1: new").count(), 1, "{diff}");
@@ -5114,6 +5234,7 @@ fn lade() {{
             "HEAD".into(),
             Vec::new(),
             3,
+            Vec::new(),
             Vec::new(),
             Vec::new(),
             Vec::new(),

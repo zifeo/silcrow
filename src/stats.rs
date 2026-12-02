@@ -431,7 +431,7 @@ fn coverage(
         }
         let zoned = union_stretches(zoned.remove(file.rel.as_path()).unwrap_or_default());
         let read = union_stretches(read.remove(&file.rel).unwrap_or_default());
-        // § kwxna1ebv.c@268vq
+        // § kwxna1ebv.c@3cxnf
         let in_tests = tests.holds(&file.rel);
         let test_rows = file.cfg_test_rows();
         let lang = file.lang.map_or("other", |lang| lang.id);

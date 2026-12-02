@@ -319,7 +319,7 @@ fn install_writes_the_code_and_docs_globs() {
     let agents = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
     assert!(
         agents.starts_with(
-            "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\">\n"
+            &format!("<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\" scheme=\"{}\">\n", common::binary_scheme())
         ),
         "{agents}"
     );
@@ -452,7 +452,10 @@ fn note_words_raises_and_lowers_the_limit() {
     block(dir.path(), " note-words=\"error:3500\"");
     run(dir.path(), &["install", "--write"]).success();
     let agents = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
-    assert!(agents.contains(" note-words=\"error:3500\">"), "{agents}");
+    assert!(
+        agents.contains(" note-words=\"error:3500\" scheme=\""),
+        "{agents}"
+    );
     run(dir.path(), &["check"]).success();
 
     let dir = tree("", "src/fee.rs");
@@ -471,7 +474,8 @@ fn note_words_raises_and_lowers_the_limit() {
 fn block_set(dir: &Path, limit: usize) {
     let agents = fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     let start = agents.find(" note-words=\"").unwrap();
-    let end = start + agents[start..].find("\">").unwrap() + 1;
+    let value = start + " note-words=\"".len();
+    let end = value + agents[value..].find('"').unwrap() + 1;
     let mut text = agents.clone();
     text.replace_range(start..end, &format!(" note-words=\"error:{limit}\""));
     write(dir, "AGENTS.md", &text);
@@ -526,7 +530,7 @@ fn note_words_fails_past_an_error_limit_and_warns_past_a_warn_limit() {
         run(dir.path(), &["install", "--write"]).success();
         let agents = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
         assert!(
-            agents.contains(&format!(" note-words=\"{attr}\">")),
+            agents.contains(&format!(" note-words=\"{attr}\" scheme=\"")),
             "{agents}"
         );
     }

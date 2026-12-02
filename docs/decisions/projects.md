@@ -46,7 +46,7 @@ A name the block carried could collide with another or drift from the tree. The 
 
 ## Test code
 
-A pin reads test code apart from the code it tests: a name in a test reaches the code under test, and a name in that code never reaches a test, so a helper a test declares cannot stand in for the function a law governs. `stats` counts test code apart for the same reason, and the history counts a re-pin with a test when its commit touched the test. Each language already says where its tests sit, by a directory or by a file name, so Silcrow reads that convention, and a project whose tests sit elsewhere names them in its block. One rule serves every reader, so the follow, the coverage and the history never disagree on what a test is.
+A pin reads test code apart from the code it tests: a name in a test reaches the code under test, and a name in that code never reaches a test, so a helper a test declares cannot stand in for the function a law governs. `stats` counts test code apart for the same reason, and the history counts a re-pin with a test when its commit touched the test. Each language already says where its tests sit, by a directory or by a file name, so Silcrow reads that convention, and a project whose tests sit elsewhere names them in its block. One rule serves every reader, so the follow, the coverage, the history and the review never disagree on what a test is.
 
 A marker sits on the code that decides its law. When a test marker paid the code duty everywhere, an adoption zoned a quarter of a host's tests and left the deciding code bare. Yet a host whose core is a compiled module holds a third of its marked laws only in conformance tests, and there a test is the one carrier. So a project admits test markers by its block, [xs2e8kj86.k](contract/markers.md#xs2e8kj86), and by default a marker stays on the deciding code.
 
@@ -56,7 +56,7 @@ A marker sits on the code that decides its law. When a test marker paid the code
 
 - (b) The `tests` list holds patterns read as the `notes` list is, or the word `conventions`, which `install` writes and which names each language's convention. A written list that includes no path fails `check`.
 
-- (c) The follow, the coverage of `stats` and the history of `stats --history` read test code by this one rule.
+- (c) The follow, the coverage of `stats`, the history of `stats --history` and the changes `diff` lists under no law read test code by this one rule.
 
 - (d) In Rust, a function under `#[test]`, or under an attribute whose path ends in `::test`, is test code wherever it sits.
 

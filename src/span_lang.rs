@@ -371,7 +371,7 @@ lang! {
 // § end xs2e8kj86.i
 
 pub static PINNED: &[&LangSpec] = &[
-    // § d1bc2zca5.f@26jq6
+    // § d1bc2zca5.f@hbznc
     &RUST,
     &PYTHON,
     &JAVASCRIPT,
@@ -587,6 +587,22 @@ pub fn literal_ranges(lang: &LangSpec, tree: &Tree) -> Vec<(usize, usize)> {
     out
 }
 
+/// The byte ranges of the comments of `tree`, the ones a pin's shape skips, outermost first.
+pub fn comment_ranges(lang: &LangSpec, tree: &Tree) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        let kind = node.kind();
+        if (lang.skip_kind)(kind) && kind.contains("comment") {
+            out.push((node.start_byte(), node.end_byte()));
+            continue;
+        }
+        stack.extend(node.children(&mut node.walk()));
+    }
+    out.sort();
+    out
+}
+
 /// A string, a heredoc or a template. A quoted or block YAML scalar is one though its kind does
 /// not say so, and a Cedar policy template is code.
 fn is_literal_kind(lang: &LangSpec, kind: &str) -> bool {
@@ -675,7 +691,7 @@ fn shape_with(
     names: &dyn Fn(usize) -> Option<String>,
     callee: bool,
 ) -> String {
-    // § jncrstyg1.f@3h7r9
+    // § jncrstyg1.f@jr24w
     // Bash has no type syntax, and its variables are dynamically scoped, so a rename
     // reaches every callee: no leaf of a Bash span is a local name.
     // § k6rfj5k37.d@qg2s0
@@ -746,11 +762,6 @@ fn shape_with(
             &HashMap::new(),
         );
         out.push_str(&format!("header:{header:?}\n"));
-    }
-    if lang.template && !callee {
-        for (s, e) in helm_bindings(source, (start, end)) {
-            out.push_str(&format!("binding:{:?}\n", lf(&source[s..e])));
-        }
     }
     for part in &around.before {
         out.push_str(&stretch(part));
@@ -2284,66 +2295,6 @@ fn template_actions(source: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// The actions before the span `start..end` of a Helm template that name a variable the span
-/// names, or that another such action names, by its name alone, a binding, an assignment or a
-/// call such as `set` on it, inside the `define` body that holds the span, or outside every
-/// `define` when none does.
-fn helm_bindings(source: &str, (start, end): (usize, usize)) -> Vec<(usize, usize)> {
-    // § kv22y3ap6.ja@3rbv0
-    let variables = |text: &str| -> HashSet<String> {
-        let mut out = HashSet::new();
-        let mut rest = text;
-        while let Some(at) = rest.find('$') {
-            rest = &rest[at + 1..];
-            let name: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if !name.is_empty() {
-                out.insert(name);
-            }
-        }
-        out
-    };
-    // § kv22y3ap6.jb@101a9
-    let bodies = define_bodies(source);
-    let scope = bodies
-        .iter()
-        .copied()
-        .find(|&(from, to)| (from..to).contains(&start));
-    let in_scope = |(s, e): (usize, usize)| match scope {
-        Some((from, _)) => s >= from,
-        None => !bodies.iter().any(|&(from, to)| s >= from && e <= to),
-    };
-    let actions: Vec<(usize, usize)> = template_actions(source)
-        .into_iter()
-        .filter(|&(s, e)| e <= start && in_scope((s, e)))
-        .collect();
-    // § end kv22y3ap6.jb
-    let mut need = variables(&source[start..end]);
-    let mut kept = vec![false; actions.len()];
-    loop {
-        let mut grew = false;
-        for (at, &(s, e)) in actions.iter().enumerate() {
-            let named = variables(&source[s..e]);
-            if !kept[at] && named.iter().any(|v| need.contains(v)) {
-                kept[at] = true;
-                // `$_` discards what `set` returns, and binds no value another action reads.
-                need.extend(named.into_iter().filter(|v| v != "_"));
-                grew = true;
-            }
-        }
-        if !grew {
-            break;
-        }
-    }
-    actions
-        .into_iter()
-        .zip(kept)
-        .filter_map(|(action, kept)| kept.then_some(action))
-        .collect()
-}
-
 /// A Helm template as YAML reads it, each action blanked to the same length, so every node
 /// keeps its bytes: a line that holds only actions opens with `#`, a comment, and an action
 /// beside other text is a run of `x`, a plain scalar. The walk reads each from the source. A
@@ -2355,7 +2306,7 @@ fn untemplate(source: &str) -> Option<String> {
     if actions.is_empty() {
         return None;
     }
-    // § kv22y3ap6.jb@bq5kr
+    // § kv22y3ap6.jb@kfysa
     let opens_document = |at: usize| {
         (at == 0 || source.as_bytes()[at - 1] == b'\n')
             && source.is_char_boundary(at + 5)
@@ -2531,7 +2482,7 @@ fn span_node<'a>(
     tree: &'a Tree,
     marker_line: usize,
 ) -> Option<Node<'a>> {
-    // § d1bc2zca5.f@aswe1
+    // § d1bc2zca5.f@ane4r
     let mut node = node_on_line(lang, source, tree, marker_line)?;
     if let Some(block) = python_leading_block(lang, node) {
         return Some(block);
@@ -4969,8 +4920,7 @@ pub fn read_stretches(
 }
 
 /// The stretches above a span that its pin reads, as `Read::Above` names them: in YAML its path,
-/// in TOML and a systemd unit the header of its table or section, and in a Helm template the
-/// variable bindings it names too.
+/// in TOML and a systemd unit the header of its table or section.
 pub fn above_stretches(
     lang: &LangSpec,
     source: &str,
@@ -4982,13 +4932,6 @@ pub fn above_stretches(
         _ => Vec::new(),
     };
     out.extend(section_header(lang, tree, extent).map(|(s, e)| (s, e, Vec::new())));
-    if lang.template {
-        out.extend(
-            helm_bindings(source, extent)
-                .into_iter()
-                .map(|(s, e)| (s, e, Vec::new())),
-        );
-    }
     out
 }
 
@@ -5410,6 +5353,286 @@ fn label(node: Node<'_>, text: &str, n: usize) -> String {
     } else {
         format!("${n}")
     }
+}
+
+/// The byte where each read stands, later in the unit around the span `start..end` and
+/// outside the span, of a local the span binds, assigns, or calls a method on in a statement of
+/// its own. A language whose locals the shape does not number reads none.
+pub fn uses_after(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    (start, end): (usize, usize),
+    punch: &[(usize, usize)],
+) -> Vec<usize> {
+    // § b97mwqfe3.b@6cq25
+    let Some((from, to)) = prefix(lang, source, tree, (start, end)).unit else {
+        return Vec::new();
+    };
+    if to <= end {
+        return Vec::new();
+    }
+    let ranges = [(from, to, &[][..])];
+    let unit = Extent { ranges: &ranges };
+    let (sites, refs) = match lang.scoping {
+        Scoping::Free => return Vec::new(),
+        Scoping::Query(query) => query_locals(lang, query, source, tree, &unit),
+        Scoping::Rust => rust_locals(source, tree, &unit),
+        Scoping::Python => python_locals(source, tree, &unit),
+    };
+    let text = |n: Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("");
+    let in_span = |n: Node<'_>| {
+        n.start_byte() >= start
+            && n.end_byte() <= end
+            && !punch
+                .iter()
+                .any(|&(s, e)| s <= n.start_byte() && n.end_byte() <= e)
+    };
+    let resolve = |node: Node<'_>| {
+        sites
+            .iter()
+            .filter(|s| text(s.node) == text(node) && s.sees(node.start_byte()))
+            .max_by_key(|s| (s.from, std::cmp::Reverse(s.to)))
+            .map(|s| s.node.id())
+    };
+    let site_ids: HashSet<usize> = sites.iter().map(|s| s.node.id()).collect();
+    let mut written: HashSet<usize> = sites
+        .iter()
+        .filter(|s| in_span(s.node))
+        .map(|s| s.node.id())
+        .collect();
+    written.extend(
+        refs.iter()
+            .filter(|r| in_span(**r) && writes(**r))
+            .filter_map(|r| resolve(*r)),
+    );
+    refs.iter()
+        .filter(|r| r.start_byte() >= end && r.end_byte() <= to && !in_span(**r))
+        .filter(|r| !site_ids.contains(&r.id()))
+        .filter(|r| resolve(**r).is_some_and(|id| written.contains(&id)))
+        .map(|r| r.start_byte())
+        .collect()
+    // § end b97mwqfe3.b
+}
+
+/// Whether a read of a local writes it: the target of an assignment, through its fields or
+/// not, or the value a method is called on in a statement of its own.
+fn writes(node: Node<'_>) -> bool {
+    let mut at = node;
+    while let Some(parent) = at.parent() {
+        let base = match parent.kind() {
+            "field_expression" => parent.child_by_field_name("value"),
+            "member_expression" | "attribute" => parent.child_by_field_name("object"),
+            _ => None,
+        };
+        if base.is_none_or(|b| b.id() != at.id()) {
+            break;
+        }
+        at = parent;
+    }
+    let Some(parent) = at.parent() else {
+        return false;
+    };
+    let assigned = matches!(
+        parent.kind(),
+        "assignment_expression"
+            | "compound_assignment_expr"
+            | "augmented_assignment_expression"
+            | "assignment"
+            | "augmented_assignment"
+    ) && parent
+        .child_by_field_name("left")
+        .is_some_and(|left| left.id() == at.id());
+    let called = at.id() != node.id()
+        && is_call_kind(parent.kind())
+        && parent
+            .child_by_field_name("function")
+            .is_some_and(|f| f.id() == at.id())
+        && parent
+            .parent()
+            .is_some_and(|s| s.kind() == "expression_statement");
+    assigned || called
+}
+
+/// When the span `start..end` reaches the result of the function around it, by a return, a
+/// raise, a throw or a `?` in it, or by holding the last statement of the function's body, the
+/// byte where each call of that function by its name stands in the file, outside the function,
+/// a member's through a value or a type and any other function's by its bare or module path.
+pub fn result_callers(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    (start, end): (usize, usize),
+    punch: &[(usize, usize)],
+) -> Vec<usize> {
+    // § b97mwqfe3@vy5p3
+    let (code_start, code_end) = code_extent(lang, tree, start, end);
+    let root = tree.root_node();
+    let Some(function) =
+        std::iter::successors(root.descendant_for_byte_range(code_start, code_end), |n| {
+            n.parent()
+        })
+        .find(|n| is_function_kind(lang, n.kind()) && n.child_by_field_name("name").is_some())
+    else {
+        return Vec::new();
+    };
+    let Some(name) = function
+        .child_by_field_name("name")
+        .and_then(|n| n.utf8_text(source.as_bytes()).ok())
+    else {
+        return Vec::new();
+    };
+    let held = |n: Node<'_>| {
+        n.start_byte() >= start
+            && n.end_byte() <= end
+            && !punch
+                .iter()
+                .any(|&(s, e)| s <= n.start_byte() && n.end_byte() <= e)
+    };
+    let mut exits = false;
+    let mut stack = vec![function];
+    while let Some(node) = stack.pop() {
+        if node.id() != function.id() && is_function_kind(lang, node.kind()) {
+            continue;
+        }
+        if held(node)
+            && matches!(
+                node.kind(),
+                "return_expression"
+                    | "return_statement"
+                    | "raise_statement"
+                    | "throw_statement"
+                    | "try_expression"
+            )
+        {
+            exits = true;
+            break;
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    let last = body_of(function).and_then(|body| {
+        let mut cursor = body.walk();
+        let last = body
+            .named_children(&mut cursor)
+            .filter(|c| !(lang.skip_kind)(c.kind()))
+            .last();
+        last
+    });
+    if !exits && !last.is_some_and(held) {
+        return Vec::new();
+    }
+    let member = is_member(function);
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if node.id() == function.id() {
+            continue;
+        }
+        let called = called_node(source, node).filter(|(n, reach)| {
+            (*reach != Reach::Free) == member && n.utf8_text(source.as_bytes()).ok() == Some(name)
+        });
+        if is_call_kind(node.kind()) && called.is_some() {
+            out.push(node.start_byte());
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    out.sort_unstable();
+    out
+}
+
+/// How a call reaches the function it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// By a bare name or a module path: a function no class, `impl` or trait holds.
+    Free,
+    /// As a method called on a value: a member of a type the caller does not name.
+    Method,
+    /// Through a path whose last qualifier names a type, `Gate::f()`: a member of that type, of
+    /// the one around the call for `Self`.
+    Typed(String),
+}
+
+/// The last name of the function a call calls, `f` of `f()`, `m.f()` and `a::f()`, when it is a
+/// plain name, and how the call reaches it.
+fn called_node<'t>(source: &str, call: Node<'t>) -> Option<(Node<'t>, Reach)> {
+    let callee = call.child_by_field_name("function")?;
+    let (name, reach) = match callee.kind() {
+        "field_expression" => (callee.child_by_field_name("field")?, Reach::Method),
+        "member_expression" => (callee.child_by_field_name("property")?, Reach::Method),
+        "attribute" => (callee.child_by_field_name("attribute")?, Reach::Method),
+        "scoped_identifier" => {
+            let typed = callee
+                .child_by_field_name("path")
+                .and_then(|p| p.utf8_text(source.as_bytes()).ok())
+                .and_then(|p| p.rsplit("::").next())
+                .filter(|last| last.starts_with(|c: char| c.is_ascii_uppercase()))
+                .map(|last| Reach::Typed(last.to_string()));
+            (
+                callee.child_by_field_name("name")?,
+                typed.unwrap_or(Reach::Free),
+            )
+        }
+        _ => (callee, Reach::Free),
+    };
+    matches!(
+        name.kind(),
+        "identifier" | "field_identifier" | "property_identifier"
+    )
+    .then_some((name, reach))
+}
+
+/// Whether a function sits in a class, an `impl` or a trait, so a call reaches it as a member.
+fn is_member(node: Node<'_>) -> bool {
+    std::iter::successors(node.parent(), |n| n.parent())
+        .take_while(|n| !matches!(n.kind(), "function_item" | "function_definition"))
+        .any(|n| {
+            matches!(
+                n.kind(),
+                "impl_item"
+                    | "trait_item"
+                    | "class_body"
+                    | "class_definition"
+                    | "class_declaration"
+            )
+        })
+}
+
+/// Each call of the span `start..end`, outside every `punch` range, by the last name of the
+/// function it calls, the byte that name starts at and how it reaches it, in order.
+pub fn span_calls(
+    source: &str,
+    tree: &Tree,
+    (start, end): (usize, usize),
+    punch: &[(usize, usize)],
+) -> Vec<(String, usize, Reach)> {
+    // § b97mwqfe3@ht85e
+    let held = |n: Node<'_>| {
+        n.start_byte() >= start
+            && n.end_byte() <= end
+            && !punch
+                .iter()
+                .any(|&(s, e)| s <= n.start_byte() && n.end_byte() <= e)
+    };
+    let mut out = Vec::new();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if node.end_byte() <= start || node.start_byte() >= end {
+            continue;
+        }
+        if held(node) && is_call_kind(node.kind()) {
+            if let Some((name, reach)) = called_node(source, node) {
+                if let Ok(text) = name.utf8_text(source.as_bytes()) {
+                    out.push((text.to_string(), name.start_byte(), reach));
+                }
+            }
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    out.sort_by_key(|(_, at, _)| *at);
+    out
 }
 
 /// A byte range a shape reads, with the nested spans punched out of it.
@@ -6338,3 +6561,63 @@ mod lang_contracts {
 #[cfg(test)]
 #[path = "shape_cases/mod.rs"]
 mod shape_cases;
+
+#[cfg(test)]
+mod placement_reads {
+    use super::*;
+
+    /// The 1-based lines of `bytes` in `source`.
+    fn lines(source: &str, bytes: &[usize]) -> Vec<usize> {
+        bytes
+            .iter()
+            .map(|&b| source[..b].matches('\n').count() + 1)
+            .collect()
+    }
+
+    fn span_of(source: &str, first: &str, last: &str) -> (usize, usize) {
+        let start = source.find(first).unwrap();
+        let end = source.find(last).unwrap() + last.len();
+        (start, end)
+    }
+
+    #[test]
+    fn a_python_binding_is_used_after_its_span_and_a_mutated_list_too() {
+        let lang = lang_for_path(Path::new("a.py")).unwrap();
+        let source = "def pay(amount, account):\n    faults = []\n    limit = account.limit()\n    faults.append(limit)\n    check(amount, limit)\n    other = 3\n    return faults\n";
+        let tree = parse_source(lang, source).unwrap();
+        let span = span_of(source, "limit = account", "append(limit)");
+        let uses = uses_after(lang, source, &tree, span, &[]);
+        assert_eq!(lines(source, &uses), [5, 7]);
+    }
+
+    #[test]
+    fn a_typescript_span_that_returns_names_the_calls_of_its_function_in_its_file() {
+        let lang = lang_for_path(Path::new("a.ts")).unwrap();
+        let source = "function limit(a: number): number {\n  const cap = 5;\n  return a > cap ? cap : a;\n}\nfunction pay(a: number) {\n  return limit(a) + 1;\n}\n";
+        let tree = parse_source(lang, source).unwrap();
+        let span = span_of(source, "return a >", "cap : a;");
+        let callers = result_callers(lang, source, &tree, span, &[]);
+        assert_eq!(lines(source, &callers), [6]);
+        let kept = span_of(source, "const cap", "= 5;");
+        assert!(result_callers(lang, source, &tree, kept, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_rust_span_names_each_call_by_its_last_name() {
+        let lang = lang_for_path(Path::new("a.rs")).unwrap();
+        let source = "fn pay(a: u32, account: &Account) {\n    let limit = account.limit();\n    crate::check::run(a, limit);\n}\n";
+        let tree = parse_source(lang, source).unwrap();
+        let span = span_of(source, "let limit", "limit);");
+        let names: Vec<(String, Reach)> = span_calls(source, &tree, span, &[])
+            .into_iter()
+            .map(|(name, _, reach)| (name, reach))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("limit".to_string(), Reach::Method),
+                ("run".to_string(), Reach::Free)
+            ]
+        );
+    }
+}

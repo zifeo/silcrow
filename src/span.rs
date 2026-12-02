@@ -612,7 +612,12 @@ fn tested_extents(
 /// `cfg_test_rows` names, and the whole of every file a `#[path]` module declared there names,
 /// with the files that file's own `mod` items name in turn.
 pub fn test_rows(files: &[CodeFile]) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
-    // § kwxna1ebv@dpc9v
+    test_rows_of(&files.iter().collect::<Vec<_>>())
+}
+
+/// `test_rows` over files read elsewhere.
+pub fn test_rows_of(files: &[&CodeFile]) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
+    // § kwxna1ebv@qt8xd
     let mut rows: BTreeMap<PathBuf, Vec<(usize, usize)>> = files
         .iter()
         .map(|file| (file.rel.clone(), file.cfg_test_rows()))
@@ -620,10 +625,10 @@ pub fn test_rows(files: &[CodeFile]) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
         .collect();
     // Each whole test file, and whether `#[path]` loaded it, so its children sit beside it.
     let mut queue: Vec<(PathBuf, bool)> = Vec::new();
-    for file in files {
+    for &file in files {
         let gated = rows.get(&file.rel).cloned().unwrap_or_default();
         for (row, name, attr) in mod_files(file) {
-            // § kwxna1ebv.e@8wwya
+            // § kwxna1ebv.e@q8wby
             if gated.iter().any(|&(a, b)| a <= row && row <= b) {
                 queue.extend(mod_candidates(&file.rel, false, &name, attr));
             }
@@ -651,7 +656,7 @@ pub fn cfg_rows(files: &[CodeFile]) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
             }
         }
     }
-    whole_files(files, &mut rows, queue);
+    whole_files(&files.iter().collect::<Vec<_>>(), &mut rows, queue);
     rows
 }
 
@@ -686,11 +691,11 @@ fn mod_candidates(
 
 /// Marks as gated whole the files `queue` names, and the files their own `mod` items name.
 fn whole_files(
-    files: &[CodeFile],
+    files: &[&CodeFile],
     rows: &mut BTreeMap<PathBuf, Vec<(usize, usize)>>,
     mut queue: Vec<(PathBuf, bool)>,
 ) {
-    let by_path: BTreeMap<&Path, &CodeFile> = files.iter().map(|f| (f.rel.as_path(), f)).collect();
+    let by_path: BTreeMap<&Path, &CodeFile> = files.iter().map(|&f| (f.rel.as_path(), f)).collect();
     let mut whole = std::collections::BTreeSet::new();
     while let Some((path, by_attr)) = queue.pop() {
         let Some(file) = by_path.get(path.as_path()) else {
@@ -1464,7 +1469,7 @@ pub fn remint_digests(
     reads_moved: &dyn Fn(&Path) -> bool,
     held_since: &HeldSince<'_>,
 ) -> Result<Remint> {
-    // § d1bc2zca5.f@myjp8
+    // § d1bc2zca5.f@t08ys
     let mut writes = Vec::new();
     let mut drifted = Vec::new();
     let mut reminted = Vec::new();
@@ -1550,7 +1555,7 @@ fn remint_file(
     at_head: &PinTokens,
     held_at_head: &dyn Fn(usize, &str, &str) -> Result<bool>,
 ) -> Result<Reminted> {
-    // § jed5hb8sa.a@m4egy
+    // § jed5hb8sa.a@0ennp
     let was = ranked_pins(head, at_head);
     let mut rewrite = BTreeMap::new();
     let mut held = Vec::new();

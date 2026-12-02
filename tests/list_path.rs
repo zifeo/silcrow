@@ -256,3 +256,80 @@ fn an_edit_of_a_listed_callee_drifts_exactly_the_pins_listed_for_it() {
     assert_eq!(drifts.len(), 1, "{stdout}");
     assert!(drifts[0].contains("src/pay.rs:10"), "{stdout}");
 }
+
+/// Each listed marker as `address: target, target`, ids named as `markers` names them.
+fn targets(list: &Value) -> Vec<String> {
+    let named = markers(list);
+    list["laws"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|law| law["markers"].as_array().unwrap().clone())
+        .zip(named)
+        .map(|(m, named)| {
+            let address = named.split(' ').next().unwrap().to_string();
+            let read: Vec<&str> = m["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t.as_str().unwrap())
+                .collect();
+            format!("{address}: {}", read.join(", "))
+        })
+        .collect()
+}
+
+#[test]
+fn one_call_over_several_lines_names_the_lines_each_pin_reads() {
+    let dir = tree();
+    let out = list(
+        dir.path(),
+        &[
+            "src/pay.rs:18",
+            "src/same.rs:2",
+            "src/pay.rs:8",
+            "src/pay.rs:22",
+        ],
+    );
+    assert_eq!(
+        targets(&out),
+        [
+            "second: src/pay.rs:8",
+            "second.a: src/same.rs:2, src/pay.rs:8",
+            "target: src/pay.rs:18",
+        ]
+    );
+}
+
+#[test]
+fn a_whole_file_target_is_named_by_its_path() {
+    let dir = tree();
+    let out = list(dir.path(), &["src/same.rs"]);
+    assert_eq!(targets(&out), ["second.a: src/same.rs"]);
+}
+
+#[test]
+fn the_text_names_the_targets_only_when_several_were_asked() {
+    let dir = tree();
+    let text = |paths: &[&str]| {
+        let mut com = com();
+        com.current_dir(dir.path()).arg("list");
+        for path in paths {
+            com.args(["--path", path]);
+        }
+        String::from_utf8(com.assert().success().get_output().stdout.clone()).unwrap()
+    };
+    let one = text(&["src/pay.rs:18"]);
+    assert!(!one.contains(" for "), "{one}");
+    let several = text(&["src/pay.rs:18", "src/same.rs:2"]);
+    let target = several
+        .lines()
+        .find(|line| line.contains("src/pay.rs:17"))
+        .unwrap();
+    assert!(target.ends_with("  for src/pay.rs:18"), "{several}");
+    let follows = several
+        .lines()
+        .find(|line| line.trim_start().starts_with("follows "))
+        .unwrap();
+    assert!(follows.ends_with("  for src/same.rs:2"), "{several}");
+}

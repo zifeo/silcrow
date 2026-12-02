@@ -6,7 +6,7 @@
 
 A comparing check names a change for the person who merges, who reads it in the packet. A change it names that `diff` does not show would leave that person nothing to read, so `diff` shows at least what a comparing check names, and every change to a law, a clause, a cite or a marker besides. Nothing deleted disappears unseen: a deletion reads as removed when the comparison point had struck it first, and as deleted when nothing struck it. A remint changes the words of a law and keeps its decision, so it reads as one law whose text changed, under both ids, never as a retirement beside a new law.
 
-A pin that kept its digest can still hide a change: what it reads may have moved under a stable token, or its token may move for nothing but a new hashing scheme. The first is shown so it is read before `accept` takes it. The second folds into one line, since a hundred identical remint patches would bury the one real change, and it folds only when the remint is provable from both sides. When the comparison point records another version of a part of the scheme, this binary cannot read the digests it wrote for the pins that read that part, so those pins count as held there, and one red under its own scheme still folds.
+A pin that kept its digest can still hide a change: what it reads may have moved under a stable token, or its token may move for nothing but a new hashing scheme. The first is shown so it is read before `accept` takes it. The second folds into one line, since a hundred identical remint patches would bury the one real change, and it folds only when the remint is provable from both sides. When the block of the project at the comparison point records another version of a part of the scheme, this binary cannot read the digests it wrote for the pins that read that part, so those pins count as held there, and one red under its own scheme still folds.
 
 **§ <a id="n4fbh9vd4">n4fbh9vd4</a> `silcrow diff` shows every change, against a comparison point, to a law, a clause, a cite or a marker, and at least every change a comparing check names.**
 
@@ -56,13 +56,29 @@ The file is not the unit of the review: the law is. A reviewer, a person or anot
 
 - (b) Within one rank, a law one of whose drifts moved its own span comes before a law whose drifts moved only what its spans read.
 
+## Placement
+
+A marker is a claim, by a person or an agent, of where a decision lives, and review judges that claim ([theory](theory.md), P4). Most of the deciding code a first neutral audit found unread sat beside a marker placed on the wrong code: a `§ one` on a binding whose use decides, a `§ end` before the statement that takes effect, a result its caller words, the same law decided at another site. Telling a deciding line from plumbing takes meaning, so the pin keeps reading what it read, and the review puts beside each new or moved pin the lines that judgement needs, found by name as a pin finds its callees, for the reviewer to judge. Lists are short because attention is the budget (P3). A change that only moves markers, ends and marks keeps every behaviour and still changes what each pin covers, so its pins are read together, once per change, as one placement item.
+
+**§ <a id="b97mwqfe3">b97mwqfe3</a> Under each new or moved pin, the review lists what judging its place needs: the code that left or entered its read, the lines after its span that use what it binds or writes, the callers in its file of a function whose result it reaches, and the calls it follows to no body, with their declarations.**
+
+- (a) A line left or entered a pin's read when both sides hold it and only the pin's read of it changed, and a body when both sides declare it and only the pin's following of it changed.
+
+- (b) A use after the span is a read, later in the function around the span, of a local the span binds, assigns, or calls a method on in a statement of its own, in a language whose locals the shape numbers.
+
+- (c) Each list shows its first five lines, each with its `path:line`, and counts the rest.
+
+- (d) The pins of a change that moved only through marker, `end` and mark lines, under the same text and construct, with every file they read holding the same code on both sides without those lines, fold into one placement item after the laws, each with its address, its place and its lists.
+
 ## Under no law
 
-A change no marker covers is either free of rules or carries a rule nobody declared, and only a reader can tell which. So the review ends with it, and the reader judges whether a rule hides there. A `--law` review reads only the laws it names, so it leaves this section out. An import line that a pin reads is governed by no marker, so its edit is listed here, under no law.
+A change no marker covers is either free of rules or carries a rule nobody declared, and only a reader can tell which. So the review ends with it, and the reader judges whether a rule hides there. A `--law` review reads only the laws it names, so it leaves this section out. An import line that a pin reads is governed by no marker, so its edit is listed here, under no law. A line whose two sides read alike once comments go and whitespace collapses runs as it ran, and test code verifies a behaviour without deciding it: on a blind sample of 30 hunks under no law, 10 were such lines, and none of the 8 that changed a behaviour a law states was.
 
 **§ <a id="gtp41g8tf">gtp41g8tf</a> The review ends with each changed line that no marker covers and no pin reads, so a reviewer sees what no law governs.**
 
 - (a) A marker governs its line and its span, a pin the code it reads beyond its span and each body it follows, and a decision note the lines of its laws, the context between a head and its clauses included, its clauses and its cites.
+
+- (b) A run of changed lines is listed when its two sides read otherwise once comments go and whitespace runs collapse, as [k6rfj5k37.a](contract/normalisation.md#k6rfj5k37) and [k6rfj5k37.e](contract/normalisation.md#k6rfj5k37) read them, and a changed line when it lies outside test code, as [kwxna1ebv](projects.md#kwxna1ebv) reads it.
 
 ## One review
 

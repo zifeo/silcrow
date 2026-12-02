@@ -25,7 +25,7 @@ const TOPICS: &[&str] = &[
 ];
 
 pub fn print(topic: Option<&str>) -> Result<()> {
-    // § xyd17m6cv@j5m09
+    // § xyd17m6cv@69jvd
     let text = match topic {
         None => index(),
         Some("explore") => topic_explore(),
@@ -165,7 +165,7 @@ fn topic_explore() -> String {
 }
 
 fn topic_check() -> String {
-    // § xyd17m6cv.j@xb6v6
+    // § xyd17m6cv.j@g5grs
     format!(
         concat!(
             "# check\n\
@@ -197,11 +197,11 @@ fn topic_check() -> String {
              - While a conflict is unresolved, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the merge, rebase or cherry-pick in progress and each conflicted file with its first conflict line. Resolve each conflict, then `git add` it.\n\
              - Two branches that each re-pinned one marker conflict on its line alone. `{fix} --write` resolves exactly those blocks: it writes each such marker bare and names its address. Read each against its law or clause with `{diff} --law <address>`, then accept them all in one call, `{run} accept <a> <b> ...`. Never pick a digest by hand, and never resolve a digest conflict by taking either side, ours or theirs: that `@digest` hashed the code of one side, not the code the merge left.\n\
              - Then make the `<silcrow>` block of `AGENTS.md` valid and run `{check}`.\n\
-             - When `check` opens with the steps of a hashing scheme change, follow them in order before anything else: `{fix} --remint`, a commit of that alone, then every drift left read and accepted in one call. A drift that `--remint` leaves is one it cannot show held under the old scheme: read it like any other.\n\
+             - When `check` opens with the steps of a hashing scheme change, follow them in order before anything else: `{fix} --remint`, which records the new scheme in the `<silcrow>` block, a commit of that alone, then every drift left read and accepted in one call. A drift that `--remint` leaves is one it cannot show held under the old scheme: read it like any other. A block that records no scheme fails `check`, naming `{fix} --remint`, which records it.\n\
              \n\
              ## A check that compares\n\
              \n",
-            // § j44p1s9z8@mf115
+            // § j44p1s9z8@amzy1
             "- Without `--base`, and outside CI, it reads the tree as it stands and compares nothing. A deletion that leaves no pointer behind passes, and `diff` lists it as deleted, or as removed when the published tree held it struck. A struck clause, a tombstone or an alias anchor that no law holds fails: it is what a deletion left.\n\
          - With `--base <ref>`, or under `CI` where the forge names a merge target, it compares every project against that point, the merge-base of `HEAD` and the target in CI, and names, without failing, each change a person must see before the merge: every pin the point held that now carries another digest, is bare or is gone, every pin added for an address it held, every id reminted, every law deleted, struck or kept only as an alias anchor, every change to the text of a law or of a clause it held, even with no pin moved, every law or clause the point did not hold, every draft the point did not hold and every `?` added to a law or clause, every `!` added to or dropped from a head, and every attribute of the Silcrow block written otherwise. It prints the count of its named changes per law, then the `diff --md` packet whenever it holds a change under a law, named or not, appends both to the file `GITHUB_STEP_SUMMARY` names, writes them to the file `--review-out` names on a forge with no job summary, ends with the named changes grouped per law, and a person reads it before the merge, which is the approval. It still fails a head whose id a removed law carried, a letter the point wrote for a law that the tree still declares and no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote. CI runs `{ci}` on a pull request, and a target the clone does not hold fails and names the fetch.\n",
             // § end j44p1s9z8
@@ -217,7 +217,7 @@ fn topic_check() -> String {
 }
 
 fn topic_fix() -> String {
-    // § jed5hb8sa@ascxb
+    // § jed5hb8sa@gvv9t
     format!(
         "# fix\n\
          \n\
@@ -225,7 +225,7 @@ fn topic_fix() -> String {
          \n\
          - Mints the id of each `§ +<name>`, rewrites every pointer and cite link, and pins every new bare marker a tested grammar can delimit.\n\
          - Never re-pins a pin that drifted. That is `accept`.\n\
-         - `--remint` follows a hashing scheme change: it re-pins every span unchanged since `HEAD` and names the rest for `accept`, or, when the history records no scheme change, remints every law id that does not hash its sentence.\n\
+         - `--remint` follows a hashing scheme change: when the `<silcrow>` block records another scheme than this binary's, or none, it re-pins every span unchanged since `HEAD`, names the rest for `accept` and records this binary's scheme in the block, and otherwise it remints every law id that does not hash its sentence.\n\
          - Strips a `<projectpath>:` qualifier that names the current project, and rewrites one that names no project to the one project that declares the id. Qualifies an unqualified id that only one other project declares, `.:` for the root. `--all` fixes every project.\n\
          - The pre-commit hook runs it on the staged files.\n\
          - A development build simulates unless `--write` is passed.\n",
@@ -297,88 +297,88 @@ fn topic_code() -> String {
         concat!(
             "# code\n\
              \n",
-            // § k40z0sght.c@39bpv
-            "Before you edit a file, run `{list} --path <file>[:<line>]`: it prints each law and clause whose pin reads that file or line, with its text, the rules your edit can drift, then the drafts of the same notes, which your edit may be the one to implement. Read a whole decision note only when you change a law or need its reasons.\n\
+            // § k40z0sght.c@9dcp2
+            "Before you edit a file, run `{list} --path <file>[:<line>]`, repeatable: it prints each law and clause whose pin reads that file or line, with its text, the rules your edit can drift, each marker naming the targets it reads, then the drafts of the same notes, which your edit may be the one to implement. Ask about several lines in one call: each call reads the whole tree. Read a whole decision note only when you change a law or need its reasons.\n\
              \n",
             // § end k40z0sght.c
-            // § xs2e8kj86@7e4w7
+            // § xs2e8kj86@hgdah
             "When code carries a minted law, add `// § <id>` (or `// § <id>.a` for a clause) on a line of its own inside the block that implements it: ",
             // § end xs2e8kj86
-            // § xs2e8kj86.b@kagve
+            // § xs2e8kj86.b@rxpcs
             "a comment after code is no marker and fails `check`. ",
             // § end xs2e8kj86.b
-            // § d1bc2zca5.e@bfrm5
+            // § d1bc2zca5.e@nnn1j
             "Every authored clause. Never write a digest: `fix` pins the marker with `@<digest>`, a hash of the block and of the clause text. ",
             // § end d1bc2zca5.e
-            // § rr512n5e2@6e5mz
+            // § rr512n5e2@ra3xq
             "The span runs to that construct's close. Place the marker in the block that holds the clause first, and add a `§ end` only when the rest of the block is not governed by the clause: then close the stretch with `// § end <id>` (or `// § end <id>.a`) and the span runs from the marker to that line. ",
             // § end rr512n5e2
-            // § rr512n5e2.e@z6q3v
+            // § rr512n5e2.e@q5ewm
             "A marker outside every span pins nothing and fails `check` and `fix`: move it into the construct it carries. A marker on the line above a module-level function spans that function. ",
             // § end rr512n5e2.e
-            // § rr512n5e2.f@agk48
+            // § rr512n5e2.f@8cjpz
             "Each marker has a span of its own: two markers whose spans are the same code, or overlap without one holding the other, fail `check`, whatever their addresses. Give each address the statements that carry it, with its own construct or its own `§ end` stretch, or nest one strictly inside the other. ",
             // § end rr512n5e2.f
-            // § rr512n5e2.h@qyza0
+            // § rr512n5e2.h@7pf2e
             "A `// § one <address>, <address>` marker spans only the statement or member right below it, such as a field, an argument, a match arm or a dict entry, and gives each address of its list its own pin. Use it only when that statement carries the whole clause: a value computed there and used further down takes the block. It takes no `§ end`, needs a tested grammar, and fails `check` when its list names an address twice or a law beside its own clause. ",
             // § end rr512n5e2.h
             "A pin that drifts fails `check`. ",
-            // § kv22y3ap6@hvref
+            // § kv22y3ap6@w2ast
             "A pin also hashes the local functions its span calls, except a function whose own pin covers its whole body, unless a follow mark says otherwise: that pin already guards it. ",
             // § end kv22y3ap6
-            // § rr512n5e2.g@bb5tb
+            // § rr512n5e2.g@rk91s
             "A span whose every statement is a call its pin does not follow to a function the project declares, such as a method called on a value, discarded, returned or awaited, with only names and fields of names as its receivers and arguments, guards nothing and fails `check`: move the marker onto the code that acts, or mark the call `// silcrow:follow` so the pin reads its body. A call whose arguments hold a literal, a comparison or a closure carries what they decide, and so does a call to a library or standard function, by its name. ",
             // § end rr512n5e2.g
-            // § rr512n5e2.ga@efhnd
+            // § rr512n5e2.ga@0szad
             "A call to a boundary whose own marker carries the span's law counts as followed: that boundary's pin guards the code that acts. ",
             // § end rr512n5e2.ga
             "A marker is not a comment to tidy: it binds the code to its law so a drift fails `check`. Never remove or reword one by hand, and never merge a digest by hand: after a merge, follow `{check_topic}`. To re-pin drifts, run one `accept` with all their addresses after reading each span against its law or clause, as `{accept_topic}` says, and fix the code when it no longer holds. `fix` pins no drift: a marker whose `@<digest>` is removed while its span changed since `HEAD` stays bare and fails. ",
-            // § p9e62dtvr.d@ks45f
+            // § p9e62dtvr.d@abva5
             "Code that carries no law carries no marker.\n",
             // § end p9e62dtvr.d
-            // § xyd17m6cv.i@1ww2p
+            // § xyd17m6cv.i@vrk56
             "\n\
              A law written `**§? <id> ...**`, or a clause written `- (c)? ...`, is a draft: declared, cited and listed, and owing no marker until its code exists. To implement one, write its code and its marker, then run `{fix}`: it drops the `?` of each draft a marker names, and a marker on a draft fails `{check}` until it does. A clause of a draft law that no marker names keeps a `?` of its own.\n",
             // § end xyd17m6cv.i
             "\n\
              A law of another project of the workspace is marked qualified with its project path, the directory from the workspace root (`.` for the root): `// § <projectpath>:<id>.a`, `// § end <projectpath>:<id>.a`. Such a marker is checked and pinned to that project's text, and pays no duty there. An unqualified id resolves in the current project only. `{monorepo}` gives the rest of a repository of several projects.\n\
              \n",
-            // § xs2e8kj86.c@2v5zg
+            // § xs2e8kj86.c@2asq2
             "A marker pays the code duty of its law or clause in a file the `code` list of the `AGENTS.md` block matches, every file when the block omits it. A Markdown file never pays it. A marker in test code fails `{check}` under `test-markers=\"error\"`, the default. The block admits it with a warning under `test-markers=\"warn\"` and without one under `test-markers=\"allow\"`, and then it pays the code duty as any other. Rules after the value set it per path, the last match winning: `test-markers=\"error tests/conformance/**:allow\"`. Test code is what the `tests` list of the block matches, or each language's convention when it omits it: `tests/`, Go `*_test.go`, Python `test_*.py` and `*_test.py`, JavaScript and TypeScript `*.test.*`, `*.spec.*` and `__tests__/`, Java and Kotlin `src/test/`, and Rust items compiled only for tests.\n\
              \n\
              Zone test code only where the law's deciding code lives in the test or outside this tree, with `test-markers=\"allow\"` in the block, and there place the marker on the assertions that check the clause, never on the setup.\n\
              \n",
             // § end xs2e8kj86.c
-            // § xs2e8kj86.f@mp0p4
+            // § xs2e8kj86.f@h37dv
             "Documentation that carries a law is a file the `docs` list of the block matches: the project's public manual, user guide, API spec or FAQ, in any language with a comment syntax, such as `<!-- § <id> -->` (or `<!-- § <id>.a -->`) in Markdown or HTML. A law written `§!`, a public promise, owes a marker of itself or of a clause there, and `check` fails one while `docs` is empty. A plain law owes code alone, and may carry a doc marker too, which pins the page that explains it. A marker in any other Markdown file that is not a decision note fails `check`: internal docs, such as architecture notes, carry none. ",
             // § end xs2e8kj86.f
-            // § xs2e8kj86.i@rh40m
+            // § xs2e8kj86.i@8rjfv
             "In MDX, whose compiler refuses an HTML comment, write it `{{/* § <id> */}}`, and its end `{{/* § end <id> */}}`. ",
             // § end xs2e8kj86.i
-            // § rr512n5e2.a@2byz5
+            // § rr512n5e2.a@qyzc7
             "`fix` pins it like code: in Markdown the span is its section, from its heading to the next heading of the same or a higher level, or up to `<!-- § end <id> -->`, `{{/* § end <id> */}}` in MDX. A rewrite of the section fails `check` until `accept` re-pins it. ",
             // § end rr512n5e2.a
             "That `§` does not declare. HTML comments stay out of decision notes.\n\
              \n\
              ## Follow marks\n\
              \n",
-            // § pyw49tg9j@nx2w1
+            // § pyw49tg9j@1v03w
             "A pin reads the closure of its span: the span, the code of the function around it up to the span, the project functions, classes and constants its names denote, and the import lines of its file that spell those names. A name follows only into its cone, the directory of its file and below, and only when its own file, its qualifier, the file a relative import names or, in Rust, the workspace crate its path or `use` line starts at leaves it one declaration. Enums stay text. The rules and what is not read are one page: https://github.com/zifeo/silcrow/blob/main/docs/decisions/contract.md. ",
             // § end pyw49tg9j
-            // § jncrstyg1@swbpm
+            // § jncrstyg1@py7hr
             "A function whose own marker covers its whole body is a boundary: its pin already guards it, so callers do not follow it. A follow mark changes that, in the comment wrapper of a marker, on the line before the function or the call.\n\
              \n",
             // § end jncrstyg1
-            // § jncrstyg1.c@ez1v9
+            // § jncrstyg1.c@nx689
             "- `// silcrow:technical` before a function: no caller follows it. Put it on shared plumbing, such as logging, padding or formatting, so its edits do not churn every caller.\n\
              - `// silcrow:skip` before one call: that call is not followed. Put it on one call that a law must not read.\n\
              - `// silcrow:functional` before a function: every caller follows it, even when it is a boundary or outside the cone. Put it on a helper whose behaviour every caller's law depends on, with its own law or outside the cone.\n\
              - `// silcrow:follow` before one call: that call is followed, even into a boundary or outside the cone, a method called on a value into the one method of its name other than the one around it. On a library call or a call on a value that names none, `once(x).map(fee)`, the mark passes to the project names it holds, and `check` fails when it reaches no single function, class or constant of the project. Put it on one call that must read such a helper.\n",
             // § end jncrstyg1.c
-            // § jncrstyg1.d@c1bdk
+            // § jncrstyg1.d@em5nh
             "- Precedence, from first to last: out of the tree, `skip`, `technical`, `follow`, `functional`, boundary, cone. A move or a rename across files drifts the callers whose import lines it rewrites, since those lines are read as text, and the callers whose cone it enters or leaves.\n",
             // § end jncrstyg1.d
-            // § jncrstyg1.e@gms0m
+            // § jncrstyg1.e@ge3te
             "- A declaration mark may sit above the doc comments, attributes and decorators of its function. A mark that names no known mark, or attaches to nothing, fails `check`.\n",
             // § end jncrstyg1.e
             "\n\
@@ -503,7 +503,7 @@ fn topic_verifier() -> String {
          - Run `{list}` to see the active register. Run `{diff}` for the review law by law, and `{diff} --all` in a workspace that nests projects, which a plain `{diff}` at the root names and does not read. Run `{check}` to verify. Do not declare the graph closed from memory or from a search.\n\
          - A pointer that does not resolve is a defect. Fix the pointer or declare the missing law.\n\
          - Code and documentation markers: `{code}`.\n\
-         - Do not invent a second graph. Do not embed. Do not use a commit SHA as a target. A trailer in git is an index, never a cite target or a store of the law.\n\
+         - Do not invent a second graph. Do not embed. Do not use a commit SHA as a target. A commit message is never a cite target or a store of the law.\n\
          - Before or right after the merge, ask a person to run `{squash}`. Never run it yourself: a person runs it.\n\
          - Only `install` writes the hooks, the `AGENTS.md` block, and the skill pointer. `check` fails when the block or the pointer differs from this binary, and warns when a hook does.\n",
         list = cmd("list"),
@@ -592,10 +592,11 @@ fn topic_adopt() -> String {
              - A test marker only for a law whose deciding code is not in this tree, such as a compiled module or another repository's service: one per law, in the cross-host suite when one checks it. That law lives in a nested project rooted at the artifact whose tree holds that suite, whose block sets `test-markers=\"allow\"`, so a test marker pays the code duty like any other, and a test of another project names it qualified, `// § <path>:<id>`. A law decided here marks its deciding code. Zone test code only where the deciding code lives in the test or outside this tree, and there place the marker on the assertions that check the clause.\n\
              - Once `docs` names the public docs, a doc marker of each `§!` law around the one section that states it.\n\
              - Ask of every marker, with its refusal path named: if this line did the opposite, would the law break? If the law broke, would this pin move? A marker that fails goes, or moves to the deciding code.\n\
+             - Read the placement lines `{diff} --md` lists under each new pin: a line after its span that uses what it binds, a call of its function that words its result, or a call it follows to no body, that decides the clause, takes a wider span, a follow mark or a marker of its own.\n\
              - Read `{stats}` before handing on. A wide pin is a defect: close its span earlier or move it to the deciding code. Shared plumbing every pin follows wants `silcrow:technical`. A law whose pins drift on most unrelated edits, with no narrower carrier, goes to the open list.\n\
              - When marker lines push a file past the repository's line ceiling, move code into a sibling file as a pure move, and prove it by its diff. Never add the file to an allowlist.\n\
              \n",
-            // § xyd17m6cv.e@y0bag
+            // § xyd17m6cv.e@04q98
             "## Gaps between code and docs\n\
              \n\
              Settle each one yourself:\n\
@@ -610,7 +611,7 @@ fn topic_adopt() -> String {
              Each settled gap states the decided behaviour in its law, fixes the reference, and comes with a test in every host it touches. Ask the owner only a business choice no rule settles, such as the support matrix, the product scope or the owner's own rationale, with its evidence.\n\
              \n",
             // § end xyd17m6cv.e
-            // § xyd17m6cv.f@xzqvv
+            // § xyd17m6cv.f@zv37c
             "## Ledger\n\
              \n\
              Keep it in `docs/silcrow-adoption.md`, outside the `notes` list: the notes speak about the product only. Keep three lists in it by hand, never pruned:\n\
@@ -634,7 +635,8 @@ fn topic_adopt() -> String {
         list = cmd("list"),
         fix = cmd("fix"),
         check = cmd("check"),
-        stats = cmd("stats")
+        stats = cmd("stats"),
+        diff = cmd("diff")
     )
 }
 
@@ -646,7 +648,7 @@ fn topic_review() -> String {
              \n\
              Use when the session reviews a change that another agent or a person made, before it is accepted or merged. The main agent spawns every finder and verifier as a fresh agent and runs each stage itself: a finder never spawns a verifier. Without a subagent tool, run each in a fresh session.\n\
              \n",
-            // § pdjjwdpt2.a@b47th
+            // § pdjjwdpt2.a@8wce1
             "## Find\n\
              \n\
              Run `{diff} --md`, with `<ref>` for the point the change started from. The packet holds one entry per law the change touched, riskiest first, then the changes under no law. The law is the unit, never the file.\n\
@@ -668,19 +670,28 @@ fn topic_review() -> String {
              A marker belongs in the block that holds its clause, with a `§ end` only when the rest of the block is not governed by the clause: a stretch that leaves out code the clause governs is a finding, and so is a `§ one` marker on a statement whose value the clause still governs further down.\n\
              \n\
              Check that a `§ one` marker on a binding carries the decision, and not only a value that the decision uses further down.\n\
+             \n",
+            // § pdjjwdpt2.e@2a1cq
+            "Under each new or moved pin the packet lists what judging its place needs: the code that left or entered its read, the lines after its span that use what it binds or writes, the calls of its function in its file when its span reaches the function's result, and the calls it follows to no body. The pins that moved only through markers, ends and marks share one Placement item, and one more finder takes it. A listed line that decides the clause is an important finding, answered by a wider span, a follow mark or a marker of its own. The four places a marker most often misses:\n\
              \n\
-             One more finder takes the changes under no law and says of each hunk whether it carries a business rule. One that does lacks a marker, or a law.\n\
+             - A `§ one` on a binding whose use decides: `let roots = ...` pinned while the next line, `release_signed(install, &roots)`, is the check.\n\
+             - A `§ end` before the statement that takes effect: a list built under the span and applied after it.\n\
+             - A result its caller words: the span returns a value and the caller writes the refusal message the clause states.\n\
+             - The same law decided at another site with no marker: a second backend, a validator called after the span, a copy in another language.\n\
+             \n",
+            // § end pdjjwdpt2.e
+            "One more finder takes the changes under no law and says of each hunk whether it carries a business rule. One that does lacks a marker, or a law.\n\
              \n\
              A finding quotes the clause it breaks and cites the `path:line` that breaks it, with why. One without both is dropped. Holds is a full answer, and the right one when nothing breaks the text. Style, naming and taste are not findings.\n\
              \n",
             // § end pdjjwdpt2.a
-            // § pdjjwdpt2.b@h6vbn
+            // § pdjjwdpt2.b@vgds5
             "## Verify\n\
              \n\
              Spawn one fresh verifier per finding. It gets the law text and the cited code, never the finder's reasoning, and confirms with the line it read, or refutes. Keep only a confirmed finding whose `path:line` and quote resolve.\n\
              \n",
             // § end pdjjwdpt2.b
-            // § pdjjwdpt2.c@y8qsk
+            // § pdjjwdpt2.c@a5vzq
             "## Report\n\
              \n\
              Report each law as holds, or does not hold with its confirmed findings, ranked by severity:\n\
@@ -692,7 +703,7 @@ fn topic_review() -> String {
              Name laws as `{cite}` says.\n\
              \n",
             // § end pdjjwdpt2.c
-            // § pdjjwdpt2.d@tv080
+            // § pdjjwdpt2.d@69mdb
             "## Stop\n\
              \n\
              After the author fixes, review again only the laws the fix touched and the open findings. A new finding counts only when the fix caused it, and a refuted one is raised again only with new evidence. Stop when a round confirms nothing new, or after three rounds, and hand what is still open to a person.\n\
@@ -1000,7 +1011,7 @@ mod tests {
             "Run formatters and the linters that fix in place",
             "`cargo run -q -- fix --write` resolves exactly those blocks",
             "never resolve a digest conflict by taking either side",
-            "--remint`, a commit of that alone",
+            "--remint`, which records the new scheme in the `<silcrow>` block, a commit of that alone",
             " -C <dir> check",
         ] {
             assert!(check.contains(step), "{step}\n{check}");

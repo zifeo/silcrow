@@ -236,6 +236,15 @@ pub fn literal_ranges(ext: &str, text: &str) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The byte ranges of the comments of `text`, as the fallback reads them.
+pub fn comment_ranges(ext: &str, text: &str) -> Vec<(usize, usize)> {
+    pieces(ext, text)
+        .into_iter()
+        .filter(|(piece, _, _)| *piece == Piece::Comment)
+        .map(|(_, start, end)| (start, end))
+        .collect()
+}
+
 /// The 0-based lines of `text` that open inside a string literal of the file's language, as
 /// the fallback reads it: a `§` there is a value, not a marker.
 pub fn literal_lines(ext: &str, text: &str) -> Vec<bool> {

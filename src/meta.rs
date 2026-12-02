@@ -233,6 +233,16 @@ fn history_patch(root: &Path) -> Option<String> {
 
 /// The one walk of history every reader of it shares: each commit `args` selects, oldest
 /// first, with its patch at no context and no rename.
+/// The records of a `git log` whose format opens each commit with `%x01`. A record opens a
+/// line, where no line of a patch opens, since git prefixes each one: a file whose text holds
+/// the byte, as a binary fixture git reads as text may, never splits a commit.
+pub fn log_records(out: &str) -> impl Iterator<Item = &str> {
+    out.strip_prefix('\u{1}')
+        .unwrap_or(out)
+        .split("\n\u{1}")
+        .filter(|record| !record.is_empty())
+}
+
 pub fn patch_walk(root: &Path, args: &[&str]) -> anyhow::Result<String> {
     let out = crate::workspace::git(root)
         .args([

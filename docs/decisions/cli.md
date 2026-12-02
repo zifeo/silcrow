@@ -26,11 +26,11 @@ Every verb acts on the project around its working directory. A script or an agen
 
 **§ <a id="jed5hb8sa">jed5hb8sa</a> `fix` mints provisional ids, rewrites pointers and cite links, and pins new bare markers, and it never re-pins a pin that drifted.**
 
-- (a) `fix --remint` follows a hashing scheme change. When the history of `HEAD` records another scheme than this binary's, or none, it rewrites a pin of a moved part only when it held at `HEAD` and nothing it reads moved since, and names every other such pin for `accept`. Otherwise it remints each id that does not hash its sentence.
+- (a) `fix --remint` follows a hashing scheme change. When the block of the project records another scheme than this binary's, or none, it rewrites a pin of a moved part only when it held at `HEAD` and nothing it reads moved since, and names every other such pin for `accept`. Otherwise it remints each id that does not hash its sentence.
 
 - (b) A bare marker is pinned only to the digest of a pin of its address that `HEAD` held in its file, read at its old path after a rename git detects, and that the file no longer keeps. Otherwise it drifted: `fix` and the pre-commit hook leave it bare and fail, and `check` names `accept` for it, `--drifted` included.
 
-- (c) To `fix --remint`, a history that records no scheme reads as one in which every part of the scheme moved.
+- (c) To `fix --remint`, a block that records no scheme reads as one in which every part of the scheme moved.
 
 A conflict that only marker digests make is resolved by `fix` as [fcknw57x1.c](git.md#fcknw57x1) says.
 
@@ -62,9 +62,9 @@ An agent acts on what a message says. A message that claims more than the tree s
 
 - (d) A refused follow mark names the rule that refuses it, by id, and the form that would pass where one does: per candidate a call path or a `use` line that leaves it alone, a call through its type, or the spelling of a known mark. Otherwise it asks to remove the mark.
 
-- (e) When the history last records this binary's scheme, a drifted pin under which nothing moved since the last commit that holds it names what moved since the commit that wrote its digest.
+- (e) When the block records a scheme, a drifted pin under which nothing moved since the last commit that holds it names what moved since the commit that wrote its digest.
 
-- (f) A drifted pin whose digest a commit wrote under this binary's scheme names what moved since that commit, and never the scheme, whatever scheme the history of `HEAD` records.
+- (f) A drifted pin whose digest a commit wrote under this binary's scheme names what moved since that commit, and never the scheme, whatever scheme the block records.
 
 - (g) When `fix --remint` leaves a pin, it names the cause it can show, what the pin reads changed since `HEAD` or no commit shows its digest held under the recorded scheme, then `diff --law` and one `accept` of all their addresses.
 
@@ -84,7 +84,7 @@ Each report has one structure, printed as text for a person and as JSON for a pr
 
 Every terminal already has a pager, and an interactive view of its own would be a second interface to keep in step with the first.
 
-An agent about to edit code needs the rules that edit can break, and a whole decision note holds many it cannot touch. The pins already say which code each rule reads, its span, the code before it, the import lines it spells and the bodies it follows, so the same reading answers which rules an edit there drifts, and no second model of the code can disagree with `check`. The drafts of the same notes are promises of that topic still waiting for their code, which the edit may be the one to carry, so they print beside them.
+An agent about to edit code needs the rules that edit can break, and a whole decision note holds many it cannot touch. The pins already say which code each rule reads, its span, the code before it, the import lines it spells and the bodies it follows, so the same reading answers which rules an edit there drifts, and no second model of the code can disagree with `check`. The drafts of the same notes are promises of that topic still waiting for their code, which the edit may be the one to carry, so they print beside them. Each call reads the whole tree, so a tool asks about many lines in one call and needs to know which line each pin reads.
 
 **§ <a id="k40z0sght">k40z0sght</a> `silcrow list --path <file>[:<line>]` prints each law and clause whose pin reads that file or that line, with its text, the rules an edit there can drift.**
 
@@ -95,6 +95,8 @@ An agent about to edit code needs the rules that edit can break, and a whole dec
 - (c) `silcrow agent code` tells an agent to run it on a file before it edits it.
 
 - (d) It also prints the drafts of each note that declares a law it prints.
+
+- (e) Each marker printed names every target it reads, as `path` or `path:line` from the project root, in its JSON and, when the call names several targets, in its text.
 
 ## Stats
 
@@ -110,11 +112,13 @@ How much of the code the laws govern shows in the share of its lines a span hold
 
 A scheme migration reaches the first-parent history of a busy branch inside a merge, whose patch also holds the other work it brings, and its own commit often carries a few hand edits beside the digests: read as a whole, neither changes only minted tokens. Each pin it re-minted still reads the same code on both sides, so a re-pin whose reads did not move, in a commit across which the recorded scheme of its language moved, is that remint. A followed callee whose only change is the digest of a marker inside it reads the same code, as a span does.
 
+The [theory](theory.md) asks each release for the share of drifts that asked a re-read for nothing, judged on a sample. Only meaning tells a refactor that keeps the behaviour, so git alone gives a floor: the re-pins that followed no edit of what they read.
+
 **§ <a id="bx4hdwv3s">bx4hdwv3s</a> `silcrow stats --history` prints, from git alone, how often each pin of the project moved over the first-parent history of the default branch, or of the range or date it names, what moved it and how each move was settled.**
 
 - (a) A re-pin counts under the first cause that holds, in this order: a remint of its address or of the hashing scheme, its span, the code before it in its function or the attributes that govern it, a followed callee, an import line, the text of its law or clause, any other read, and a span this binary cannot read.
 
-  - (aa) A re-pin is a remint of the hashing scheme when its commit changes nothing but minted tokens and carries the remint mark or records a scheme other than its first parent's, or when nothing it reads moved and the scheme its commit records for its file differs from the one its first parent records.
+  - (aa) A re-pin is a remint of the hashing scheme when its commit changes the scheme the block of its project records and nothing else but minted tokens, or when nothing it reads moved and the scheme that block records for its file differs from the one it records at the first parent.
 
 - (b) A re-pin counts with a test when its commit writes a marker of its address, or at law grain of a clause of its law, in test code, new or under its id with a new digest. One with no test, whose cause lies beyond its span and is neither a remint nor an unread span, counts as neither.
 
@@ -124,6 +128,8 @@ A scheme migration reaches the first-parent history of a busy branch inside a me
 
 - (e) A re-pin counts under the id its law carries at the end of the range, followed through every remint.
 
+- (f) In total and per week, it counts each re-pin other than a remint whose commit changed only markers, ends and follow marks in each file its pin reads before or after, kept its law text, and gave its pin no line it did not read, and prints their share of those re-pins as the floor of the false-positive rate.
+
 ## Upgrade
 
 A binary installed from a release has no package manager to say that a newer one is out, so the CLI says it, and replaces itself from the same release assets the installer reads. A development build is built from its source and a release would overwrite that work, and a binary swap has no diff a dry run could show. The notice must never cost a command its result: it reads the network at most once a day, gives up fast, and stays silent wherever no person reads stderr.
@@ -132,7 +138,7 @@ A binary installed from a release has no package manager to say that a newer one
 
 - (a) It replaces nothing without a confirm, which `--yes` gives, and it refuses a development build.
 
-- (b) It runs anywhere: the only tree it reads is the project around it, for the steps of [dfkjbzska.c](git.md#dfkjbzska), and a tree it cannot read changes neither what it installs nor its exit status.
+- (b) It runs anywhere: the only tree it reads is the project around it, for the steps of [jc61m72fb.c](git.md#jc61m72fb), and a tree it cannot read changes neither what it installs nor its exit status.
 
 - (c) It installs only the archive published under the exact name for its platform, and only when the `.sha256` published beside it matches, failing otherwise, as the installer does.
 

@@ -151,7 +151,7 @@ fn plan_agents(ws: &Workspace, project: &ProjectRef, plan: &mut Plan) -> Result<
 
 /// The skill pointer and the hooks belong to the workspace, so they go with its last project.
 fn plan_workspace(root: &Path, plan: &mut Plan) -> Result<()> {
-    // § qeka6zh48.g@cb2e8
+    // § qeka6zh48.g@pycm4
     for path in harness::skill_copies(root)? {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         plan.prune.push(rel.clone());

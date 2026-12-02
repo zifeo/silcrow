@@ -1,6 +1,6 @@
 # Git
 
-Silcrow keeps no store beside the tree, so git is where its guarantees are enforced: a hook mints provisional references before they are committed, catches a merge that git saw as clean but that broke a law, and leaves a trailer that lets history be read back. Hooks are local to one clone and a CI checkout has none, so a hook may report but `check` remains the gate.
+Silcrow keeps no store beside the tree, so git is where its guarantees are enforced: a hook mints provisional references before they are committed and catches a merge that git saw as clean but that broke a law, and what history must tell later is written in the tree, which every merge carries whole. Hooks are local to one clone and a CI checkout has none, so a hook may report but `check` remains the gate.
 
 ## The probe
 
@@ -50,7 +50,7 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 
 - (b) A `.git` file whose hooks directory cannot be resolved fails the verb.
 
-- (c) A script names no path and runs `silcrow hook <event>`, which does nothing a person cannot do by hand with the verbs and the trailers.
+- (c) A script names no path and runs `silcrow hook <event>`, which does nothing a person cannot do by hand with the verbs.
 
 - (d) A hook that runs before a commit reads the change, the harness included, from the index and not the worktree, so it judges what the commit records. A project behind a nested `.git` is read from the worktree, since the index holds it at most as a gitlink.
 
@@ -58,11 +58,11 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 
 A repository whose hooks a manager runs, through `core.hooksPath` or its own configuration, had Silcrow's scripts written beside the manager's, where git never ran them or where they replaced what the manager wrote. The manager owns the hooks there, and the person adds Silcrow's line to it.
 
-Git runs `pre-commit` only for `git commit`, `commit-msg` for `git commit` and `git merge`, `pre-merge-commit` for a merge that makes a merge commit, and `pre-push` for a push. A `cherry-pick` or a `revert` that applies without a conflict, and `git am`, land a commit through none of the commit hooks, so `pre-push` and `check --all` in CI are the gate for them. A `cherry-pick` resumed with `--continue` after a conflict commits through `git commit`, which runs both.
+Git runs `pre-commit` only for `git commit`, `pre-merge-commit` for a merge that makes a merge commit, and `pre-push` for a push. A `cherry-pick` or a `revert` that applies without a conflict, and `git am`, land a commit through none of the commit hooks, so `pre-push` and `check --all` in CI are the gate for them. A `cherry-pick` resumed with `--continue` after a conflict commits through `git commit`, which runs `pre-commit`.
 
 A provisional reference must not reach the default branch, and a commit on a shared branch must record the tree that was checked. A commit that `check` refuses must not leave behind ids that no commit records, so a `+name` waits for the commit that passes.
 
-A branch nobody else has seen is a draft. A hook that blocks its work-in-progress commits teaches a writer `--no-verify`, which skips every hook, the trailers included, and the history of a local branch is rewritten before it lands anyway. The graph matters once the branch is shared: then the hook blocks, and CI and the comparing check hold the change to the graph whatever the hook did. A rule that read which commits a remote holds called a branch unshared again once the default branch had merged it, so later commits on a pushed branch only warned. A remote-tracking ref of the branch's name says it is shared, in one read a person can check with `git branch -r`. Shared is not published: a published law or tree is the one the default branch holds at the comparison point of [f46qcnawn](compare.md#f46qcnawn), and a shared branch is any branch a remote holds.
+A branch nobody else has seen is a draft. A hook that blocks its work-in-progress commits teaches a writer `--no-verify`, which skips every hook, and the history of a local branch is rewritten before it lands anyway. The graph matters once the branch is shared: then the hook blocks, and CI and the comparing check hold the change to the graph whatever the hook did. A rule that read which commits a remote holds called a branch unshared again once the default branch had merged it, so later commits on a pushed branch only warned. A remote-tracking ref of the branch's name says it is shared, in one read a person can check with `git branch -r`. Shared is not published: a published law or tree is the one the default branch holds at the comparison point of [f46qcnawn](compare.md#f46qcnawn), and a shared branch is any branch a remote holds.
 
 **§ <a id="pga7yfvm9">pga7yfvm9</a><a id="gx7m90jhm"></a> `pre-commit` mints the provisional references and pins the new markers of the staged change, then checks it, so a commit on a shared branch records a tree that passed the check.**
 
@@ -98,9 +98,27 @@ A merge can be clean for git and still broken for the graph. One parent changes 
 
 - (a) The comparison joins on the project and the law id across every file either parent changed since the merge base. A marker's project is its qualifier, or else the project it sits in.
 
-`log` walks a law across rewordings, and a remint after a scheme change moves every digest of the parts it bumped at once. A trailer lets `log` tell that commit from a re-pin without reading digests of a scheme no binary implements any longer.
+## The hashing scheme
 
-**§ <a id="k2xswz12t">k2xswz12t</a> `commit-msg` records the hashing scheme in a trailer and marks a commit that only reminted.**
+A binary of another scheme reads every pin of the parts it bumped as drifted at once, so it has to know which scheme wrote the pins of a project, to name the remint they need and to let `log` tell that remint from a re-pin. That fact lived in a trailer of the commit message, and a forge rewrites the message of a squash: one keeps whatever body the merger passes, another writes the title of the request alone. A release of Silcrow landed by a squash without it, and every `check` on its default branch then printed the steps of a scheme change that had not happened. The tree is what every merge, squash, rebase and cherry-pick carries whole, so the block of each project records the scheme its pins were written in, and the remint changes it in the same patch as the digests it rewrites. A commit written before the block recorded a scheme reads as recording none.
+
+A block that records no scheme is where every project an older release pinned starts. Reading it as this binary's scheme would hide the remint a scheme change needs behind a wall of drifts, so `check` stops there with the one command that records it, which re-pins what it can show held and names the rest. A project that holds no pin was pinned under no scheme, so this binary's is the one its first pins take, and `install` records it.
+
+**§ <a id="sz5rb62rg">sz5rb62rg</a> The Silcrow block of each project records the hashing scheme its pins were written in, and `fix --remint` writes it in the change that remints them.**
+
+- (a) `fix --remint` writes this binary's scheme in the `scheme` attribute of the block of each project it remints, once each pin there holds under that scheme or is named for `accept`.
+
+- (b) `install` keeps the scheme a block records, and writes this binary's in a block that records none while no file of the project holds a pin.
+
+- (c) `check` fails a worktree block that records no scheme, naming `silcrow fix --remint`, which records it.
+
+- (d) The attribute writes the version most parts of the scheme share, then `<part>=<version>` for each part at another. A part it omits reads at that first version, so the single number of an older release reads as every part at that number.
+
+- (e) A command reads the scheme of a revision from the blocks its tree holds.
+
+A binary of another scheme reads every pin of the parts it bumped as drifted at once. A person who meets hundreds of drifts with no word of why accepts them all unread, or one by one for days, and a remint mixed into a change hides the drift that change caused. The block already records which scheme the project was pinned with, so the binary can name the order that keeps the remint a commit of its own and leaves every real drift to be read.
+
+**§ <a id="k2xswz12t">k2xswz12t</a> ~~`commit-msg` records the hashing scheme in a trailer and marks a commit that only reminted.~~**
 
 - (a) It appends `Silcrow-Scheme: <scheme>` when the scheme of this binary differs from the last one the history of `HEAD` records, or that history records none. It never rewrites the subject.
 
@@ -110,20 +128,16 @@ A merge can be clean for git and still broken for the graph. One parent changes 
 
 - (d) The trailer writes the version most parts of the scheme share, then `<part>=<version>` for each part at another. A part it omits reads at that first version, so the single number of an older release reads as every part at that number.
 
-The hook cannot read the scheme it replaces, so it cannot tell a remint from an accept that moves only digests, such as a re-pin after a clause of an external project changed. While the scheme differs, both are marked `Silcrow-Op: remint`.
-
-A binary of another scheme reads every pin of the parts it bumped as drifted at once. A person who meets hundreds of drifts with no word of why accepts them all unread, or one by one for days, and a remint mixed into a change hides the drift that change caused. The trailer already tells which scheme the project was pinned with, so the binary can name the order that keeps the remint a commit of its own and leaves every real drift to be read.
-
-**§ <a id="dfkjbzska">dfkjbzska</a> When the last hashing scheme the history of `HEAD` records differs from this binary's, `check` prints once, before its findings, the steps that move the project to this binary's scheme.**
+**§ <a id="jc61m72fb">jc61m72fb</a><a id="dfkjbzska"></a> When the hashing scheme the block of a project records differs from this binary's, `check` prints once, before its findings, the steps that move the project to this binary's scheme.**
 
 - (a) The steps are `silcrow fix --remint`, with `--all` when the workspace holds several projects, a commit of that remint alone, then each drift left read with `silcrow diff --law <address>` and accepted with `silcrow accept <address>...`, or with `silcrow accept --drifted` once every drift is read.
 
 - (b) The steps hide, reorder and reword no finding, and change no count and no exit status. With `--json` they go to stderr, so stdout holds the object alone.
 
-- (c) `silcrow upgrade`, run inside a project, prints the same steps after it replaced the binary, when the scheme of the new binary differs from the one the history records. When the project cannot be read, it says so on stderr and names `silcrow check`, and its exit status stays that of the upgrade.
+- (c) `silcrow upgrade`, run inside a project, prints the same steps after it replaced the binary when the new binary's scheme differs from one a block records, and names `fix --remint` for a block that records none. When the project cannot be read, it says so on stderr, naming `silcrow check`, and keeps the exit status of the upgrade.
 
-- (d) `silcrow --version` names the hashing scheme of the binary beside its version, written as its trailer.
+- (d) `silcrow --version` names the hashing scheme of the binary beside its version, written as a block records it.
 
-- (e) When no commit of the history records a scheme and more pins drift than hold, as a scheme change leaves them, `check` prints the same steps once, before its findings, saying that the history records no scheme.
+- (e) The steps name the `AGENTS.md` of each project whose block records another scheme, with the scheme it records.
 
 - (f) The steps name each part of the scheme that moved, with its version in the history and in this binary.

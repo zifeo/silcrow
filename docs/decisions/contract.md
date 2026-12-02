@@ -76,7 +76,7 @@ A React host decides in its JSX what a person sees, and a JSX child holds no sta
 
 - (e) `fix` pins a bare marker with a span unless it drifted, and such a bare marker fails `check`.
 
-- (f) The serialisation, the normalisation, the closure rules, the grammars, the digest length and the id function are the hashing scheme, versioned by part. A change bumps each part whose pins it may move, one language's rules that language alone; in a project its remint lands alone in a `Silcrow-Op: remint` commit, and in Silcrow's own repository with the change.
+- (f) The serialisation, the normalisation, the closure rules, the grammars, the digest length and the id function are the hashing scheme, versioned by part. A change bumps each part whose pins it may move, one language's rules that language alone; in a project its remint lands alone, recording the new scheme, and in Silcrow's own repository with the change.
 
 How a merge conflict marker line reads where no refusal stopped the run is [fcknw57x1.e](git.md#fcknw57x1).
 
@@ -118,9 +118,9 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 
 - (j) In YAML, from its document root down, the key of each mapping entry around the span, the scalar entries of each mapping around it, which name the item it sits in, and the position of each sequence item around it, since where a key sits decides what it configures.
 
-  - (ja) In a Helm template, each action before the span that names a variable the span or another read action names, a binding such as `{{ $v := .Values.v }}` or a change such as `{{ $_ := set $v "k" 1 }}`, read as its text.
+  - (ja) **Retired.**
 
-  - (jb) In a Helm template, a `define` body is its own document and its own variable scope.
+  - (jb) In a Helm template, a `define` body is its own document.
 
   - (jc) In TOML and a systemd unit, the header of the table, array table or section around the span, for the reason (j) gives.
 

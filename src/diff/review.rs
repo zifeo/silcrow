@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use super::placement::{Listed, Placement, Placements};
 use super::ungoverned::FileHunks;
 use super::{
     byte_line, extract_punched, json_escape, line_span, lost_pin, nest_changes, pair_spans,
@@ -96,7 +97,7 @@ fn status_of(change: &Change) -> Option<Status> {
         Kind::Retired => Status::Retired,
         Kind::Reminted => Status::Reminted,
         Kind::Removed => Status::Removed,
-        // § x6knpe5fd.a@knd6c
+        // § x6knpe5fd.a@66q0e
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_MADE) => Status::Drafted,
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_DROPPED) => Status::New,
         Kind::Draft => return None,
@@ -194,6 +195,8 @@ pub(super) struct Pin {
     /// For a pin removed while the code it spanned stands unchanged on the compared side, the
     /// 1-based line that code opens on there.
     pub(super) kept: Option<usize>,
+    /// For a new or moved pin, what a reviewer needs to judge where its marker sits.
+    pub(super) placement: Option<Placement>,
 }
 
 impl Pin {
@@ -279,6 +282,20 @@ impl Shared {
     }
 }
 
+/// A pin that moved only through marker, `end` and mark lines, as the placement item lists it:
+/// its address and file from the workspace root, its marker line on each side, its span on
+/// each side and its lists.
+pub(super) struct Placed {
+    pub(super) address: String,
+    pub(super) path: String,
+    pub(super) lines: [Option<usize>; 2],
+    /// The 1-based line each side's span opens on.
+    pub(super) starts: [usize; 2],
+    pub(super) old: Option<String>,
+    pub(super) new: Option<String>,
+    pub(super) placement: Placement,
+}
+
 /// The whole review of one `diff` run.
 pub(super) struct Review {
     pub(super) base: String,
@@ -289,6 +306,8 @@ pub(super) struct Review {
     pub(super) rules: Vec<Rule>,
     /// The changed inputs more than one place reads, each shown once, most read first.
     pub(super) shared: Vec<Shared>,
+    /// The pins that moved only through annotation lines, in address order.
+    pub(super) placed: Vec<Placed>,
     pub(super) ungoverned: Vec<FileHunks>,
 }
 
@@ -301,13 +320,15 @@ impl Review {
         folded: usize,
         block: Vec<BlockRow>,
         mut rules: Vec<Rule>,
+        mut placed: Vec<Placed>,
         ungoverned: Vec<FileHunks>,
     ) -> Self {
-        // § x6knpe5fd@x4e4h
+        // § x6knpe5fd@yq4rt
         rules.sort_by(|a, b| {
             (a.status, !a.span_moved, &a.id).cmp(&(b.status, !b.span_moved, &b.id))
         });
         let shared = share(&mut rules);
+        placed.sort_by(|a, b| (&a.address, &a.path, a.lines).cmp(&(&b.address, &b.path, b.lines)));
         Self {
             base,
             laws,
@@ -315,12 +336,14 @@ impl Review {
             block,
             rules,
             shared,
+            placed,
             ungoverned,
         }
     }
 
     pub(super) fn holds_nothing(&self) -> bool {
         self.rules.is_empty()
+            && self.placed.is_empty()
             && self.folded == 0
             && self.block.is_empty()
             && self.ungoverned.is_empty()
@@ -331,7 +354,7 @@ impl Review {
 /// keys and entries above a span, most read first, each place marked with the one it reads.
 /// Every place keeps its line: only the patch moves to the shared cause.
 fn share(rules: &mut [Rule]) -> Vec<Shared> {
-    // § t0jfkh0n1.i@9mbkv
+    // § t0jfkh0n1.i@j2gc4
     let sharable = |body: &&Body| matches!(body.diff.read, None | Some(span_lang::Read::Above));
     let mut found: BTreeMap<CalleeDiff, (Body, Vec<Reader>)> = BTreeMap::new();
     for rule in rules.iter() {
@@ -392,8 +415,9 @@ pub(super) fn law_entries(
     follow: &FollowIndex,
     callers: &Callers,
     shown: &Shown,
+    placements: &Placements,
 ) -> Vec<Rule> {
-    // § yjrm4q97t@czjbm
+    // § yjrm4q97t@pdvqr
     let parsed = parse_files(files);
     let at = Places {
         files,
@@ -401,11 +425,12 @@ pub(super) fn law_entries(
         follow,
         callers,
         shown,
+        placements,
     };
     let mut out = Vec::new();
     for (id, law) in nest_changes(changes) {
-        // § x6knpe5fd.b@j8sby
-        // § n4fbh9vd4.a@zxqmv
+        // § x6knpe5fd.b@x9f2r
+        // § n4fbh9vd4.a@97ja8
         let reminted_from = law
             .changes
             .iter()
@@ -471,6 +496,7 @@ struct Places<'a> {
     follow: &'a FollowIndex,
     callers: &'a Callers,
     shown: &'a Shown<'a>,
+    placements: &'a Placements,
 }
 
 impl Places<'_> {
@@ -482,7 +508,7 @@ impl Places<'_> {
         markers: &[Change],
         reminted: bool,
     ) -> Part {
-        // § x6knpe5fd@9cek2
+        // § x6knpe5fd@bn75e
         // A remint moves the text every pin of its law hashes, and a pin that moved for that
         // alone is part of the remint, not a behaviour change.
         let status = changes
@@ -562,7 +588,7 @@ impl Places<'_> {
         let paths: BTreeSet<&str> = markers.iter().map(change_path).collect();
         let mut out = Vec::new();
         for path in paths {
-            // § jncrstyg1.b@gsmtb
+            // § jncrstyg1.b@ahjjv
             let here: Vec<&Change> = markers.iter().filter(|c| change_path(c) == path).collect();
             let callee_moved: BTreeSet<usize> = here
                 .iter()
@@ -609,6 +635,7 @@ impl Places<'_> {
                         .get(&(path.to_string(), line))
                         .cloned()
                         .unwrap_or_default();
+                    pin.placement = self.placements.get(&(path.to_string(), line)).cloned();
                 }
             }
             let bodies: BTreeSet<&CalleeDiff> = here.iter().flat_map(|c| &c.callees).collect();
@@ -655,7 +682,7 @@ impl Places<'_> {
 
     /// A pin as its change writes it, for a file whose spans `diff` does not read.
     fn raw_pin(&self, change: &Change, address: &str, callee_moved: &BTreeSet<usize>) -> Pin {
-        // § yjrm4q97t.a@8tbn2
+        // § yjrm4q97t.a@fwreg
         let notice = change.lines[1]
             .filter(|line| callee_moved.contains(line))
             .and_then(|line| {
@@ -671,6 +698,7 @@ impl Places<'_> {
             why: super::joined_notes(change.why.clone(), notice),
             callers: Vec::new(),
             kept: None,
+            placement: None,
         }
     }
 }
@@ -684,7 +712,7 @@ fn change_path(change: &Change) -> &str {
 }
 
 /// The 1-based line of `text` that the first line of `shown` stands on.
-fn opening_line(text: &str, shown: &str) -> Option<usize> {
+pub(super) fn opening_line(text: &str, shown: &str) -> Option<usize> {
     if let Some(at) = text.find(shown) {
         return Some(byte_line(text, at));
     }
@@ -713,7 +741,7 @@ fn span_pins(
     parsed: Option<&[Option<Vec<span::SpanMarker>>; 2]>,
     (follow, callee_moved): (&FollowIndex, &BTreeSet<usize>),
 ) -> Vec<Pin> {
-    // § yjrm4q97t.a@92b5r
+    // § yjrm4q97t.a@1gb8p
     let [old, new] = texts;
     let rel = Path::new(path);
     let pins = [
@@ -753,7 +781,7 @@ fn span_pins(
             continue;
         }
         let lines = [i.map(|i| pins[0][i]), j.map(|j| pins[1][j])];
-        // § jncrstyg1.b@3ebpt
+        // § jncrstyg1.b@fw1na
         let why = match (&old_body, &new_body, lines[1]) {
             (Some(o), Some(n), Some(line)) if o != n || callee_moved.contains(&line) => {
                 follow.drift_notice(rel, line, address)
@@ -791,6 +819,7 @@ fn span_pins(
             },
             callers: Vec::new(),
             kept,
+            placement: None,
         });
     }
     out
@@ -843,6 +872,54 @@ const HOW: &str = "Each section is one law. Read its text, then each place under
 const SHARED: &str = "Shared causes";
 const SHARED_WHY: &str = "Each input below changed and more than one place reads it. Read its patch once here: each place under a law that reads it names it and repeats no patch.";
 const UNGOVERNED: &str = "Changes under no law";
+const PLACED: &str = "Placement";
+const PLACED_WHY: &str = "These pins moved only because markers, ends or follow marks moved: every file they read holds the same code on both sides once those lines are set aside, so no behaviour changed, and what each pin covers did. Check: does each marker still sit on the code that decides its clause? A line that left its read, a use after its span, a caller that words its result or a call it follows to no body that decides the clause asks for a wider span, a follow mark or a marker of its own.";
+
+/// The lists of `placement` as bullets under a pin's line, one per list, each with its first
+/// lines and a count of the rest.
+fn placement_markdown(placement: &Placement) -> String {
+    // § b97mwqfe3@r3m7q
+    // Each list is one bullet of its own: a line opening with a space reads as a hunk to delta.
+    let mut out = String::new();
+    for (label, list) in placement.lists() {
+        if list.is_empty() {
+            continue;
+        }
+        let mut entries: Vec<String> = list
+            .lines
+            .iter()
+            .map(|entry| {
+                let text = match entry.code {
+                    true => code_span(&entry.text),
+                    false => entry.text.clone(),
+                };
+                format!("`{}:{}` {text}", entry.path, entry.line)
+            })
+            .collect();
+        // § b97mwqfe3.c@6scpm
+        if list.more > 0 {
+            entries.push(format!("and {} more", list.more));
+        }
+        // § end b97mwqfe3.c
+        out.push_str(&format!(
+            "\n* {}{}: {}.",
+            label[..1].to_uppercase(),
+            &label[1..],
+            entries.join("; ")
+        ));
+    }
+    out
+}
+
+/// `text` as inline code, fenced with more backticks than it holds in a row.
+fn code_span(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    match longest {
+        0 => format!("{fence}{text}{fence}"),
+        _ => format!("{fence} {text} {fence}"),
+    }
+}
 
 /// The shared causes as the summary of a comparing `check` names them, one line each, or
 /// nothing when no input is shared.
@@ -922,7 +999,7 @@ const UNGOVERNED_WHY: &str = "No marker covers these lines and no pin reads them
 
 /// The review as markdown: the TTY pages it through delta, `--md` prints it as is.
 pub(super) fn review_markdown(review: &Review) -> String {
-    // § t0jfkh0n1@qyyx6
+    // § t0jfkh0n1@33f0m
     let mut out = format!("# Silcrow review against {}\n\n", review.base);
     if review.holds_nothing() {
         match review.laws.is_empty() {
@@ -946,7 +1023,7 @@ pub(super) fn review_markdown(review: &Review) -> String {
         out.push_str(&fence(&block_diff(&review.block)));
     }
     if !review.shared.is_empty() {
-        // § t0jfkh0n1.i@dfah7
+        // § t0jfkh0n1.i@yjmzj
         out.push_str(&format!("## {SHARED}\n\n{SHARED_WHY}\n\n"));
         for (i, shared) in review.shared.iter().enumerate() {
             out.push_str(&shared_markdown(i, shared));
@@ -956,8 +1033,25 @@ pub(super) fn review_markdown(review: &Review) -> String {
     for rule in &review.rules {
         out.push_str(&rule_markdown(rule));
     }
+    if !review.placed.is_empty() {
+        // § b97mwqfe3.d@xfzqa
+        out.push_str(&format!("## {PLACED}\n\n{PLACED_WHY}\n\n"));
+        for placed in &review.placed {
+            let line = placed.lines[1]
+                .or(placed.lines[0])
+                .map_or(String::new(), |l| format!(":{l}"));
+            out.push_str(&format!(
+                "* `{}{line}`: span of {}.{}\n",
+                placed.path,
+                placed.address,
+                placement_markdown(&placed.placement)
+            ));
+        }
+        out.push('\n');
+        // § end b97mwqfe3.d
+    }
     if !review.ungoverned.is_empty() {
-        // § t0jfkh0n1.a@rj42s
+        // § t0jfkh0n1.a@p9sw8
         out.push_str(&format!("## {UNGOVERNED}\n\n{UNGOVERNED_WHY}\n\n"));
         // § end t0jfkh0n1.a
         for file in &review.ungoverned {
@@ -975,7 +1069,7 @@ pub(super) fn review_markdown(review: &Review) -> String {
 /// The review a person reads on a TTY: per law, its text as one patch of its note, then the
 /// code that moved for it, then the changes under no law, with no prose and no marker.
 pub(super) fn review_tty(review: &Review) -> String {
-    // § t0jfkh0n1@rcc09
+    // § t0jfkh0n1@ss6rc
     let mut out = String::new();
     if review.folded > 0 {
         out.push_str(&format!("{}\n\n", super::remint_line(review.folded).trim()));
@@ -999,6 +1093,15 @@ pub(super) fn review_tty(review: &Review) -> String {
     // § end t0jfkh0n1.i
     for rule in &review.rules {
         out.push_str(&rule_tty(rule));
+    }
+    for placed in &review.placed {
+        let exists = [placed.old.is_some(), placed.new.is_some()];
+        let starts = placed.starts;
+        let label = format!("span of {}, placement", placed.address);
+        let hunk = unmarked_hunks(placed.old.as_deref(), placed.new.as_deref(), starts, &label);
+        if !hunk.is_empty() {
+            out.push_str(&file_patch(&placed.path, exists, &[hunk]));
+        }
     }
     for file in &review.ungoverned {
         out.push_str(&file.patch());
@@ -1119,6 +1222,11 @@ fn summary(review: &Review) -> String {
         true => format!("{laws}."),
         false => format!("{laws}: {}.", by.join(", ")),
     };
+    match review.placed.len() {
+        0 => {}
+        1 => line.push_str(" 1 pin moved only through annotations."),
+        n => line.push_str(&format!(" {n} pins moved only through annotations.")),
+    }
     if review.laws.is_empty() {
         line.push_str(&match review.ungoverned.len() {
             0 => " Nothing changed under no law.".to_string(),
@@ -1153,11 +1261,11 @@ fn rule_markdown(rule: &Rule) -> String {
 }
 
 fn part_markdown(part: &Part, note: &str) -> String {
-    // § t0jfkh0n1@hq5hw
+    // § t0jfkh0n1@xf23n
     let mut out = String::new();
     match &part.text {
         [None, None] => {}
-        // § t0jfkh0n1.g@bqw66
+        // § t0jfkh0n1.g@vqwjx
         [old, new] if old == new => {
             if let Some(text) = new {
                 out.push_str(&quote_lines(&super::structure::plain(text)));
@@ -1178,7 +1286,7 @@ fn part_markdown(part: &Part, note: &str) -> String {
         }
     }
     for change in part.changes.iter().filter(|c| c.kind == Kind::Context) {
-        // § n4fbh9vd4.i@ywmrg
+        // § n4fbh9vd4.i@d9q63
         let (old, new) = (change.old_text.as_deref(), change.new_text.as_deref());
         out.push_str(&format!("{}\n\n", super::CONTEXT_MOVED));
         out.push_str(&super::structure::view(old, new));
@@ -1263,8 +1371,11 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
         if !pin.callers.is_empty() {
             line.push_str(&format!(" Callers carry {}.", pin.callers.join(", ")));
         }
+        if let Some(placement) = &pin.placement {
+            line.push_str(&placement_markdown(placement));
+        }
         said.push(line);
-        // § t0jfkh0n1.h@16j6g
+        // § t0jfkh0n1.h@jx6w1
         if text_kept && pin.old == pin.new {
             continue;
         }
@@ -1277,7 +1388,7 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             Some(_) => body.diff.name.clone(),
             None => format!("followed callee {}", body.diff.name),
         };
-        // § t0jfkh0n1.i@68n8y
+        // § t0jfkh0n1.i@yg4sn
         if let Some(i) = body.shared {
             said.push(format!(
                 "`{}`: {label}, shared cause {} above.",
@@ -1332,7 +1443,7 @@ fn is_marker_line(line: &str) -> bool {
 /// number and a re-pin moves none. An inner one only one side writes, with no other there to
 /// pair as a re-pin, is dropped too, since an empty line would read as a change.
 fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], label: &str) -> String {
-    // § t0jfkh0n1@1t4ks
+    // § t0jfkh0n1@454qc
     let split = |text: Option<&str>| -> Vec<String> {
         text.map_or_else(Vec::new, |t| t.lines().map(str::to_string).collect())
     };
@@ -1563,7 +1674,7 @@ pub(super) fn review_json(
     review: &Review,
     declared: &BTreeMap<String, crate::meta::Declared>,
 ) -> String {
-    // § t0jfkh0n1@ae41j
+    // § t0jfkh0n1@7fa2y
     // § n4fbh9vd4.d@6agas
     let mut fields = vec![("base", J::Str(review.base.clone()))];
     if review.folded > 0 {
@@ -1641,6 +1752,30 @@ pub(super) fn review_json(
         })
         .collect();
     fields.push(("laws", J::Arr(laws)));
+    let placed = review
+        .placed
+        .iter()
+        .map(|placed| {
+            J::Obj(vec![
+                ("address", J::Str(placed.address.clone())),
+                ("path", J::Str(placed.path.clone())),
+                (
+                    "lines",
+                    J::Arr(
+                        placed
+                            .lines
+                            .iter()
+                            .map(|l| l.map_or(J::Null, J::Num))
+                            .collect(),
+                    ),
+                ),
+                ("old", J::maybe(placed.old.as_deref())),
+                ("new", J::maybe(placed.new.as_deref())),
+                ("placement", placement_json(&placed.placement)),
+            ])
+        })
+        .collect();
+    fields.push(("placement", J::Arr(placed)));
     let ungoverned = review
         .ungoverned
         .iter()
@@ -1651,6 +1786,32 @@ pub(super) fn review_json(
     J::Obj(fields).render(0, &mut out);
     out.push('\n');
     out
+}
+
+/// The lists of a placement, each as its lines and the count of the rest.
+fn placement_json(placement: &Placement) -> J {
+    let list = |list: &Listed| {
+        let lines = list
+            .lines
+            .iter()
+            .map(|entry| {
+                J::Obj(vec![
+                    ("path", J::Str(entry.path.clone())),
+                    ("line", J::Num(entry.line)),
+                    ("text", J::Str(entry.text.clone())),
+                    ("code", J::Bool(entry.code)),
+                ])
+            })
+            .collect();
+        J::Obj(vec![("lines", J::Arr(lines)), ("more", J::Num(list.more))])
+    };
+    J::Obj(vec![
+        ("left", list(&placement.left)),
+        ("entered", list(&placement.entered)),
+        ("uses", list(&placement.uses)),
+        ("callers", list(&placement.callers)),
+        ("unread", list(&placement.unread)),
+    ])
 }
 
 /// A stretch a pin reads or a callee it follows, with its text on both sides.
@@ -1724,6 +1885,9 @@ fn part_json(part: &Part) -> Vec<(&'static str, J)> {
                             "callers",
                             J::Arr(pin.callers.iter().map(|c| J::Str(c.clone())).collect()),
                         ));
+                    }
+                    if let Some(placement) = pin.placement.as_ref().filter(|p| !p.is_empty()) {
+                        fields.push(("placement", placement_json(placement)));
                     }
                     J::Obj(fields)
                 })

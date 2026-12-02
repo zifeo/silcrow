@@ -781,20 +781,19 @@ fn check_prints_the_steps_of_a_scheme_change_once_before_its_findings() {
     };
     let before = unheaded(&stdout_of(&run(root, &["check"]).failure()));
     let json_before = stdout_of(&run(root, &["check", "--json"]).failure());
+    common::record_scheme(root, "24");
     git(
         root,
         &[
             "commit",
             "--no-verify",
-            "--allow-empty",
-            "-q",
-            "-m",
-            "chore: pinned by another release\n\nSilcrow-Scheme: 24",
+            "-qam",
+            "chore: pinned by another release",
         ],
     );
     let text = stdout_of(&run(root, &["check"]).failure());
     let steps = format!(
-        "The history of HEAD records hashing scheme 24, and this binary hashes with scheme {}",
+        "The Silcrow block of `AGENTS.md` records hashing scheme 24, and this binary hashes with scheme {}",
         binary_scheme()
     );
     let steps = steps.as_str();
@@ -813,17 +812,8 @@ fn check_prints_the_steps_of_a_scheme_change_once_before_its_findings() {
     assert_eq!(stdout_of(&out), json_before);
     let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
     assert!(stderr.contains(steps), "{stderr}");
-    git(
-        root,
-        &[
-            "commit",
-            "--no-verify",
-            "--allow-empty",
-            "-q",
-            "-m",
-            &format!("chore: remint\n\nSilcrow-Scheme: {}", binary_scheme()),
-        ],
-    );
+    common::record_scheme(root, &binary_scheme());
+    git(root, &["commit", "--no-verify", "-qam", "chore: remint"]);
     assert_eq!(
         unheaded(&stdout_of(&run(root, &["check"]).failure())),
         before
@@ -1257,20 +1247,15 @@ fn drift_run(dir: &std::path::Path) {
 }
 
 /// After a merge, a tree can hold digests a commit wrote under this binary's scheme while the
-/// history of `HEAD` records another, last: a drift there moved by its code, not the scheme.
+/// block records another: a drift there moved by its code, not the scheme.
 /// `check` names what moved since that commit, `fix --remint` says it cannot show the pin held,
 /// and both name one `accept` of every drift.
 #[test]
 fn a_drift_under_a_digest_this_scheme_wrote_names_its_code_and_one_accept() {
     let (dir, id) = closed_tree();
     let root = dir.path();
-    let msg = format!("init\n\nSilcrow-Scheme: {}", binary_scheme());
-    git(root, &["commit", "--amend", "--no-verify", "-qm", &msg]);
-    let older = "the other side\n\nSilcrow-Scheme: 1";
-    git(
-        root,
-        &["commit", "--allow-empty", "--no-verify", "-qm", older],
-    );
+    common::record_scheme(root, "1");
+    git(root, &["commit", "--no-verify", "-qam", "the other side"]);
     git(root, &["checkout", "-qb", "work"]);
     drift_run(root);
     git(root, &["commit", "-qam", "merge", "--no-verify"]);
@@ -2066,16 +2051,7 @@ fn binary_scheme() -> String {
 fn remint_rewrites_digests_only_after_a_recorded_scheme_change_and_ids_otherwise() {
     let (dir, id) = closed_tree();
     let root = dir.path();
-    git(
-        root,
-        &[
-            "commit",
-            "--no-verify",
-            "--allow-empty",
-            "-m",
-            &format!("scheme\n\nSilcrow-Scheme: {}", binary_scheme()),
-        ],
-    );
+    assert_eq!(common::recorded_scheme(root), Some(binary_scheme()));
     let note = read(root, "docs/decisions/graph.md");
     write(
         root,
@@ -2110,8 +2086,7 @@ fn a_boundary_the_scheme_alone_drifted_names_no_caller_to_re_read() {
     run(root, &["fix", "--write"]).success();
     run(root, &["check"]).success();
     git(root, &["add", "."]);
-    let msg = format!("init\n\nSilcrow-Scheme: {}", binary_scheme());
-    git(root, &["commit", "--no-verify", "-qm", &msg]);
+    git(root, &["commit", "--no-verify", "-qm", "init"]);
     let pinned = read(root, "src/lib.rs");
     let old: String = pinned
         .lines()
@@ -2121,16 +2096,14 @@ fn a_boundary_the_scheme_alone_drifted_names_no_caller_to_re_read() {
         })
         .collect();
     write(root, "src/lib.rs", &old);
-    git(
-        root,
-        &["commit", "--no-verify", "-qam", "old\n\nSilcrow-Scheme: 1"],
-    );
+    common::record_scheme(root, "1");
+    git(root, &["commit", "--no-verify", "-qam", "old"]);
     let out = stdout_of(&run(root, &["check"]).failure());
     assert!(out.contains("the hashing scheme moved"), "{out}");
     assert!(!out.contains("callers carry"), "{out}");
     write(root, "src/lib.rs", &pinned.replace("x * 7", "x * 8"));
-    let msg = format!("edit\n\nSilcrow-Scheme: {}", binary_scheme());
-    git(root, &["commit", "--no-verify", "-qam", &msg]);
+    common::record_scheme(root, &binary_scheme());
+    git(root, &["commit", "--no-verify", "-qam", "edit"]);
     let out = stdout_of(&run(root, &["check"]).failure());
     assert!(out.contains("drifted; callers carry § "), "{out}");
 }
@@ -2147,15 +2120,8 @@ fn old_scheme_tree() -> (tempfile::TempDir, String) {
         })
         .collect();
     write(dir.path(), "src/lib.rs", &old);
-    git(
-        dir.path(),
-        &[
-            "commit",
-            "--no-verify",
-            "-qam",
-            "old scheme\n\nSilcrow-Scheme: 1",
-        ],
-    );
+    common::record_scheme(dir.path(), "1");
+    git(dir.path(), &["commit", "--no-verify", "-qam", "old scheme"]);
     run(dir.path(), &["check"]).failure();
     (dir, id)
 }
@@ -2240,17 +2206,8 @@ fn a_drift_left_after_a_remint_names_what_moved_since_its_digest_was_written() {
     drift_run(root);
     git(root, &["commit", "-q", "--no-verify", "-am", "drift"]);
     run(root, &["fix", "--remint", "--write"]).success();
-    git(
-        root,
-        &[
-            "commit",
-            "-q",
-            "--no-verify",
-            "--allow-empty",
-            "-am",
-            &format!("remint\n\nSilcrow-Scheme: {}", binary_scheme()),
-        ],
-    );
+    assert_eq!(common::recorded_scheme(root), Some(binary_scheme()));
+    git(root, &["commit", "-q", "--no-verify", "-am", "remint"]);
     let out = stdout_of(&run(root, &["check"]).failure());
     let line = out
         .lines()
@@ -2260,12 +2217,12 @@ fn a_drift_left_after_a_remint_names_what_moved_since_its_digest_was_written() {
     assert!(line.contains("the commit that wrote its digest"), "{line}");
 }
 
-/// With no `Silcrow-Scheme` anywhere in the history and more pins drifted than held, `check`
-/// prints the steps of a scheme change, `fix --remint` re-pins each pin whose inputs held since
-/// the commit that wrote its digest, and after a drift both pins of the edited file keep theirs.
-/// One drift beside a pin that holds is no scheme change, and prints no steps.
+/// A block that records no scheme, as an older release left every project, fails `check` naming
+/// `fix --remint` alone, which re-pins each pin whose inputs held since the commit that wrote its
+/// digest and records this binary's scheme; after a drift both pins of the edited file keep
+/// theirs. Once recorded, one drift beside a pin that holds prints no steps.
 #[test]
-fn with_no_recorded_scheme_every_pin_drifted_prints_the_steps_and_remints() {
+fn a_block_that_records_no_scheme_fails_check_and_remint_records_it() {
     let (dir, id) = closed_tree();
     let root = dir.path();
     let lib = read(root, "src/lib.rs");
@@ -2277,12 +2234,15 @@ fn with_no_recorded_scheme_every_pin_drifted_prints_the_steps_and_remints() {
         })
         .collect();
     write(root, "src/lib.rs", &old);
+    common::unrecord_scheme(root);
     git(root, &["commit", "--no-verify", "-qam", "pinned elsewhere"]);
     let out = stdout_of(&run(root, &["check"]).failure());
     assert!(
-        out.starts_with("No commit in the history of HEAD records a hashing scheme"),
+        out.contains("AGENTS.md: the Silcrow block records no hashing scheme, so nothing tells which scheme wrote its pins. Run `silcrow fix --remint`"),
         "{out}"
     );
+    assert!(!out.contains("records hashing scheme"), "{out}");
+    assert!(out.contains("1 error(s)"), "{out}");
     let pinned = read(root, "src/lib.rs");
     let drifted = pinned.replacen("    retry();\n}", "    retry(); log();\n}", 1);
     write(root, "src/lib.rs", &drifted);
@@ -2293,8 +2253,10 @@ fn with_no_recorded_scheme_every_pin_drifted_prints_the_steps_and_remints() {
             "DRIFT src/lib.rs:2: § {id}.a"
         )));
     assert!(read(root, "src/lib.rs").contains(&format!("§ {id}.a@00000")));
+    assert_eq!(common::recorded_scheme(root), Some(binary_scheme()));
     git(root, &["reset", "-q", "--hard", "HEAD~1"]);
     run(root, &["fix", "--remint", "--write"]).success();
+    assert_eq!(common::recorded_scheme(root), Some(binary_scheme()));
     run(root, &["check"]).success();
     let reminted = read(root, "src/lib.rs");
     write(
@@ -2328,7 +2290,8 @@ fn rust_and_yaml_tree() -> (tempfile::TempDir, String) {
     (dir, id)
 }
 
-/// Writes every pin of `files` as another release wrote it, committed under the trailer `scheme`.
+/// Writes every pin of `files` as another release wrote it, committed with the block recording
+/// `scheme`.
 fn pinned_under(root: &std::path::Path, files: &[&str], scheme: &str) {
     for rel in files {
         let old: String = read(root, rel)
@@ -2340,14 +2303,10 @@ fn pinned_under(root: &std::path::Path, files: &[&str], scheme: &str) {
             .collect();
         write(root, rel, &old);
     }
+    common::record_scheme(root, scheme);
     git(
         root,
-        &[
-            "commit",
-            "--no-verify",
-            "-qam",
-            &format!("pinned by another release\n\nSilcrow-Scheme: {scheme}"),
-        ],
+        &["commit", "--no-verify", "-qam", "pinned by another release"],
     );
 }
 
@@ -2405,11 +2364,8 @@ fn a_yaml_bump_alone_remints_only_the_yaml_pins() {
         assert!(!line.contains("hashing scheme"), "{line}");
     }
     // A check that compares across the remint names the pin it rewrote, with what it reads now.
-    let msg = format!(
-        "remint\n\nSilcrow-Op: remint\nSilcrow-Scheme: {}",
-        binary_scheme()
-    );
-    git(root, &["commit", "--no-verify", "-qam", &msg]);
+    assert_eq!(common::recorded_scheme(root), Some(binary_scheme()));
+    git(root, &["commit", "--no-verify", "-qam", "remint"]);
     let out = stdout_of(&run(root, &["check", "--base", "HEAD~1"]).failure());
     assert!(
         out.contains(&format!("ci/deploy.yaml:2: § {id}.c was reminted")),
@@ -2444,13 +2400,13 @@ fn a_markdown_bump_remints_every_pin_whose_law_text_it_reads() {
 
 /// The single number older releases wrote reads as every part at that number.
 #[test]
-fn an_old_single_number_trailer_reads_as_every_part_at_that_number() {
+fn an_old_single_number_scheme_reads_as_every_part_at_that_number() {
     let (dir, _) = rust_and_yaml_tree();
     let root = dir.path();
     pinned_under(root, &["src/lib.rs", "ci/deploy.yaml"], "1");
     let out = stdout_of(&run(root, &["check"]).failure());
     assert!(
-        out.starts_with("The history of HEAD records hashing scheme 1,"),
+        out.starts_with("The Silcrow block of `AGENTS.md` records hashing scheme 1,"),
         "{out}"
     );
     let moved = out
@@ -2467,27 +2423,16 @@ fn an_old_single_number_trailer_reads_as_every_part_at_that_number() {
     run(root, &["check"]).success();
 }
 
-/// A history that records the single number first and parts later reads its last trailer: the
+/// A block that records the single number first and parts later reads what it records now: the
 /// Rust pins that the first remint settled stay, the YAML pin a later bump moved remints, and
-/// `log` and `stats --history` read both trailers.
+/// `log` and `stats --history` read both changes.
 #[test]
-fn a_mixed_history_reads_its_last_trailer() {
+fn a_mixed_history_reads_the_scheme_the_block_records_now() {
     let (dir, id) = rust_and_yaml_tree();
     let root = dir.path();
     pinned_under(root, &["src/lib.rs", "ci/deploy.yaml"], "1");
     run(root, &["fix", "--remint", "--write"]).success();
-    git(
-        root,
-        &[
-            "commit",
-            "--no-verify",
-            "-qam",
-            &format!(
-                "remint\n\nSilcrow-Op: remint\nSilcrow-Scheme: {}",
-                binary_scheme()
-            ),
-        ],
-    );
+    git(root, &["commit", "--no-verify", "-qam", "remint"]);
     run(root, &["check"]).success();
     let rust = read(root, "src/lib.rs");
     pinned_under(
@@ -2642,16 +2587,8 @@ fn diff_lists_a_new_clause_as_declared() {
 #[test]
 fn diff_lists_a_behaviour_change_across_a_scheme_move_as_accepted() {
     let (dir, id) = closed_tree();
-    git(
-        dir.path(),
-        &[
-            "commit",
-            "--no-verify",
-            "--allow-empty",
-            "-m",
-            "old scheme\n\nSilcrow-Scheme: 1",
-        ],
-    );
+    common::record_scheme(dir.path(), "1");
+    git(dir.path(), &["commit", "--no-verify", "-qam", "old scheme"]);
     drift_run(dir.path());
     run(dir.path(), &["accept", &format!("{id}.a"), "--write"]).success();
     run(dir.path(), &["accept", &format!("{id}.b"), "--write"]).success();
@@ -2675,16 +2612,9 @@ fn diff_folds_repins_over_the_same_spans_across_a_scheme_move() {
         .replace(&digest("a"), "aaaaa")
         .replace(&digest("b"), "bbbbb");
     write(dir.path(), "src/lib.rs", &old);
+    common::record_scheme(dir.path(), "1");
     git(dir.path(), &["add", "."]);
-    git(
-        dir.path(),
-        &[
-            "commit",
-            "--no-verify",
-            "-m",
-            "old scheme\n\nSilcrow-Scheme: 1",
-        ],
-    );
+    git(dir.path(), &["commit", "--no-verify", "-m", "old scheme"]);
     write(dir.path(), "src/lib.rs", &lib);
     run(dir.path(), &["diff", "--json", "HEAD"])
         .success()
@@ -2706,15 +2636,8 @@ fn diff_verbose_lists_each_pin_a_scheme_move_folds() {
         .replace(&digest("a"), "aaaaa")
         .replace(&digest("b"), "bbbbb");
     write(dir.path(), "src/lib.rs", &old);
-    git(
-        dir.path(),
-        &[
-            "commit",
-            "--no-verify",
-            "-qam",
-            "old scheme\n\nSilcrow-Scheme: 1",
-        ],
-    );
+    common::record_scheme(dir.path(), "1");
+    git(dir.path(), &["commit", "--no-verify", "-qam", "old scheme"]);
     write(dir.path(), "src/lib.rs", &lib);
     let folded = diff_json(dir.path(), &["diff", "--json", "HEAD"]);
     assert_eq!(folded["pinned"], 2, "{folded}");
@@ -3302,7 +3225,8 @@ fn install_names_the_current_branch_default_without_an_origin() {
         .success()
         .stderr(predicates::str::contains("AGENTS.md"))
         .stderr(predicates::str::contains("hooks/pre-commit"))
-        .stderr(predicates::str::contains("hooks/commit-msg"));
+        .stderr(predicates::str::contains("hooks/pre-push"))
+        .stderr(predicates::str::contains("hooks/commit-msg").not());
     assert!(read(dir.path(), "AGENTS.md").contains("default-branch=\"trunk\""));
 }
 
@@ -5439,20 +5363,14 @@ fn log_hides_a_step_that_is_only_a_scheme_remint_unless_verbose() {
     git(root, &["init", "-q", "-b", "main", "--template="]);
     run(root, &["install", "--write"]).success();
     run(root, &["fix", "--write"]).success();
+    common::record_scheme(root, "1");
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "--no-verify", "-m", "legacy"]);
+    // The digests first, which records this binary's scheme, then the ids, in one commit.
+    run(root, &["fix", "--remint", "--write"]).success();
     run(root, &["fix", "--remint", "--write"]).success();
     git(root, &["add", "."]);
-    git(
-        root,
-        &[
-            "commit",
-            "-q",
-            "--no-verify",
-            "-m",
-            "remint\n\nSilcrow-Op: remint",
-        ],
-    );
+    git(root, &["commit", "-q", "--no-verify", "-m", "remint"]);
     let new = law_id(root, "docs/decisions/graph.md");
     run(root, &["log", &new])
         .success()
@@ -5802,4 +5720,23 @@ fn eject_write_leaves_head_every_ref_and_the_index() {
     run(dir.path(), &["eject", "--write"]).success();
     assert!(!dir.path().join("AGENTS.md").exists());
     assert_eq!(git_state(dir.path()), state);
+}
+
+/// A patch whose text holds the byte that opens each commit of the walk, as a protobuf fixture
+/// git reads as text does, splits no commit of the history `log` reads.
+#[test]
+fn log_reads_a_patch_that_holds_the_record_byte() {
+    let (dir, id) = closed_tree();
+    fs::write(
+        dir.path().join("src/fixture.bin"),
+        format!("\u{1}\u{2} {id}\n\u{1}abc\n"),
+    )
+    .unwrap();
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "--no-verify", "-m", "a fixture"]);
+    com()
+        .current_dir(dir.path())
+        .args(["log", &id])
+        .assert()
+        .success();
 }

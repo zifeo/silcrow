@@ -9,7 +9,7 @@ pub const REPO_OWNER: &str = "zifeo";
 pub const REPO_NAME: &str = "silcrow";
 
 pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result<()> {
-    // § g24nqa18j.a@t468w
+    // § g24nqa18j.a@fwwqn
     refuse_upgrade(dev_build)?;
     let release = release_of(version, yes)?;
     if version.is_none() && release.version() == cargo_crate_version!() {
@@ -42,15 +42,15 @@ pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result
 }
 
 /// The steps of a scheme change for the workspace around the working directory, when the binary
-/// installed at `exe` hashes with another scheme than its history records.
+/// installed at `exe` hashes with another scheme than a block of it records, or a block records none.
 fn scheme_steps_after(exe: &std::path::Path) -> Result<Option<String>> {
-    // § dfkjbzska.c@v9j2n
+    // § jc61m72fb.c@cfr84
     let cwd = std::env::current_dir()?;
     scheme_steps_in(&cwd, exe)
 }
 
 fn scheme_steps_in(cwd: &std::path::Path, exe: &std::path::Path) -> Result<Option<String>> {
-    // Outside git no history records a scheme, and the walk would read every directory below.
+    // Outside git no project is found, and the walk would read every directory below.
     let inside = crate::workspace::git(cwd)
         .args(["rev-parse", "--is-inside-work-tree"])
         .output()
@@ -66,17 +66,37 @@ fn scheme_steps_in(cwd: &std::path::Path, exe: &std::path::Path) -> Result<Optio
     let Some(binary) = installed_scheme(&String::from_utf8_lossy(&out.stdout)) else {
         return Ok(None);
     };
-    let recorded = crate::hook::recorded_scheme_at(&ws.root, "HEAD")?;
-    Ok(crate::check::scheme_steps(
-        recorded.as_ref(),
+    let local = ws.local();
+    let unrecorded: Vec<String> = local
+        .iter()
+        .filter(|project| matches!(crate::scheme::recorded_in(&project.dir), Ok(None)))
+        .map(|project| {
+            let dir = project.dir.strip_prefix(&ws.root).unwrap_or(&project.dir);
+            format!(
+                "{}: {}\n\n",
+                dir.join("AGENTS.md").display(),
+                crate::policy::unrecorded_scheme()
+            )
+        })
+        .collect();
+    let steps = crate::check::scheme_steps(
+        &crate::check::recorded_schemes(&ws.root, &local),
         &binary,
-        ws.local().len() > 1,
-    ))
+        local.len() > 1,
+    );
+    Ok(match (unrecorded.is_empty(), steps) {
+        (true, steps) => steps,
+        (false, steps) => Some(format!(
+            "{}{}",
+            unrecorded.concat(),
+            steps.unwrap_or_default()
+        )),
+    })
 }
 
 /// The hashing scheme a `--version` line names, `None` for a release that names none.
 fn installed_scheme(version: &str) -> Option<crate::scheme::Scheme> {
-    // § dfkjbzska.d@sy1m2
+    // § jc61m72fb.d@bqcc2
     let (_, scheme) = version.trim().rsplit_once("hashing scheme ")?;
     crate::scheme::Scheme::parse(scheme).ok()
 }
@@ -161,7 +181,7 @@ fn release_source(version: &str, asset: &str, yes: bool) -> Result<Update> {
 mod tests {
     use super::*;
 
-    /// Outside git no history records a scheme, so the steps read no tree there.
+    /// Outside git no block of a project is found, so the steps read no tree there.
     #[test]
     fn the_scheme_steps_read_no_tree_outside_git() {
         let exe = std::env::current_exe().expect("exe");
@@ -169,6 +189,45 @@ mod tests {
         assert!(scheme_steps_in(outside.path(), &exe)
             .expect("steps")
             .is_none());
+    }
+
+    /// The steps read the scheme each block of the worktree records: a block that records
+    /// another is named with it, and one that records none is named with `fix --remint`.
+    #[cfg(unix)]
+    #[test]
+    fn the_scheme_steps_read_each_block_of_the_worktree() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        let init = crate::test_git()
+            .args(["init", "-q", "--template="])
+            .current_dir(root)
+            .status()
+            .expect("git init");
+        assert!(init.success());
+        std::fs::create_dir_all(root.join("lib")).expect("lib");
+        let block =
+            |extra: &str| format!("<silcrow notes=\"docs/**/*.md\"{extra}>\nx\n</silcrow>\n");
+        std::fs::write(root.join("AGENTS.md"), block(" scheme=\"24\"")).expect("root block");
+        std::fs::write(root.join("lib/AGENTS.md"), block("")).expect("lib block");
+        let exe = root.join("new-silcrow");
+        std::fs::write(&exe, "#!/bin/sh\necho 'silcrow 9.9.9, hashing scheme 25'\n").expect("exe");
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let steps = scheme_steps_in(root, &exe)
+            .expect("steps")
+            .expect("some steps");
+        assert!(
+            steps.contains("lib/AGENTS.md: the Silcrow block records no hashing scheme"),
+            "{steps}"
+        );
+        assert!(
+            steps.contains("The Silcrow block of `AGENTS.md` records hashing scheme 24, and this binary hashes with scheme 25"),
+            "{steps}"
+        );
+        assert!(steps.contains("`silcrow fix --remint --all`"), "{steps}");
+        std::fs::write(root.join("AGENTS.md"), block(" scheme=\"25\"")).expect("root block");
+        std::fs::write(root.join("lib/AGENTS.md"), block(" scheme=\"25\"")).expect("lib block");
+        assert_eq!(scheme_steps_in(root, &exe).expect("steps"), None);
     }
 
     #[test]
