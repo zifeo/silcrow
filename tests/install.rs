@@ -126,9 +126,9 @@ fn install_writes_the_hooks_beside_a_hook_manager_configuration_alone() {
         .args(["install", "--write"])
         .assert()
         .success();
+    assert!(!dir.path().join(".git/hooks/commit-msg").exists());
     for event in [
         "pre-commit",
-        "commit-msg",
         "post-merge",
         "post-rewrite",
         "pre-merge-commit",

@@ -899,17 +899,19 @@ pub fn project_pin_texts(ws: &Workspace, project: &ProjectRef) -> Result<crate::
 }
 
 pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: bool) -> Result<()> {
-    // § jed5hb8sa@dqh18
+    // § jed5hb8sa@trpqn
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@t42k8
-    // The pins in the tree were written under the scheme HEAD's history last recorded, which
-    // a branch commit records before the published base ever does.
+    // § jed5hb8sa.a@h2rhc
+    // The pins in the tree were written under the scheme the block of their project records.
+    let recorded = match scheme_remint {
+        true => crate::scheme::recorded_in(root)?,
+        false => None,
+    };
+    let has_history = crate::check::has_history(&ws.root);
     if scheme_remint {
-        // With no `Silcrow-Scheme` in the history the scheme of the pins is unknown, and a pin
-        // whose inputs held since the commit that wrote its digest proves another scheme wrote it.
-        let recorded = crate::hook::recorded_scheme_at(&ws.root, "HEAD")?;
-        let has_history = crate::check::has_history(&ws.root);
+        // With no scheme recorded, which scheme wrote the pins is unknown, and a pin whose inputs
+        // held since the commit that wrote its digest proves another scheme wrote it.
         if let Some(recorded) = recorded
             .as_ref()
             .filter(|n| **n != crate::scheme::Scheme::binary())
@@ -922,7 +924,45 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     }
     // § end jed5hb8sa.a
     let plan = plan(ws, project, scheme_remint)?;
-    run_plan(ws, project, dry_run, scheme_remint, plan)
+    run_plan(ws, project, dry_run, scheme_remint, plan)?;
+    match (scheme_remint && recorded.is_none(), has_history) {
+        (false, _) => Ok(()),
+        // Without history no commit can show a pin held, so every pin that does not hold under
+        // this binary's scheme is a drift `check` names.
+        (true, false) => record_scheme(root, dry_run),
+        (true, true) => {
+            crate::say!(
+                "\nThe block records no hashing scheme, and the digests are reminted only once the ids are: commit this remint, then run `silcrow fix --remint` again, which remints the digests and records the scheme."
+            );
+            Ok(())
+        }
+    }
+}
+
+/// Writes this binary's hashing scheme in the block of the project at `root`, which then records
+/// that every pin of the project was written under it or is a drift to read.
+fn record_scheme(root: &Path, dry_run: bool) -> Result<()> {
+    // § sz5rb62rg.a@dhw68
+    let binary = crate::scheme::Scheme::binary();
+    let text = std::fs::read_to_string(root.join("AGENTS.md"))?;
+    let Some(next) = crate::scheme::with_recorded(&text, &binary) else {
+        bail!(
+            "{}: no Silcrow block records the hashing scheme",
+            root.join("AGENTS.md").display()
+        );
+    };
+    if next == text {
+        return Ok(());
+    }
+    crate::say!("  SCHEME AGENTS.md records hashing scheme {binary}");
+    write::apply(
+        &WritePlan {
+            writes: vec![(PathBuf::from("AGENTS.md"), next)],
+        },
+        root,
+        dry_run,
+    )?;
+    Ok(())
 }
 
 /// `run` with no scheme remint and its plan already made.
@@ -1035,7 +1075,7 @@ fn run_remint_digests(
     dry_run: bool,
     recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@67n58
+    // § jed5hb8sa.a@n639d
     let root = project.dir.as_path();
     let binary = crate::scheme::Scheme::binary();
     if let Some(recorded) = &recorded {
@@ -1044,7 +1084,7 @@ fn run_remint_digests(
             crate::scheme::describe(&recorded.moved_all(&binary))
         );
     }
-    // § jed5hb8sa.c@cqj8d
+    // § jed5hb8sa.c@ay1qj
     let reads_moved = |rel: &Path| {
         recorded.as_ref().is_none_or(|recorded| {
             !recorded
@@ -1108,7 +1148,7 @@ fn run_remint_digests(
         Some(recorded) => format!("scheme {recorded}"),
         None => "another scheme".to_string(),
     };
-    // § z0xqn70bp.g@22x6x
+    // § z0xqn70bp.g@7xpry
     for (pin, _, moved) in &drifted {
         match moved {
             true => crate::say!(
@@ -1125,6 +1165,7 @@ fn run_remint_digests(
         false => format!("\n{}", one_accept(&addrs)),
     };
     if plan.writes.is_empty() {
+        record_scheme(root, dry_run)?;
         match addrs.is_empty() {
             true => crate::say!("\n✓ No pinned span digests to remint."),
             false => crate::say!(
@@ -1137,12 +1178,13 @@ fn run_remint_digests(
     for (rel, _) in &plan.writes {
         crate::say!("  REMINT-DIGEST {}", rel.display());
     }
-    // § d1bc2zca5.i@me2k3
+    // § d1bc2zca5.i@rcje6
     for line in &reminted {
         crate::say!("  REMINT {line}");
     }
     // § end d1bc2zca5.i
     write::apply(&plan, root, dry_run)?;
+    record_scheme(root, dry_run)?;
     if dry_run {
         crate::say!("\nRun with --write to apply.{next}");
     } else {
@@ -1592,7 +1634,7 @@ fn relative_link_path(from_file: &Path, to_file: &Path) -> String {
 }
 
 fn plan_scheme_remint(root: &Path, base: Option<&str>) -> Result<ResolvePlan> {
-    // § d1bc2zca5.f@0aqyp
+    // § d1bc2zca5.f@xpqxe
     let scan = parse::scan_root(root)?;
     let published = match base {
         Some(base) => crate::published::at(root, base)?.keys(),

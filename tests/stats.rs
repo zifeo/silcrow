@@ -348,6 +348,11 @@ fn history_counts_each_repin_under_its_cause_and_how_it_was_settled() {
         stats["never_repinned"],
         serde_json::json!(["cccccccc3.e", "bbbbbbbb2"])
     );
+    assert_eq!(
+        stats["false_positive_floor"],
+        serde_json::json!({"repins": 4, "unedited": 0, "percent": 0.0}),
+        "each re-pin other than a remint followed an edit of code: {stats:#}"
+    );
 }
 
 #[test]
@@ -396,6 +401,7 @@ fn history_json_holds_every_section_and_an_empty_range_counts_nothing() {
         keys,
         [
             "addresses",
+            "false_positive_floor",
             "never_repinned",
             "overhead",
             "range",
@@ -653,17 +659,17 @@ fn history_counts_a_scheme_migration_a_merge_brings_as_a_remint() {
         "2026-01-05T12:00:00Z",
         &["init", "-q", "-b", "main", "--template="],
     );
-    write(
-        "AGENTS.md",
-        "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\">\n</silcrow>\n",
-    );
+    let block = |scheme: &str| {
+        format!("<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" scheme=\"{scheme}\">\n</silcrow>\n")
+    };
+    write("AGENTS.md", &block("24"));
     write(
         "docs/decisions/pay.md",
         "**§ aaaaaaaa1 A refund is paid once.**\n\n- (a) Caller clause.\n\n- (b) Helper clause.\n",
     );
     write("src/lib.rs", &lib("aaaaa", "aaaaa"));
     write("src/other.rs", "pub fn other() -> u32 {\n    1\n}\n");
-    commit("2026-01-05T12:00:00Z", &["declare", "Silcrow-Scheme: 24"]);
+    commit("2026-01-05T12:00:00Z", &["declare"]);
 
     write("src/lib.rs", &lib("aaaaa", "ccccc"));
     commit("2026-01-06T12:00:00Z", &["a digest by hand"]);
@@ -673,12 +679,10 @@ fn history_counts_a_scheme_migration_a_merge_brings_as_a_remint() {
         "2026-01-07T12:00:00Z",
         &["checkout", "-q", "-b", "migrate"],
     );
+    write("AGENTS.md", &block("25"));
     write("src/lib.rs", &lib("bbbbb", "ddddd"));
     write("src/other.rs", "pub fn other() -> u32 {\n    2\n}\n");
-    commit(
-        "2026-01-07T12:00:00Z",
-        &["migrate to scheme 25", "Silcrow-Scheme: 25"],
-    );
+    commit("2026-01-07T12:00:00Z", &["migrate to scheme 25"]);
     git(root, "2026-01-08T12:00:00Z", &["checkout", "-q", "main"]);
     write("src/free.rs", "pub fn free() -> u32 {\n    1\n}\n");
     commit("2026-01-08T12:00:00Z", &["an edit under no marker"]);
@@ -714,4 +718,122 @@ fn history_counts_a_scheme_migration_a_merge_brings_as_a_remint() {
     assert_eq!(b["causes"]["other"], 1, "{b:#}");
     assert_eq!(b["causes"]["remint"], 1, "{b:#}");
     assert_eq!(stats["total"]["neither"], 1, "{stats:#}");
+}
+
+/// A re-pin that only a marker cut out of its span counts toward the floor of the
+/// false-positive rate; one whose marker moved onto other code, one that followed a code edit,
+/// and one whose new marker cut out code that changed with it do not.
+#[test]
+fn history_counts_a_repin_no_edit_of_what_it_reads_caused_as_the_false_positive_floor() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let commit = |date: &str, msg: &str| {
+        git(root, date, &["add", "-A"]);
+        git(root, date, &["commit", "-q", "-m", msg]);
+    };
+    let lib = |pay: &str, other: &str| {
+        format!(
+            "pub fn pay(x: u32) -> u32 {{\n{pay}}}\n\npub fn other(x: u32) -> u32 {{\n{other}}}\n\nfn log(_y: u32) {{}}\n"
+        )
+    };
+    git(
+        root,
+        "2026-01-05T12:00:00Z",
+        &["init", "-q", "-b", "main", "--template="],
+    );
+    write(
+        "AGENTS.md",
+        "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\">\n</silcrow>\n",
+    );
+    write(
+        "docs/decisions/pay.md",
+        "**§ aaaaaaaa1 A refund is paid once.**\n\n- (a) Pay clause.\n\n- (b) Log clause.\n",
+    );
+    write(
+        "src/lib.rs",
+        &lib(
+            "    // § aaaaaaaa1.a@aaaaa\n    let y = x + 1;\n    log(y);\n    y\n",
+            "    x * 2\n",
+        ),
+    );
+    commit("2026-01-05T12:00:00Z", "declare");
+
+    let cut = "    // § aaaaaaaa1.a@bbbbb\n    let y = x + 1;\n    // § one aaaaaaaa1.b@ccccc\n    log(y);\n    y\n";
+    write("src/lib.rs", &lib(cut, "    x * 2\n"));
+    commit("2026-01-06T12:00:00Z", "a marker cuts the log out");
+
+    let unmarked = cut.replace("    // § aaaaaaaa1.a@bbbbb\n", "");
+    write(
+        "src/lib.rs",
+        &lib(&unmarked, "    // § aaaaaaaa1.a@ddddd\n    x * 2\n"),
+    );
+    commit("2026-01-07T12:00:00Z", "the marker moves onto other code");
+
+    write(
+        "src/lib.rs",
+        &lib(&unmarked, "    // § aaaaaaaa1.a@eeeee\n    x * 3\n"),
+    );
+    commit("2026-01-08T12:00:00Z", "a code edit");
+
+    let pay = unmarked.replace("    // § one aaaaaaaa1.b@ccccc\n", "");
+    write(
+        "src/lib.rs",
+        &lib(
+            &pay,
+            "    // § aaaaaaaa1.a@ggggg\n    let z = x;\n    // § one aaaaaaaa1.b@fffff\n    z * 4\n",
+        ),
+    );
+    commit(
+        "2026-01-08T13:00:00Z",
+        "a marker cuts out a line that changed with it",
+    );
+
+    let stats = history(root, &[]);
+    assert_eq!(
+        stats["false_positive_floor"],
+        serde_json::json!({"repins": 5, "unedited": 1, "percent": 20.0}),
+        "{stats:#}"
+    );
+    assert_eq!(stats["weeks"][0]["unedited"], 1, "{stats:#}");
+    let table = com()
+        .current_dir(root)
+        .args(["stats", "--history"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let table = String::from_utf8(table).unwrap();
+    assert!(
+        table.contains("False-positive floor: 1 of 5 re-pins other than remints (20.0%)"),
+        "{table}"
+    );
+}
+
+/// A file whose text holds the byte that opens each commit of the walk, as a protobuf fixture
+/// git reads as text does, splits no commit.
+#[test]
+fn history_reads_a_patch_that_holds_the_record_byte() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    scripted_history(root);
+    fs::write(
+        root.join("src/fixture.bin"),
+        "\u{1}\u{2}\u{1a}\u{5}\n\u{1}abc\n",
+    )
+    .unwrap();
+    git(root, "2026-01-21T12:00:00Z", &["add", "-A"]);
+    git(
+        root,
+        "2026-01-21T12:00:00Z",
+        &["commit", "-q", "-m", "a fixture"],
+    );
+    let stats = history(root, &[]);
+    assert_eq!(stats["range"]["commits"], 8, "{stats:#}");
+    assert_eq!(stats["total"]["repins"], 8, "{stats:#}");
 }

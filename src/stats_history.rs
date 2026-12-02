@@ -52,8 +52,8 @@ impl Cause {
         }
     }
 
-    fn of(moved: Moved) -> Self {
-        // § bx4hdwv3s.a@t0jzs
+    fn of(moved: &Moved) -> Self {
+        // § bx4hdwv3s.a@8qt6j
         [
             (moved.span, Cause::Span),
             (moved.prefix || moved.above, Cause::Prefix),
@@ -93,8 +93,6 @@ struct Commit {
     sha: String,
     parent: Option<String>,
     week: String,
-    op: String,
-    scheme: String,
     files: Vec<FilePatch>,
 }
 
@@ -104,6 +102,19 @@ struct FilePatch {
     /// The 1-based lines the patch removes from the old side and adds to the new one.
     lines: [BTreeSet<usize>; 2],
     patch: String,
+}
+
+impl FilePatch {
+    /// Whether every line the patch removes or adds is blank, a marker, an end or a follow mark.
+    fn annotations_only(&self) -> bool {
+        // § bx4hdwv3s.f@j172y
+        self.patch
+            .lines()
+            .skip_while(|line| !line.starts_with("@@ "))
+            .filter(|line| line.starts_with('-') || line.starts_with('+'))
+            .map(|line| line[1..].trim())
+            .all(|line| line.is_empty() || crate::follow::is_annotation(line))
+    }
 }
 
 /// A marker on a line a commit changed.
@@ -121,6 +132,9 @@ struct Repin {
     addr: MarkerAddr,
     cause: Cause,
     with_test: bool,
+    /// Its commit edited no code its pin reads and no text of its law, and gave the pin no
+    /// code it had not read.
+    unedited: bool,
 }
 
 #[derive(Default)]
@@ -133,6 +147,7 @@ struct Week {
     clauses_added: usize,
     clauses_struck: usize,
     markers_added: usize,
+    unedited: usize,
 }
 
 #[derive(Default)]
@@ -158,6 +173,20 @@ struct History {
     weeks: BTreeMap<String, Week>,
     never: Vec<String>,
     overhead: BTreeMap<&'static str, Overhead>,
+    floor: Floor,
+}
+
+/// The re-pins other than remints, and those of them that followed no edit of what they read.
+#[derive(Default)]
+struct Floor {
+    repins: usize,
+    unedited: usize,
+}
+
+impl Floor {
+    fn percent(&self) -> Option<f64> {
+        percent(self.unedited, self.repins)
+    }
 }
 
 pub fn run(root: &Path, range: Option<&str>, since: Option<&str>, json: bool) -> Result<()> {
@@ -179,13 +208,13 @@ pub fn run(root: &Path, range: Option<&str>, since: Option<&str>, json: bool) ->
 }
 
 fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
-    // § bx4hdwv3s@gqsx4
+    // § bx4hdwv3s@s6k6a
     let since_arg = since.map(|date| format!("--since={date}"));
     let mut args = vec![
         "--first-parent",
         "--diff-merges=first-parent",
         "--relative",
-        "--format=%x01%H%x00%P%x00%cd%x00%(trailers:key=Silcrow-Op,valueonly,separator=%x20)%x00%(trailers:key=Silcrow-Scheme,valueonly,separator=%x1f)",
+        "--format=%x01%H%x00%P%x00%cd",
         "--date=format:%G-W%V",
     ];
     args.extend(since_arg.as_deref());
@@ -200,7 +229,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
             .iter()
             .zip(weigh_all(root, &project, &TestPaths::at(root)?, &commits)?)
     {
-        // § bx4hdwv3s.c@j3tfx
+        // § bx4hdwv3s.c@80hmg
         let week = weeks.entry(commit.week.clone()).or_default();
         week.commits += 1;
         week.governed += usize::from(facts.governed);
@@ -211,12 +240,13 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
         week.markers_added += facts.markers_added;
         for repin in &facts.repins {
             week.repins.add(repin.cause);
+            week.unedited += usize::from(repin.unedited);
         }
         // § end bx4hdwv3s.c
         renamed.extend(facts.renamed);
         repins.extend(facts.repins);
     }
-    // § bx4hdwv3s.e@28737
+    // § bx4hdwv3s.e@r6zpt
     let current = |addr: &MarkerAddr| {
         let mut addr = addr.clone();
         // A remint never names an id twice, and the bound guards a hand-written cycle.
@@ -233,7 +263,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
     let mut touched: BTreeSet<(String, Option<String>)> = BTreeSet::new();
     for repin in &repins {
         let addr = current(&repin.addr);
-        // § bx4hdwv3s.b@z3w6h
+        // § bx4hdwv3s.b@tgfrf
         let counts = addresses.entry(addr.display()).or_default();
         counts.causes.add(repin.cause);
         counts.with_test += usize::from(repin.with_test);
@@ -244,6 +274,12 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
             touched.insert((addr.id.clone(), addr.letter.clone()));
         }
     }
+    // § bx4hdwv3s.f@xwvws
+    let floor = Floor {
+        repins: repins.iter().filter(|r| r.cause != Cause::Remint).count(),
+        unedited: repins.iter().filter(|r| r.unedited).count(),
+    };
+    // § end bx4hdwv3s.f
     let scan = crate::parse::scan_root(root)?;
     Ok(History {
         rev: rev.to_string(),
@@ -253,24 +289,23 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
         weeks,
         never: never_repinned(&scan.laws, &touched),
         overhead: overhead(&CodeFile::read_all(root)?),
+        floor,
     })
 }
 
 /// The commits of a walk `patch_walk` read with the format of `read`.
 fn parse_walk(out: &str) -> Result<Vec<Commit>> {
     let mut commits = Vec::new();
-    for record in out.split('\u{1}').filter(|r| !r.is_empty()) {
+    for record in crate::meta::log_records(out) {
         let (head, patch) = record.split_once('\n').unwrap_or((record, ""));
         let fields: Vec<&str> = head.split('\0').collect();
-        let [sha, parents, week, op, scheme] = fields[..] else {
+        let [sha, parents, week] = fields[..] else {
             bail!("git log: unexpected header `{head}`");
         };
         commits.push(Commit {
             sha: sha.to_string(),
             parent: parents.split_whitespace().next().map(str::to_string),
             week: week.to_string(),
-            op: op.to_string(),
-            scheme: scheme.to_string(),
             files: file_patches(patch)?,
         });
     }
@@ -479,7 +514,7 @@ fn weigh(
                 continue;
             };
             let tests = code.cfg_test_rows();
-            // § kwxna1ebv.c@qjkty
+            // § kwxna1ebv.c@b4gxt
             let in_tests = test_paths.holds(Path::new(path));
             for row in span::marker_rows(&code.rel, &code.text, code.tree()) {
                 if !file.patch.lines[side].contains(&(row.idx + 1)) {
@@ -539,8 +574,8 @@ fn weigh(
     if repinned.is_empty() {
         return Ok(facts);
     }
-    // § bx4hdwv3s.a@mx79n
-    let scheme = crate::log::scheme_changed(root, &commit.sha, &commit.op, &commit.scheme)?;
+    // § bx4hdwv3s.a@venrm
+    let scheme = crate::log::is_scheme_remint(root, &commit.sha)?;
     let needs_trees = !scheme && repinned.iter().any(|(old, new)| old.addr.id == new.addr.id);
     let trees = match (needs_trees, &commit.parent) {
         (true, Some(parent)) => {
@@ -553,11 +588,11 @@ fn weigh(
         }
         _ => None,
     };
-    // § bx4hdwv3s.aa@d7efb
+    // § bx4hdwv3s.aa@m2gwb
     let recorded = match (&trees, &commit.parent) {
         (Some(_), Some(parent)) => Some((
-            crate::hook::recorded_scheme_at(root, parent)?,
-            crate::hook::recorded_scheme_at(root, &commit.sha)?,
+            crate::scheme::recorded_at(root, parent)?,
+            crate::scheme::recorded_at(root, &commit.sha)?,
         )),
         _ => None,
     };
@@ -576,27 +611,43 @@ fn weigh(
             .and_then(|file| file.texts[side].as_deref())
     };
     for (old, new) in repinned {
-        let cause = match &trees {
+        let read = match &trees {
+            _ if scheme || old.addr.id != new.addr.id => None,
+            None => None,
+            Some((old_tree, new_tree)) => match (text_of(old, 0), text_of(new, 1)) {
+                (Some(then), Some(now)) => crate::diff::moved(
+                    &key(&new.addr),
+                    (old_tree, pin_at(old, then)),
+                    (new_tree, pin_at(new, now)),
+                )
+                .ok(),
+                _ => None,
+            },
+        };
+        let cause = match (&trees, &read) {
             _ if scheme || old.addr.id != new.addr.id => Cause::Remint,
-            None => Cause::Unread,
-            Some((old_tree, new_tree)) => {
-                let address = key(&new.addr);
-                match (text_of(old, 0), text_of(new, 1)) {
-                    (Some(then), Some(now)) => crate::diff::moved(
-                        &address,
-                        (old_tree, pin_at(old, then)),
-                        (new_tree, pin_at(new, now)),
-                    )
-                    .map_or(Cause::Unread, Cause::of),
-                    _ => Cause::Unread,
-                }
-            }
+            (Some(_), Some(read)) => Cause::of(read),
+            _ => Cause::Unread,
         };
         let cause = match cause {
             Cause::Other if reschemed(new) => Cause::Remint,
             cause => cause,
         };
         // § end bx4hdwv3s.a
+        // § bx4hdwv3s.f@85rq2
+        let unedited = cause != Cause::Remint
+            && read.as_ref().is_some_and(|read| {
+                !read.text
+                    && !read.reads_more
+                    && read.files.iter().all(|path| {
+                        commit
+                            .files
+                            .iter()
+                            .filter(|file| file.paths.iter().flatten().any(|p| p == path))
+                            .all(FilePatch::annotations_only)
+                    })
+            });
+        // § end bx4hdwv3s.f
         let with_test = !scheme && tested(&key(&new.addr), &new.addr, &moved, &removed, &key);
         facts.repins.push(Repin {
             addr: MarkerAddr {
@@ -605,6 +656,7 @@ fn weigh(
             },
             cause,
             with_test,
+            unedited,
         });
     }
     if let Some((_, tree)) = trees {
@@ -803,6 +855,11 @@ impl History {
                 value
             }).collect::<Vec<_>>(),
             "total": counts(&self.total()),
+            "false_positive_floor": {
+                "repins": self.floor.repins,
+                "unedited": self.floor.unedited,
+                "percent": self.floor.percent(),
+            },
             "weeks": self.weeks.iter().map(|(week, w)| json!({
                 "week": week,
                 "commits": w.commits,
@@ -813,6 +870,7 @@ impl History {
                 "clauses_added": w.clauses_added,
                 "clauses_struck": w.clauses_struck,
                 "markers_added": w.markers_added,
+                "unedited": w.unedited,
             })).collect::<Vec<_>>(),
             "never_repinned": self.never,
             "overhead": self.overhead.iter().map(|(lang, o)| json!({
@@ -868,15 +926,27 @@ impl History {
                 counts.neither
             );
         }
+        // § bx4hdwv3s.f@g5bmp
+        let _ = writeln!(
+            out,
+            "\nFalse-positive floor: {} of {} re-pins other than remints ({}) followed no edit of the code or law text their pin reads and gave it no code it had not read",
+            self.floor.unedited,
+            self.floor.repins,
+            self.floor
+                .percent()
+                .map_or("-".to_string(), |p| format!("{p:.1}%"))
+        );
+        // § end bx4hdwv3s.f
         let _ = writeln!(out, "\nWeeks");
         let _ = writeln!(
             out,
-            "  {:<8}  {:>7}  {:>8}  {:>7}  {}  {:>10}  {:>11}  {:>13}  {:>14}  {:>13}",
+            "  {:<8}  {:>7}  {:>8}  {:>7}  {}  {:>8}  {:>10}  {:>11}  {:>13}  {:>14}  {:>13}",
             "week",
             "commits",
             "governed",
             "re-pins",
             head.join("  "),
+            "unedited",
             "laws added",
             "laws struck",
             "clauses added",
@@ -887,12 +957,13 @@ impl History {
             let cells: Vec<String> = w.repins.0.iter().map(|n| format!("{n:>6}")).collect();
             let _ = writeln!(
                 out,
-                "  {:<8}  {:>7}  {:>8}  {:>7}  {}  {:>10}  {:>11}  {:>13}  {:>14}  {:>13}",
+                "  {:<8}  {:>7}  {:>8}  {:>7}  {}  {:>8}  {:>10}  {:>11}  {:>13}  {:>14}  {:>13}",
                 week,
                 w.commits,
                 w.governed,
                 w.repins.total(),
                 cells.join("  "),
+                w.unedited,
                 w.laws_added,
                 w.laws_struck,
                 w.clauses_added,

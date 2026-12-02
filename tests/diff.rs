@@ -277,8 +277,10 @@ fn the_remint_line_stays_beside_other_changes() {
         .replace(&digest("a"), "aaaaa")
         .replace(&digest("b"), "bbbbb");
     write(root, "src/lib.rs", &old);
-    commit(root, "old scheme\n\nSilcrow-Scheme: 1");
+    common::record_scheme(root, "1");
+    commit(root, "old scheme");
     write(root, "src/lib.rs", &lib);
+    common::record_scheme(root, &common::binary_scheme());
     let note = read(root, "docs/decisions/graph.md");
     write(
         root,
@@ -707,8 +709,10 @@ fn a_comparing_check_passes_unnamed_the_pins_diff_folds_as_a_scheme_remint() {
         .replace(&digest("a"), "aaaaa")
         .replace(&digest("b"), "bbbbb");
     write(root, "src/lib.rs", &old);
-    commit(root, "old scheme\n\nSilcrow-Scheme: 1");
+    common::record_scheme(root, "1");
+    commit(root, "old scheme");
     write(root, "src/lib.rs", &lib);
+    common::record_scheme(root, &common::binary_scheme());
     run(root, &["check"]).success();
     assert_eq!(json(root, &["diff", "--json"])["pinned"], 2);
     run(root, &["check", "--base", "main"]).success();
@@ -2765,4 +2769,145 @@ fn a_yaml_key_above_a_span_is_a_read_of_its_pin() {
         listed["laws"][0]["markers"][0]["reads"], "above",
         "{listed}"
     );
+}
+
+/// Every changed line `diff` lists under no law, file by file.
+fn under_no_law(root: &Path) -> Vec<String> {
+    let out = json(root, &["diff"]);
+    out["ungoverned"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|file| {
+            file["hunks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|hunk| hunk["lines"].as_array().unwrap().clone())
+                .map(|line| line.as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// `closed_tree` with a file no law reads, committed.
+fn plain_tree(rel: &str, text: &str) -> tempfile::TempDir {
+    let (dir, _) = closed_tree();
+    write(dir.path(), rel, text);
+    commit(dir.path(), "plain");
+    dir
+}
+
+const PLAIN: &str = "pub fn plain(x: u32) -> u32 {\n    let y = x + 1; // add one\n    y\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() {\n        assert_eq!(super::plain(1), 2);\n    }\n}\n";
+
+#[test]
+fn a_change_of_comments_and_whitespace_alone_is_under_no_law_no_longer() {
+    let dir = plain_tree("src/plain.rs", PLAIN);
+    let root = dir.path();
+    let edited = PLAIN
+        .replace("// add one", "// one more")
+        .replace("let y = x + 1;", "let  y = x   + 1;")
+        .replace("pub fn plain", "/// Adds one.\npub fn plain");
+    write(root, "src/plain.rs", &edited);
+    assert_eq!(under_no_law(root), Vec::<String>::new());
+    write(
+        root,
+        "src/plain.rs",
+        &edited.replace("    y\n}", "    y * 2\n}"),
+    );
+    assert_eq!(
+        under_no_law(root),
+        [
+            "-    let y = x + 1; // add one",
+            "-    y",
+            "+    let  y = x   + 1; // one more",
+            "+    y * 2"
+        ],
+        "a run that changes code is listed whole"
+    );
+}
+
+#[test]
+fn a_line_of_a_rust_test_module_is_under_no_law_no_longer() {
+    let dir = plain_tree("src/plain.rs", PLAIN);
+    let root = dir.path();
+    write(
+        root,
+        "src/plain.rs",
+        &PLAIN.replace("plain(1), 2", "plain(2), 3"),
+    );
+    assert_eq!(under_no_law(root), Vec::<String>::new());
+}
+
+#[test]
+fn indentation_and_the_spaces_of_a_string_stay_under_no_law() {
+    let python = "def f(x):\n    if x:\n        a()\n    b()\n";
+    let dir = plain_tree("src/plain.py", python);
+    let root = dir.path();
+    write(
+        root,
+        "src/plain.py",
+        &python.replace("    b()\n", "        b()\n"),
+    );
+    assert_eq!(under_no_law(root), ["-    b()", "+        b()"]);
+    let rust = "pub fn label() -> &'static str {\n    \"a b\"\n}\n";
+    write(root, "src/plain.py", python);
+    write(root, "src/label.rs", rust);
+    commit(root, "label");
+    write(root, "src/label.rs", &rust.replace("a b", "a  b"));
+    assert_eq!(under_no_law(root), ["-    \"a b\"", "+    \"a  b\""]);
+}
+
+#[test]
+fn test_code_by_its_path_or_its_rust_items_is_under_no_law_no_longer() {
+    let dir = plain_tree(
+        "tests/pay.rs",
+        "#[test]\nfn pays() {\n    assert_eq!(1, 1);\n}\n",
+    );
+    let root = dir.path();
+    write(
+        root,
+        "src/checks_test.py",
+        "def test_one():\n    assert 1\n",
+    );
+    write(
+        root,
+        "src/plain.rs",
+        "pub fn plain() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod checks;\n\n#[test]\nfn loose() {\n    assert_eq!(super::plain(), 1);\n}\n",
+    );
+    write(
+        root,
+        "src/plain/checks.rs",
+        "#[test]\nfn one() {\n    let a = 1;\n    assert_eq!(a, 1);\n}\n",
+    );
+    commit(root, "tests");
+    write(
+        root,
+        "tests/pay.rs",
+        "#[test]\nfn pays() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    write(
+        root,
+        "src/checks_test.py",
+        "def test_one():\n    assert 2\n",
+    );
+    write(
+        root,
+        "src/plain/checks.rs",
+        "#[test]\nfn one() {\n    let a = 2;\n    assert_eq!(a, 2);\n}\n",
+    );
+    assert_eq!(
+        under_no_law(root),
+        Vec::<String>::new(),
+        "a file a test-only `mod` item loads is test code though that item did not change"
+    );
+    let plain = read(root, "src/plain.rs");
+    write(
+        root,
+        "src/plain.rs",
+        &plain.replace("super::plain(), 1", "super::plain(), 2"),
+    );
+    assert_eq!(under_no_law(root), Vec::<String>::new());
+    write(root, "src/plain.rs", &plain.replace("    1\n}", "    3\n}"));
+    assert_eq!(under_no_law(root), ["-    1", "+    3"]);
 }

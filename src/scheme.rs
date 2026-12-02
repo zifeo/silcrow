@@ -1,10 +1,10 @@
 use std::borrow::Cow;
 use std::path::Path;
 
-/// Each part of the hashing scheme and the version this binary hashes it with, in the order a
-/// trailer names them.
+/// Each part of the hashing scheme and the version this binary hashes it with, in the order the
+/// `scheme` attribute of a Silcrow block names them.
 pub const PARTS: [(&str, u32); 19] = [
-    // § d1bc2zca5.h@hfxb5
+    // § d1bc2zca5.h@6wsav
     ("core", 25),
     ("md", 25),
     ("rust", 26),
@@ -15,7 +15,7 @@ pub const PARTS: [(&str, u32); 19] = [
     ("hcl", 25),
     ("bash", 25),
     ("yaml", 26),
-    ("helm", 26),
+    ("helm", 27),
     ("cedar", 25),
     ("dockerfile", 25),
     ("prisma", 25),
@@ -27,7 +27,7 @@ pub const PARTS: [(&str, u32); 19] = [
 ];
 pub const SERIALIZATION: &str = "tree-ts-v23";
 
-/// The version of each part of `PARTS`, as a binary hashes or a history records them.
+/// The version of each part of `PARTS`, as a binary hashes or a block records them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scheme([u32; PARTS.len()]);
 
@@ -39,13 +39,13 @@ impl Scheme {
         Scheme(PARTS.map(|(_, version)| version))
     }
 
-    /// The scheme a `Silcrow-Scheme` trailer writes. A part this binary does not know concerns
-    /// none of its pins and is passed over.
+    /// The scheme a `scheme` attribute writes. A part this binary does not know concerns none of
+    /// its pins and is passed over.
     pub fn parse(value: &str) -> anyhow::Result<Self> {
-        // § k2xswz12t.d@n9p41
+        // § sz5rb62rg.d@bn2f7
         let bad = || {
             anyhow::anyhow!(
-                "Silcrow-Scheme trailer `{value}` is not a scheme: a version, then `<part>=<version>` for each part at another"
+                "`scheme=\"{value}\"` is not a hashing scheme: a version, then `<part>=<version>` for each part at another"
             )
         };
         let mut words = value.split_whitespace();
@@ -79,7 +79,7 @@ impl Scheme {
 
 impl std::fmt::Display for Scheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // § k2xswz12t.d@jxdsf
+        // § sz5rb62rg.d@3sc2z
         let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
         let base = self
             .0
@@ -138,7 +138,7 @@ pub fn describe(moved: &[Move]) -> String {
     join_and(&phrases)
 }
 
-fn join_and<S: AsRef<str>>(items: &[S]) -> String {
+pub fn join_and<S: AsRef<str>>(items: &[S]) -> String {
     match items {
         [] => String::new(),
         [one] => one.as_ref().to_string(),
@@ -151,6 +151,50 @@ fn join_and<S: AsRef<str>>(items: &[S]) -> String {
             last.as_ref()
         ),
     }
+}
+
+/// The hashing scheme the Silcrow block of `text`, an `AGENTS.md`, records, `None` when it
+/// records none.
+pub fn recorded(text: &str) -> anyhow::Result<Option<Scheme>> {
+    // § sz5rb62rg.e@k3hb2
+    attr_from_agents(text, "scheme")
+        .map(|value| Scheme::parse(&value))
+        .transpose()
+}
+
+/// The hashing scheme the block of the project at `dir` records in the worktree.
+pub fn recorded_in(dir: &Path) -> anyhow::Result<Option<Scheme>> {
+    match std::fs::read_to_string(dir.join("AGENTS.md")) {
+        Ok(text) => recorded(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The hashing scheme the block of the project at `dir` records at `rev`, read from its tree.
+pub fn recorded_at(dir: &Path, rev: &str) -> anyhow::Result<Option<Scheme>> {
+    // § sz5rb62rg.e@n7g11
+    match crate::published::agents_at(dir, rev)? {
+        Some(text) => recorded(&text),
+        None => Ok(None),
+    }
+}
+
+/// `text`, an `AGENTS.md`, with its block recording `scheme`: the attribute rewritten in place,
+/// or written last in the opening tag. `None` when it holds no block.
+pub fn with_recorded(text: &str, scheme: &Scheme) -> Option<String> {
+    let open = opening_tag(text)?;
+    let start = text.find("<silcrow")?;
+    let value = format!("scheme=\"{scheme}\"");
+    let tag = match attr_in_tag(open, "scheme") {
+        Some(old) => open.replacen(&format!("scheme=\"{old}\""), &value, 1),
+        None => format!("{} {value}>", &open[..open.len() - 1]),
+    };
+    Some(format!(
+        "{}{tag}{}",
+        &text[..start],
+        &text[start + open.len()..]
+    ))
 }
 
 pub fn has_block(text: &str) -> bool {
@@ -228,7 +272,7 @@ fn rename_attr(tag: &str, old: &str, new: &str) -> String {
 }
 
 fn opening_tag(text: &str) -> Option<&str> {
-    // § yymjgaqr0.a@kj88y
+    // § yymjgaqr0.a@8gee6
     let start = text.find("<silcrow")?;
     text[start..].find("</silcrow>")?;
     let end = text[start..].find('>')? + start;
@@ -248,7 +292,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_trailer_reads_every_part_it_omits_at_its_first_version() {
+    fn a_recorded_scheme_reads_every_part_it_omits_at_its_first_version() {
         let old = Scheme::parse("24").unwrap();
         assert_eq!(old, Scheme([24; PARTS.len()]));
         assert_eq!(old.to_string(), "24");
@@ -275,11 +319,30 @@ mod tests {
     }
 
     #[test]
-    fn this_binary_reads_back_the_trailer_it_writes() {
+    fn this_binary_reads_back_the_scheme_it_records() {
         let written = Scheme::binary().to_string();
         assert!(Scheme::binary()
             .moved_all(&Scheme::parse(&written).unwrap())
             .is_empty());
+    }
+
+    #[test]
+    fn a_block_records_its_scheme_in_its_opening_tag() {
+        let block =
+            "# A\n\n<silcrow notes=\"docs/**/*.md\" note-words=\"error:3000\">\nx\n</silcrow>\n";
+        assert_eq!(recorded(block).unwrap(), None);
+        let five = Scheme::parse("5 yaml=6").unwrap();
+        let written = with_recorded(block, &five).unwrap();
+        assert!(
+            written.contains("note-words=\"error:3000\" scheme=\"5 yaml=6\">\nx\n"),
+            "{written}"
+        );
+        assert_eq!(recorded(&written).unwrap(), Some(five));
+        let six = Scheme::parse("6").unwrap();
+        let rewritten = with_recorded(&written, &six).unwrap();
+        assert_eq!(rewritten, block.replace("3000\">", "3000\" scheme=\"6\">"));
+        assert!(recorded(&block.replace("3000\">", "3000\" scheme=\"x\">")).is_err());
+        assert_eq!(with_recorded("# no block\n", &six), None);
     }
 
     #[test]

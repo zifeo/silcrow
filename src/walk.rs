@@ -398,18 +398,6 @@ impl Notes {
     }
 }
 
-/// Whether `rel`, relative to `root`, is a decision note of the nearest project above it.
-pub fn is_note_in(root: &Path, rel: &Path) -> Result<bool> {
-    for dir in rel.ancestors().skip(1) {
-        let at = root.join(dir);
-        if is_project(&at) {
-            let project = Project::at(&at)?;
-            return Ok(rel.strip_prefix(dir).is_ok_and(|rel| project.is_note(rel)));
-        }
-    }
-    Ok(false)
-}
-
 pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
     // § r40mp2y8s@4npp4
     walked("notes", root, || {

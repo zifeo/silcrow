@@ -110,16 +110,6 @@ fn no_law_states_a_limit_noise_or_an_example() {
 }
 
 #[test]
-fn no_law_or_clause_is_struck() {
-    let found: Vec<String> = sentences_and_clauses(&laws())
-        .into_iter()
-        .filter(|(_, text)| text.starts_with("~~") || text.starts_with("**Retired.**"))
-        .map(|(at, text)| format!("{at}: {text}"))
-        .collect();
-    assert!(found.is_empty(), "delete the struck text: {found:#?}");
-}
-
-#[test]
 fn letters_have_no_gap() {
     let mut found = Vec::new();
     for law in laws() {

@@ -25,3 +25,61 @@ pub fn silcrow() -> Command {
     }
     com
 }
+
+/// Writes `scheme` as the hashing scheme the Silcrow block of the `AGENTS.md` at `root` records,
+/// as a release of that scheme left it.
+#[allow(dead_code)]
+pub fn record_scheme(root: &std::path::Path, scheme: &str) {
+    let path = root.join("AGENTS.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let start = text.find("<silcrow").unwrap();
+    let end = start + text[start..].find('>').unwrap();
+    let tag = &text[start..end];
+    let tag = match tag.find(" scheme=\"") {
+        Some(at) => {
+            let close = at + " scheme=\"".len() + tag[at + " scheme=\"".len()..].find('"').unwrap();
+            format!("{}{}", &tag[..at], &tag[close + 1..])
+        }
+        None => tag.to_string(),
+    };
+    let tag = format!("{tag} scheme=\"{scheme}\"");
+    std::fs::write(&path, format!("{}{tag}{}", &text[..start], &text[end..])).unwrap();
+}
+
+/// The hashing scheme the Silcrow block of the `AGENTS.md` at `root` records, if any.
+#[allow(dead_code)]
+pub fn recorded_scheme(root: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    let start = text.find("<silcrow")?;
+    let tag = &text[start..start + text[start..].find('>')?];
+    let at = tag.find(" scheme=\"")? + " scheme=\"".len();
+    Some(tag[at..at + tag[at..].find('"')?].to_string())
+}
+
+/// Removes the hashing scheme from the Silcrow block of the `AGENTS.md` at `root`, as a release
+/// that recorded it in no block left it.
+#[allow(dead_code)]
+pub fn unrecord_scheme(root: &std::path::Path) {
+    let path = root.join("AGENTS.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    if let Some(scheme) = recorded_scheme(root) {
+        std::fs::write(
+            &path,
+            text.replacen(&format!(" scheme=\"{scheme}\""), "", 1),
+        )
+        .unwrap();
+    }
+}
+
+/// The scheme the `silcrow` under test hashes with, as `--version` writes it.
+#[allow(dead_code)]
+pub fn binary_scheme() -> String {
+    let out = silcrow().arg("--version").output().unwrap();
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .trim()
+        .rsplit_once("hashing scheme ")
+        .unwrap()
+        .1
+        .to_string()
+}

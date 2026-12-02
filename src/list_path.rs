@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::follow::FollowIndex;
@@ -35,14 +35,17 @@ impl Reads {
     }
 }
 
-/// A file of the project, or one 1-based line of it, as its byte range.
+/// A file of the project, or one 1-based line of it, as its byte range, named `path[:line]`
+/// from the project root.
 #[derive(Debug, PartialEq, Eq)]
 struct Target {
     rel: PathBuf,
     bytes: (usize, usize),
+    name: String,
 }
 
-/// A marker whose pin reads a target: its address, its file and 1-based line, and how.
+/// A marker whose pin reads a target: its address, its file and 1-based line, how, and the
+/// name of each target it reads.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Hit {
     project: Option<String>,
@@ -51,6 +54,7 @@ struct Hit {
     path: PathBuf,
     line: usize,
     reads: Reads,
+    targets: Vec<String>,
 }
 
 pub fn run(
@@ -77,11 +81,11 @@ pub fn run(
     };
     let laws = group(&scan, &others, hits)?;
     let drafts = note_drafts(&scan, &others, &laws);
-    // § v0nc7pmm7@1dhst
+    // § v0nc7pmm7@y2s1q
     if json {
         println!("{}", serde_json::to_string(&to_json(&laws, &drafts))?);
     } else {
-        print!("{}", to_text(&laws, &drafts));
+        print!("{}", to_text(&laws, &drafts, targets.len() > 1));
     }
     // § end v0nc7pmm7
     Ok(())
@@ -89,7 +93,7 @@ pub fn run(
 
 /// Reads `<file>[:<line>]`, the file relative to `cwd`, as a range of a code file of the project.
 fn target(root: &Path, cwd: &Path, arg: &str, code: &[CodeFile]) -> Result<Target> {
-    // § k40z0sght.b@axak1
+    // § k40z0sght.b@0e0tf
     let (path, line) = match arg.rsplit_once(':') {
         Some((path, line)) if !path.is_empty() && line.bytes().all(|b| b.is_ascii_digit()) => {
             let line: usize = line
@@ -118,9 +122,14 @@ fn target(root: &Path, cwd: &Path, arg: &str, code: &[CodeFile]) -> Result<Targe
             )
         })?,
     };
+    let name = match line {
+        None => rel.display().to_string(),
+        Some(line) => format!("{}:{line}", rel.display()),
+    };
     Ok(Target {
         rel: rel.to_path_buf(),
         bytes,
+        name,
     })
 }
 
@@ -150,62 +159,85 @@ fn meets(start: usize, end: usize, holes: &[(usize, usize)], range: (usize, usiz
     from < to
 }
 
-/// Every marker of the project whose pin reads a target, once per marker by the closest way.
+/// Every marker of the project whose pin reads a target, once per marker by the closest way,
+/// with every target it reads by any way.
 fn hits(code: &[CodeFile], follow: &FollowIndex, targets: &[Target]) -> Vec<Hit> {
-    // § k40z0sght.a@fsjka
-    let at = |rel: &Path, start: usize, end: usize, holes: &[(usize, usize)]| {
+    // § k40z0sght.a@6djex
+    let met = |rel: &Path, start: usize, end: usize, holes: &[(usize, usize)]| {
         targets
             .iter()
-            .any(|t| t.rel == rel && meets(start, end, holes, t.bytes))
+            .enumerate()
+            .filter(|(_, t)| t.rel == rel && meets(start, end, holes, t.bytes))
+            .map(|(idx, _)| idx)
+            .collect::<BTreeSet<usize>>()
     };
-    let mut out: BTreeMap<(PathBuf, usize, MarkerAddr), Reads> = BTreeMap::new();
+    let mut out: BTreeMap<(PathBuf, usize, MarkerAddr), (Reads, BTreeSet<usize>)> = BTreeMap::new();
     for file in code {
         let markers = file.span_markers();
         for m in &markers {
             let punch = span::punch_of(&markers, m.line);
             let prefix = file.prefix(m.start, m.end);
-            let reads = if at(&file.rel, m.start, m.end, &punch) {
-                Some(Reads::Span)
-            } else if prefix
+            let ways = [
+                (Reads::Span, met(&file.rel, m.start, m.end, &punch)),
+                (
+                    Reads::Before,
+                    prefix
+                        .iter()
+                        .flat_map(|(start, end, holes)| met(&file.rel, *start, *end, holes))
+                        .collect(),
+                ),
+                (
+                    Reads::Above,
+                    file.above(m.start, m.end)
+                        .iter()
+                        .flat_map(|(start, end, holes)| met(&file.rel, *start, *end, holes))
+                        .collect(),
+                ),
+                (
+                    Reads::Imports,
+                    follow
+                        .pin_import_bytes(&file.rel, m.start, m.end, &punch, &prefix)
+                        .iter()
+                        .flat_map(|&(start, end)| met(&file.rel, start, end, &[]))
+                        .collect(),
+                ),
+                (
+                    Reads::Follows,
+                    follow
+                        .followed_callees(&file.rel, m.start, m.end, &punch, &prefix)
+                        .iter()
+                        .flat_map(|c| met(&c.path, c.start, c.end, &[]))
+                        .collect(),
+                ),
+            ];
+            let Some(reads) = ways
                 .iter()
-                .any(|(start, end, holes)| at(&file.rel, *start, *end, holes))
-            {
-                Some(Reads::Before)
-            } else if file
-                .above(m.start, m.end)
-                .iter()
-                .any(|(start, end, holes)| at(&file.rel, *start, *end, holes))
-            {
-                Some(Reads::Above)
-            } else if follow
-                .pin_import_bytes(&file.rel, m.start, m.end, &punch, &prefix)
-                .iter()
-                .any(|&(start, end)| at(&file.rel, start, end, &[]))
-            {
-                Some(Reads::Imports)
-            } else {
-                follow
-                    .followed_callees(&file.rel, m.start, m.end, &punch, &prefix)
-                    .iter()
-                    .any(|c| at(&c.path, c.start, c.end, &[]))
-                    .then_some(Reads::Follows)
+                .find(|(_, hit)| !hit.is_empty())
+                .map(|(reads, _)| *reads)
+            else {
+                continue;
             };
-            if let Some(reads) = reads {
-                let mut addr = m.addr.clone();
-                addr.digest = None;
-                out.insert((file.rel.clone(), m.line, addr), reads);
-            }
+            // § k40z0sght.e@n4yxg
+            let read: BTreeSet<usize> = ways.into_iter().flat_map(|(_, hit)| hit).collect();
+            // § end k40z0sght.e
+            let mut addr = m.addr.clone();
+            addr.digest = None;
+            out.insert((file.rel.clone(), m.line, addr), (reads, read));
         }
     }
     let mut hits: Vec<Hit> = out
         .into_iter()
-        .map(|((path, line, addr), reads)| Hit {
+        .map(|((path, line, addr), (reads, read))| Hit {
             project: addr.project,
             id: addr.id,
             letter: addr.letter,
             path,
             line,
             reads,
+            targets: read
+                .into_iter()
+                .map(|idx| targets[idx].name.clone())
+                .collect(),
         })
         .collect();
     hits.sort();
@@ -341,6 +373,7 @@ fn to_json(laws: &[Governing<'_>], drafts: &[(Option<String>, Draft<'_>)]) -> Va
                     "path": hit.path.display().to_string(),
                     "line": hit.line,
                     "reads": hit.reads.word(),
+                    "targets": hit.targets,
                 })).collect::<Vec<_>>(),
             });
             if let Some(project) = &g.project {
@@ -363,7 +396,12 @@ fn to_json(laws: &[Governing<'_>], drafts: &[(Option<String>, Draft<'_>)]) -> Va
     json!({ "laws": laws, "drafts": drafts })
 }
 
-fn to_text(laws: &[Governing<'_>], drafts: &[(Option<String>, Draft<'_>)]) -> String {
+/// The register as text; with `several` targets asked, each marker names the ones it reads.
+fn to_text(
+    laws: &[Governing<'_>],
+    drafts: &[(Option<String>, Draft<'_>)],
+    several: bool,
+) -> String {
     let mut out = String::new();
     for g in laws {
         let project = g
@@ -381,8 +419,13 @@ fn to_text(laws: &[Governing<'_>], drafts: &[(Option<String>, Draft<'_>)]) -> St
             out.push_str(&format!("  ({letter}){} {text}\n", mark(draft)));
         }
         for hit in &g.hits {
+            // § one k40z0sght.e@nsj70
+            let read = match several {
+                true => format!("  for {}", hit.targets.join(", ")),
+                false => String::new(),
+            };
             out.push_str(&format!(
-                "    {} {}:{} {}\n",
+                "    {} {}:{} {}{read}\n",
                 hit.reads.word(),
                 hit.path.display(),
                 hit.line,

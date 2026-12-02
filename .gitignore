@@ -6,3 +6,4 @@ target/
 .cargo/cc-tmp/
 docs/ideation/
 docs/temporary/
+.cargo/sccache.sock.lock

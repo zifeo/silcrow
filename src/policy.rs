@@ -155,7 +155,7 @@ impl ProjectPolicy {
     /// The policy of the worktree block at `root`, which writes every attribute: one it omits
     /// fails, naming `install`, which writes each at its default.
     pub fn explicit_at(root: &Path) -> Result<Self, String> {
-        // § yymjgaqr0.h@6bbwp
+        // § yymjgaqr0.h@vg3b5
         let text = std::fs::read_to_string(root.join("AGENTS.md")).ok();
         let policy = Self::from_agents(text.as_deref())?;
         if let Some(text) = &text {
@@ -171,24 +171,32 @@ impl ProjectPolicy {
                     omitted.join(", ")
                 ));
             }
+            // § sz5rb62rg.c@4pwsg
+            if !written.iter().any(|w| w == "scheme") {
+                return Err(format!("AGENTS.md: {}", unrecorded_scheme()));
+            }
+            // § end sz5rb62rg.c
         }
         Ok(policy)
     }
 
     pub fn from_agents(text: Option<&str>) -> Result<Self, String> {
-        // § xs2e8kj86.e@cas5g
+        // § xs2e8kj86.e@5vfcc
         let Some(text) = text else {
             return Ok(Self::defaults());
         };
-        // § xs2e8kj86.d@j3aya
+        // § xs2e8kj86.d@0nq5p
         let unknown: Vec<String> = scheme::attr_names(text)
             .into_iter()
-            .filter(|attr| !crate::published::BLOCK_ATTRS.contains(&attr.as_str()))
+            .filter(|attr| {
+                !crate::published::BLOCK_ATTRS.contains(&attr.as_str()) && attr != "scheme"
+            })
             .collect();
         if !unknown.is_empty() {
             return Err(unknown_attrs(&unknown));
         }
         // § end xs2e8kj86.d
+        scheme::recorded(text).map_err(|e| format!("AGENTS.md: {e}"))?;
         crate::walk::Notes::from_agents(Some(text)).map_err(|e| format!("AGENTS.md: {e}"))?;
         let code = scheme::attr_from_agents(text, "code");
         let docs = scheme::attr_from_agents(text, "docs");
@@ -340,9 +348,15 @@ fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
     }
 }
 
+/// The error of a worktree block that records no hashing scheme: nothing then tells which scheme
+/// wrote its pins, and reading them as this binary's would hide the remint a scheme change needs.
+pub fn unrecorded_scheme() -> String {
+    "the Silcrow block records no hashing scheme, so nothing tells which scheme wrote its pins. Run `silcrow fix --remint`, which re-pins each pin it can show held, names the others for `accept` and records this binary's scheme as `scheme`, then commit that change alone.".to_string()
+}
+
 fn unknown_attrs(attrs: &[String]) -> String {
     let known =
-        "The block reads `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers` and `note-words`";
+        "The block reads `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words` and `scheme`";
     let names: Vec<String> = attrs.iter().map(|attr| format!("`{attr}`")).collect();
     match names.as_slice() {
         [one] => format!("AGENTS.md: {one} is not an attribute of the block. {known}."),

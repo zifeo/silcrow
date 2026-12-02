@@ -700,7 +700,8 @@ fn install_refuses_a_foreign_hook_and_never_counts_it_installed() {
         .failure()
         .stderr(predicate::str::contains(&refused));
     assert!(root.join("AGENTS.md").exists());
-    for event in ["post-merge", "post-rewrite", "commit-msg"] {
+    assert!(!root.join(".git/hooks/commit-msg").exists());
+    for event in ["post-merge", "post-rewrite", "pre-merge-commit", "pre-push"] {
         assert_eq!(
             read(root, &format!(".git/hooks/{event}")),
             format!("#!/bin/sh\nset -e\nexec silcrow hook {event} \"$@\"\n")
@@ -909,17 +910,9 @@ fn two_pins_under_an_old_scheme() -> (tempfile::TempDir, String, String) {
         }
     }
     write(root, "pay.py", &old);
+    common::record_scheme(root, "1");
     git(root, &["add", "."]);
-    git(
-        root,
-        &[
-            "commit",
-            "-q",
-            "--no-verify",
-            "-m",
-            "old\n\nSilcrow-Scheme: 1",
-        ],
-    );
+    git(root, &["commit", "-q", "--no-verify", "-m", "old"]);
     run(root, &["check"]).failure();
     (dir, pinned, old)
 }
@@ -1132,7 +1125,7 @@ fn install_writes_no_hook_under_core_hooks_path_and_check_reads_the_hooks_there(
     assert!(!root.join("custom/hooks/pre-commit").exists());
     assert!(!root.join(".git/hooks/pre-commit").exists());
     fs::create_dir_all(root.join("custom/hooks")).unwrap();
-    for event in ["pre-commit", "commit-msg", "post-merge", "post-rewrite"] {
+    for event in ["pre-commit", "post-merge", "post-rewrite"] {
         let path = root.join("custom/hooks").join(event);
         let script = format!("#!/bin/sh\nset -e\nexec silcrow hook {event} \"$@\"\n");
         fs::write(&path, script).unwrap();
@@ -1144,7 +1137,7 @@ fn install_writes_no_hook_under_core_hooks_path_and_check_reads_the_hooks_there(
     }
     run(root, &["check"])
         .success()
-        .stdout(predicate::str::contains("custom/hooks/commit-msg").not())
+        .stdout(predicate::str::contains("custom/hooks/post-merge").not())
         .stdout(predicate::str::contains(
             "custom/hooks/pre-push is missing: `core.hooksPath` (custom/hooks) manages",
         ));
@@ -1396,4 +1389,74 @@ fn a_new_bare_marker_beside_every_pin_head_held_is_pinned() {
     assert!(read(root, "refund.py").contains(&format!("§ {addr}@")));
     assert!(!read(root, "pay.py").contains(&format!("§ {addr}\n")));
     run(root, &["check"]).success();
+}
+
+/// The `commit-msg` script an older release wrote lets a commit through while it names `install`,
+/// `check` names it, `install` deletes it and writes every other hook, and `eject` deletes one an
+/// install left.
+#[test]
+fn install_deletes_the_commit_msg_hook_an_older_release_wrote() {
+    let dir = installed();
+    let root = dir.path();
+    let old = root.join(".git/hooks/commit-msg");
+    let write_old = || {
+        fs::write(
+            &old,
+            "#!/bin/sh\nset -e\nexec silcrow hook commit-msg \"$@\"\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&old, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    };
+    write_old();
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "first");
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("`commit-msg` is no hook of this release")
+            && out.contains("`silcrow install`"),
+        "{out}"
+    );
+    let body = git_cmd(root)
+        .args(["log", "-1", "--format=%B"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&body.stdout).trim(), "first");
+    run(root, &["check"])
+        .success()
+        .stdout(predicate::str::contains(
+            "commit-msg is a hook an older release of Silcrow wrote for an event this binary runs none of. Run `silcrow install`.",
+        ));
+    run(root, &["install", "--write"])
+        .success()
+        .stderr(predicate::str::contains("deleted "));
+    assert!(!old.exists());
+    run(root, &["check"])
+        .success()
+        .stdout(predicate::str::contains("commit-msg").not());
+    run(root, &["install", "--write"])
+        .success()
+        .stderr(predicate::str::contains("commit-msg").not());
+    write_old();
+    run(root, &["eject", "--write"]).success();
+    assert!(!old.exists());
+    assert!(!root.join(".git/hooks/pre-commit").exists());
+}
+
+/// A `commit-msg` hook another tool wrote is no script of an older release: `install` and
+/// `check` leave it alone.
+#[test]
+fn install_leaves_a_commit_msg_hook_another_tool_wrote() {
+    let dir = installed();
+    let root = dir.path();
+    let foreign = "#!/bin/sh\nnpx commitlint --edit \"$1\"\n";
+    fs::write(root.join(".git/hooks/commit-msg"), foreign).unwrap();
+    run(root, &["install", "--write"]).success();
+    assert_eq!(read(root, ".git/hooks/commit-msg"), foreign);
+    run(root, &["check"])
+        .success()
+        .stdout(predicate::str::contains("commit-msg").not());
 }

@@ -135,7 +135,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-Variables on the `bash` side of the pipe change it: `VERSION=0.2.2` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
+Variables on the `bash` side of the pipe change it: `VERSION=0.2.3` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
 
 ```sh
 cargo install silcrow --locked
@@ -150,7 +150,6 @@ wrote /home/dev/shop/AGENTS.md
 wrote /home/dev/shop/.git/hooks/pre-commit
 wrote /home/dev/shop/.git/hooks/post-merge
 wrote /home/dev/shop/.git/hooks/post-rewrite
-wrote /home/dev/shop/.git/hooks/commit-msg
 wrote /home/dev/shop/.git/hooks/pre-merge-commit
 wrote /home/dev/shop/.git/hooks/pre-push
 ```
@@ -160,7 +159,7 @@ It names only the files it writes, so a second run prints nothing. That is the w
 This is the block `install` writes at the top of `AGENTS.md`, in full. The rest of the file is yours, and `install` leaves it as it is:
 
 ```html
-<silcrow notes="docs/decisions/**/*.md" default-branch="main" code="**/*" docs="" tests="conventions" test-markers="error" note-words="error:3000">
+<silcrow notes="docs/decisions/**/*.md" default-branch="main" code="**/*" docs="" tests="conventions" test-markers="error" note-words="error:3000" scheme="25 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26">
 This repo follows [Silcrow](https://github.com/zifeo/silcrow).
 Decisions: `docs/decisions/**/*.md`. Usage: `silcrow help`.
 Engineering principles:
@@ -176,7 +175,7 @@ Engineering principles:
 
 The principles are generic guidance for the agent, never parsed or cited. The skill, `.agents/skills/silcrow/SKILL.md`, is a pointer that tells the agent to run `silcrow agent`, so the protocol comes from the binary and never goes stale.
 
-The attributes of the opening tag are the whole configuration of a project. `install` writes all seven, keeps the values you set and writes the value below for one the block omits: edit them in place.
+The first seven attributes of the opening tag are the whole configuration of a project. `install` writes all seven, keeps the values you set and writes the value below for one the block omits: edit them in place. The last, `scheme`, is no setting: it records the [hashing scheme](#faq) the pins of the project were written in, which `install` writes only in a project that holds no pin yet and `silcrow fix --remint` writes after a scheme change.
 
 | Attribute | Values | Written by `install` | What it decides |
 | --- | --- | --- | --- |
@@ -188,9 +187,9 @@ The attributes of the opening tag are the whole configuration of a project. `ins
 | `test-markers` | `error`, `warn` or `allow`, then rules `<glob>:<value>` | `error` | What `check` does with a marker in test code: `error` fails it, naming the attribute, `warn` keeps it valid with a warning, and `allow` keeps it valid. Under `warn` and `allow` it pays the code duty as any other. Each rule sets the value for the test files its glob matches, the last match winning: `error tests/conformance/**:allow` admits markers in a conformance suite alone. Allow them where a test is the one carrier of a law, as when the deciding code is a compiled module or another repository's service, and keep markers on the deciding code everywhere else. |
 | `note-words` | a positive integer, after `error:` or `warn:` | `error:3000` | The words a decision note holds at most, counted as the whitespace-separated tokens of its file. `check` fails a longer note, or warns on it under `warn:`, and says to split it by sub-topic into a directory of the same name, `docs/decisions/refunds/` for `refunds.md`. |
 
-A block that omits an attribute fails `check`, which names it and `install`. An unknown attribute or a value `check` cannot read fails it, and `install` too, which then writes nothing. A block that a commit holds is read in the names and values it was written in, so a comparison and the history read across a rename. Nothing else is configured: no other file or flag sets a project's policy, and what a pin follows is set in the code, by the marks under [Following](#following).
+A block that omits an attribute fails `check`, which names it and `install`, and a block that records no `scheme`, as every project an older release pinned, fails it naming `silcrow fix --remint`, which records it. An unknown attribute or a value `check` cannot read fails it, and `install` too, which then writes nothing. A block that a commit holds is read in the names and values it was written in, so a comparison and the history read across a rename. Nothing else is configured: no other file or flag sets a project's policy, and what a pin follows is set in the code, by the marks under [Following](#following).
 
-`silcrow upgrade` replaces the binary with the latest release, after a confirm that `--yes` skips, and `--version 0.2.2` picks one. See [How do upgrades work?](#faq) for the release notice.
+`silcrow upgrade` replaces the binary with the latest release, after a confirm that `--yes` skips, and `--version 0.2.3` picks one. See [How do upgrades work?](#faq) for the release notice.
 
 ## Adopt an existing project
 
@@ -262,7 +261,7 @@ Some grammars give a marker a construct of its own:
 - KCL reads as Python does: a marker in a schema, a rule or a lambda spans its body, one above a schema, a rule, a mixin, a protocol or a module-level assignment spans it, a marker among the entries of a config literal, `{...}` or `App {...}`, spans the entry below it, and a `§ one` marker spans the attribute, statement, entry or check expression below it, its message included. A pin reads the code before its span from the top-level statement that holds it, the attributes above it in its schema among them. A name reads as its text, never followed to the schema or lambda it denotes. The grammar ends a `check:` block after its first expression, so a marker right under `check:` spans the whole schema body.
 - In YAML a marker spans the mapping entry or sequence item right below it, nested entries included. Its pin also reads, from the document root down, the key of each entry around its span, the position of each sequence item around it and the scalar entries of each mapping around it, `name: api` among them, but not their nested blocks: moving `privileged: true` under another key or container, or renaming its container, moves the pin, and an edit of a sibling `env` block does not. Put the marker of a rule about one container above its item, `- name: api`. A key repeated in a mapping that holds or encloses a span fails `check`, since most YAML readers keep the last one.
 
-A `.yaml` or `.yml` file under a `templates` directory reads as a Helm template: YAML whose Go template actions `{{ }}` read as their text, an action alone on its line as a line of its own, and an action above a span that names a variable the span names, a binding `{{ $v := .Values.v }}` or a change `{{ $_ := set $v "k" 1 }}`, is read with it when it sits in the template of the span, the same `define` body or outside every `define`. A `.tpl` partial under `templates` reads the same way, and one elsewhere gets the fallback. Each `define` body is a YAML document and a variable scope of its own, so a body that renders a bare name beside one that renders a mapping parses. A marker right above a `{{ define }}` action spans it through its matching `{{ end }}`, the actions nested in it included, so a partial that renders no YAML entry still pins, and a marker above an entry inside it spans that entry, or above its first entry the whole body. One that does not parse as YAML once its actions are set aside fails `check`.
+A `.yaml` or `.yml` file under a `templates` directory reads as a Helm template: YAML whose Go template actions `{{ }}` read as their text, and an action alone on its line as a line of its own. A `.tpl` partial under `templates` reads the same way, and one elsewhere gets the fallback. Each `define` body is a YAML document of its own, so a body that renders a bare name beside one that renders a mapping parses. A marker right above a `{{ define }}` action spans it through its matching `{{ end }}`, the actions nested in it included, so a partial that renders no YAML entry still pins, and a marker above an entry inside it spans that entry, or above its first entry the whole body. One that does not parse as YAML once its actions are set aside fails `check`.
 
 A file named `Dockerfile` or `Containerfile`, or `Dockerfile.<suffix>`, reads as a Dockerfile, and `tsconfig.json`, `tsconfig.<name>.json`, `jsconfig.json` and `deno.json`, whose readers accept comments and trailing commas, read as JSONC. Any other `.json` file is strict JSON, which has no comment to hold a marker, so it gets the fallback, as a `.json5` file does.
 
@@ -450,6 +449,7 @@ diff --git a/src/format.ts b/src/format.ts
 - A law or a clause whose text moved shows on the structure its note writes, each changed run of words as ~~old~~ **new**, a table as a table and a list as a list with each changed row or item marked, a fenced block as its text before and after, with the raw patch folded under it. **context changed** shows the prose between the head and the clauses on both sides.
 - A law removed after its strike was merged reads as removed after a published strike, and one deleted with no strike as deleted without a strike, with its last text and code, so nothing disappears unseen.
 - **Changes under no law** lists each changed line that no marker covers and no pin reads, here the title of the new guide and the formatter. An import line a pin reads is still listed here, a known limit.
+- Under each new or moved pin, one bullet per list names what judging where its marker sits needs, five lines at most and a count of the rest: the code that left or entered its read, the lines after its span that use what it binds or writes, the calls of its function in its file when its span reaches the result, and the calls it follows to no body with where each is declared. Pins that moved only because markers, ends or follow marks moved, with every file they read holding the same code, leave their laws for one **Placement** item before the changes under no law.
 
 A patch leaves out marker lines, so a re-pin alone moves no line, and the place names the move of its pin once. Without `--md`, only the patches remain, with no prose and no status: per law its text as one hunk of its note, then its code, on a TTY through delta side by side, which paints each place in its language, or the pager when delta is absent. `--json` prints JSON with the same structure, `laws` with their `clauses`, then `ungoverned`, each file with its counts and `hunks`. The clause above reads:
 
@@ -497,7 +497,7 @@ Every report of `list`, `stats`, `diff` and `check` prints text wherever stdout 
 One agent makes the change and another reviews it before a person merges. The reviewer needs no context of the first session: the packet holds each rule beside what moved for it, and the `Check:` line of each entry is the question to answer. `silcrow agent review` prints the protocol to the reviewing agent:
 
 1. Run `silcrow diff --md` on the branch, or `silcrow diff --md <ref>` from where the change started.
-2. Spawn one fresh finder per law, given its entry and the repository, never the author's summary, and one more for the changes under no law. A finding quotes the clause it breaks and cites the `path:line` that breaks it. Holds is a full answer.
+2. Spawn one fresh finder per law, given its entry and the repository, never the author's summary, one more for the Placement item, and one more for the changes under no law. A finding quotes the clause it breaks and cites the `path:line` that breaks it. Holds is a full answer.
 3. Spawn one fresh verifier per finding, given the law and the cited code, never the finder's reasoning. Only a confirmed finding is kept.
 4. Report each law as holds, or does not hold with its confirmed findings ranked blocking, important or minor.
 5. After a fix, review again only what it touched. Stop when a round confirms nothing new, or after three rounds.
@@ -570,7 +570,6 @@ silcrow: dry-run: nothing will be written
   EJECT docs/decisions/refunds.md
   EJECT src/refunds.ts
   DELETE .agents/skills/silcrow/SKILL.md
-  DELETE .git/hooks/commit-msg
   DELETE .git/hooks/post-merge
   DELETE .git/hooks/post-rewrite
   DELETE .git/hooks/pre-commit
@@ -591,7 +590,6 @@ The diff of each file it writes follows the list. A hook or skill file that is n
 | Hook | What it does |
 | --- | --- |
 | `pre-commit` | Runs `fix` on the staged files, restages them, then runs `check` on the index, so the commit records what was checked. A bare marker that stands for a pin `HEAD` held, while its span hashes to another digest, stays bare and fails the commit, naming `accept`. It refuses a partially staged file that `fix` would rewrite, and a refused commit writes nothing. On a branch that is not shared, neither the default branch nor one a remote-tracking ref names, as `git branch -r` lists them, it prints each error as a warning and lets the commit through, writing nothing `fix` rewrote. |
-| `commit-msg` | Appends `Silcrow-Scheme: <scheme>` when history does not already record the scheme of this binary, and `Silcrow-Op: remint` on a commit that only moves digests, ids and alias anchors after a scheme change, so `log` can skip it. |
 | `pre-merge-commit` | Runs `check` on a merge as the index holds it, before git commits it. It refuses a failing merge into a shared branch, the default branch included, and on a branch that is not shared warns as `pre-commit` does. |
 | `pre-push` | Runs `check` on the commit of each shared branch a push updates, the default branch or one the remote already holds, and refuses the push when one fails. A new branch goes through, for review. |
 | `post-merge` | Runs `check` after a pull or merge, and fails on a law changed by one side and its marker by the other. It reports, it does not roll back. |
@@ -616,7 +614,7 @@ Run Silcrow last, after your formatters and the linters that fix in place (`carg
 
 A formatter rewrite moves no pin, but for the few [docs/decisions/limits.md](docs/decisions/limits.md) lists. A linter autofix rewrites code into code Silcrow does not prove equal, so it may drift a pin, read and accepted as any drift. On a branch that is not shared the hook only warns: read each such drift with `silcrow diff --law <address>` before you push, then accept them in one call.
 
-Git runs `pre-commit` only for `git commit`, `commit-msg` for `git commit` and `git merge`, `pre-merge-commit` for a `git merge` that makes a merge commit, `pre-push` for `git push`, and `post-rewrite` for a rebase and `commit --amend`. A `cherry-pick` or a `revert` that applies cleanly, and `git am`, run none of the commit hooks, so the commit they land is not checked until it is pushed: run `silcrow check` after one. The hooks read the index, so a file git does not track is not read there: `check` run by hand warns when a pin follows a body in such a file.
+Git runs `pre-commit` only for `git commit`, `pre-merge-commit` for a `git merge` that makes a merge commit, `pre-push` for `git push`, and `post-rewrite` for a rebase and `commit --amend`. A `cherry-pick` or a `revert` that applies cleanly, and `git am`, run none of the commit hooks, so the commit they land is not checked until it is pushed: run `silcrow check` after one. The hooks read the index, so a file git does not track is not read there: `check` run by hand warns when a pin follows a body in such a file.
 
 While a conflict is unresolved, a path git holds unmerged or a `<<<<<<<` … `=======` … `>>>>>>>` block, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the merge, rebase or cherry-pick in progress and each conflicted file with its first conflict line. Two branches that each re-pinned one marker conflict on its line alone: `silcrow fix --write` first resolves exactly those blocks, writing each such marker bare and naming its address to read and `accept`, since neither digest may hash the merged code: never resolve such a conflict by taking one side's `@digest`. Read each with `silcrow diff --law <address>`, then accept them all in one call, `silcrow accept <address> <address>...`. `git add` each file once it is resolved.
 
@@ -648,11 +646,11 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.2 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.3 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.2.2` with `version: 0.2.2` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.2.2` holds it for a container job.
+`uses: zifeo/silcrow@v0.2.3` with `version: 0.2.3` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.2.3` holds it for a container job.
 
 GitLab has no job summary, so `--review-out <file>` writes the packet to a file, empty when there is nothing to review, and the job keeps it as an artifact the merge request links:
 
@@ -665,7 +663,7 @@ silcrow:
     GIT_DEPTH: 0
   script:
     - apk add --no-cache bash curl git
-    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.2 OUT_DIR=/usr/local/bin bash
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.3 OUT_DIR=/usr/local/bin bash
     - silcrow check --all --review-out silcrow-review.md
   artifacts:
     paths: [silcrow-review.md]
@@ -733,12 +731,12 @@ Not one that reviews. A product on top of Silcrow is for later. Today, install t
 `silcrow upgrade` downloads the release asset for your platform from GitHub, fails unless the `.sha256` beside it matches, as the installer does, and replaces the running binary after a confirm. At a terminal, a command checks for a newer release at most once a day, with a two-second timeout. When there is one, it prints one line on stderr, at most once an hour:
 
 ```text
-silcrow: release 0.2.2 is out, this is 0.2.1. Run `silcrow upgrade` to install it.
+silcrow: release 0.2.3 is out, this is 0.2.2. Run `silcrow upgrade` to install it.
 ```
 
 Nothing is checked in CI, when stderr is not a terminal, or in a development build. A failed check never fails the command.
 
-`silcrow --version` names the hashing scheme beside the version, `silcrow 0.2.2, hashing scheme 25 rust=26 js=26 python=26 yaml=26 helm=26 toml=26 ini=26 kcl=26`. The scheme is versioned by part: `core` for what every pin reads, `md` for law text and Markdown, and one part per language, JavaScript and TypeScript as one, Helm templates under `helm` beside `yaml`, and files with no tested grammar under `fallback`. A pin reads `core`, `md` and the parts of its file's language. The trailer writes the version most parts share, then each part at another, `Silcrow-Scheme: 25 yaml=26`, and the single number of an older release reads as every part at that number. When a release hashes a part with another version than the last `Silcrow-Scheme` trailer of your history, every pin that reads that part reads as drifted, and no other. `silcrow upgrade`, run inside a project, and every `check` until the change lands print the steps first, naming each part that moved, and change no finding: run `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read each drift left with `silcrow diff --law <address>` and accept them all in one call, `silcrow accept <address> <address>...`, or `silcrow accept --drifted` once every drift is read. A pin `--remint` cannot show held under the old scheme stays drifted, and it says why.
+`silcrow --version` names the hashing scheme beside the version, `silcrow 0.2.3, hashing scheme 25 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26`. The scheme is versioned by part: `core` for what every pin reads, `md` for law text and Markdown, and one part per language, JavaScript and TypeScript as one, Helm templates under `helm` beside `yaml`, and files with no tested grammar under `fallback`. A pin reads `core`, `md` and the parts of its file's language. The `scheme` attribute of each project's `AGENTS.md` block records the scheme its pins were written in, as the version most parts share, then each part at another, `scheme="25 yaml=26"`, and the single number of an older release reads as every part at that number. It lives in the tree, so a squash, a rebase or a cherry-pick carries it whatever message the forge writes. When a release hashes a part with another version than a block records, every pin of that project that reads that part reads as drifted, and no other. `silcrow upgrade`, run inside a project, and every `check` until the change lands print the steps first, naming each part that moved, and change no finding: run `silcrow fix --remint`, with `--all` in a monorepo, which rewrites the pins and records the new scheme in the block, commit that alone, then read each drift left with `silcrow diff --law <address>` and accept them all in one call, `silcrow accept <address> <address>...`, or `silcrow accept --drifted` once every drift is read. `log` and `stats --history` count as a remint a commit that changes the scheme a block records and nothing else but digests, ids and alias anchors. A pin `--remint` cannot show held under the old scheme stays drifted, and it says why.
 
 **What happens to my existing hooks?**
 Keep your hook manager and add `silcrow hook <event> "$@"` to it. See [Hooks](#hooks).

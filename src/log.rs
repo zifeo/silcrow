@@ -39,7 +39,7 @@ pub fn run(root: &Path, id: &str, verbose: bool) -> Result<()> {
     // § end n71fgy5xw.a
     ensure_git(root)?;
     let scan = parse::scan_root(root)?;
-    // § s4rc762ft.b@0bvx2
+    // § s4rc762ft.b@ahb3g
     // An alias anchor names the law that keeps it, so its log is that law's.
     let current_law = scan
         .laws
@@ -143,7 +143,7 @@ pub struct Rewrites {
 }
 
 fn render_repin(repin: &Repin) -> String {
-    // § s4rc762ft.b@tcq4b
+    // § s4rc762ft.b@g920f
     format!(
         "  re-pin  {}  {}, {}  {}\n",
         repin.sha,
@@ -200,7 +200,7 @@ pub struct Repin {
 /// grain: the re-pins, oldest first, and the full hashes of those where the scheme changed,
 /// which are remints.
 fn digest_changes(root: &Path, family: &BTreeSet<String>) -> Result<(Vec<Repin>, Vec<String>)> {
-    // § s4rc762ft.b@9pf0c
+    // § s4rc762ft.b@gqwr2
     let mut repins: BTreeMap<String, (i64, Repin)> = BTreeMap::new();
     let mut remints = BTreeSet::new();
     for id in family {
@@ -240,7 +240,7 @@ fn id_digest_changes(root: &Path, id: &str) -> Result<(Vec<TimedRepin>, Vec<Stri
             "log",
             "-G",
             id,
-            "--format=%x01%H%x00%h%x00%an%x00%ad%x00%at%x00%(trailers:key=Silcrow-Op,valueonly,separator=%x20)%x00%(trailers:key=Silcrow-Scheme,valueonly,separator=%x1f)",
+            "--format=%x01%H%x00%h%x00%an%x00%ad%x00%at",
             "--date=format:%-d %b %Y",
             "-p",
             "-U0",
@@ -260,10 +260,10 @@ fn id_digest_changes(root: &Path, id: &str) -> Result<(Vec<TimedRepin>, Vec<Stri
     let stdout = String::from_utf8_lossy(&out.stdout);
     let mut repins = Vec::new();
     let mut remints = Vec::new();
-    for record in stdout.split('\u{1}').filter(|r| !r.is_empty()) {
+    for record in crate::meta::log_records(&stdout) {
         let (head, patch) = record.split_once('\n').unwrap_or((record, ""));
         let fields: Vec<&str> = head.split('\0').collect();
-        let [full, sha, author, date, time, op, scheme] = fields[..] else {
+        let [full, sha, author, date, time] = fields[..] else {
             bail!("git log -G {id}: unexpected header `{head}`");
         };
         let addresses = repinned_addresses(patch, id, &|new, path| {
@@ -277,7 +277,7 @@ fn id_digest_changes(root: &Path, id: &str) -> Result<(Vec<TimedRepin>, Vec<Stri
         if addresses.is_empty() {
             continue;
         }
-        if scheme_changed(root, full, op, scheme)? {
+        if is_scheme_remint(root, full)? {
             remints.push(full.to_string());
             continue;
         }
@@ -423,33 +423,11 @@ fn show(root: &Path, rev: &str, path: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// What `git log` writes between two `Silcrow-Scheme` trailers of one commit, a byte no value
-/// holds, since a value of several parts holds spaces.
-pub const SCHEME_SEPARATOR: char = '\x1f';
-
-/// A commit changes the scheme when it carries the remint mark, or records a scheme that
-/// differs from the one its parent recorded, and changes nothing but minted tokens. `scheme` is
-/// the value of each `Silcrow-Scheme` trailer of the commit, separated by `SCHEME_SEPARATOR`.
-pub fn scheme_changed(root: &Path, commit: &str, op: &str, scheme: &str) -> Result<bool> {
-    if is_scheme_remint(root, commit, op)? {
-        return Ok(true);
-    }
-    let Some(recorded) = scheme
-        .split(SCHEME_SEPARATOR)
-        .map(str::trim)
-        .rfind(|value| !value.is_empty())
-    else {
-        return Ok(false);
-    };
-    let recorded = crate::scheme::Scheme::parse(recorded)?;
-    let parent = crate::hook::recorded_scheme_at(root, &format!("{commit}^"))?;
-    Ok(parent.is_some_and(|before| before != recorded) && moves_only_tokens(root, commit)?)
-}
-
-/// Whether `commit` changes nothing against its first parent but digests, ids and alias
-/// anchors, as a scheme remint does. A trailer can be written by hand, the patch cannot lie.
-fn moves_only_tokens(root: &Path, commit: &str) -> Result<bool> {
-    // § s4rc762ft.b@v6qp2
+/// Whether `commit` is a scheme remint: against its first parent it changes the hashing scheme
+/// the block of the project at `root` records, and nothing but minted tokens and that scheme.
+/// Both are read from the trees, which every merge of the commit carries whole.
+pub fn is_scheme_remint(root: &Path, commit: &str) -> Result<bool> {
+    // § d1bc2zca5.f@h5cjn
     let parent = format!("{commit}^1");
     let born = crate::workspace::git(root)
         .args(["rev-parse", "--verify", "--quiet", &parent])
@@ -457,6 +435,63 @@ fn moves_only_tokens(root: &Path, commit: &str) -> Result<bool> {
     if !born.status.success() {
         return Ok(false);
     }
+    let after = crate::scheme::recorded_at(root, commit)?;
+    if after.is_none() || crate::scheme::recorded_at(root, &parent)? == after {
+        return Ok(false);
+    }
+    moves_only_tokens(root, &parent, commit)
+}
+
+/// Whether the patch `diff` moves only minted tokens: every line it removes reads as a line it
+/// adds once digests and ids are blanked, alias anchors dropped and the `scheme` attribute of a
+/// Silcrow block dropped.
+fn only_minted_tokens(diff: &str) -> bool {
+    static SCHEME_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"^(<silcrow\b[^>]*?) scheme="[^"]*""#).expect("scheme attribute regex")
+    });
+    static TOKEN_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(&format!(
+            r#"<a id="{id}"></a>|@{digest}(?:{digest})?|\b{id}\b"#,
+            id = crate::marker::ID,
+            digest = crate::marker::DIGEST
+        ))
+        .expect("minted token regex")
+    });
+    let blank = |line: &str| {
+        let line = SCHEME_RE.replace(line, "$1");
+        TOKEN_RE
+            .replace_all(
+                &line,
+                |caps: &regex::Captures| {
+                    if caps[0].starts_with('<') {
+                        ""
+                    } else {
+                        "~"
+                    }
+                },
+            )
+            .into_owned()
+    };
+    let (mut gone, mut came) = (Vec::new(), Vec::new());
+    for line in diff.lines() {
+        if line.starts_with("---") || line.starts_with("+++") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('-') {
+            gone.push(blank(rest));
+        } else if let Some(rest) = line.strip_prefix('+') {
+            came.push(blank(rest));
+        }
+    }
+    gone.sort();
+    came.sort();
+    gone == came
+}
+
+/// Whether `commit` changes nothing against `parent` but digests, ids, alias anchors and the
+/// scheme a block records, as a scheme remint does.
+fn moves_only_tokens(root: &Path, parent: &str, commit: &str) -> Result<bool> {
+    // § s4rc762ft.b@pq2g1
     let out = crate::workspace::git(root)
         .args([
             "diff",
@@ -464,7 +499,7 @@ fn moves_only_tokens(root: &Path, commit: &str) -> Result<bool> {
             "--no-ext-diff",
             "--no-renames",
             "-U0",
-            &parent,
+            parent,
             commit,
         ])
         .output()?;
@@ -474,9 +509,7 @@ fn moves_only_tokens(root: &Path, commit: &str) -> Result<bool> {
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(crate::hook::only_minted_tokens(&String::from_utf8_lossy(
-        &out.stdout,
-    )))
+    Ok(only_minted_tokens(&String::from_utf8_lossy(&out.stdout)))
 }
 
 /// Lightweight pickaxe probe: true when `git log -S` finds any commit (including scheme remints).
@@ -814,7 +847,7 @@ struct PickaxeHit {
 /// The commits that change the count of `id` in the project, and those that edit a line of
 /// its decision notes holding it, which a strike does without changing the count.
 fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<PickaxeHit>> {
-    // § s4rc762ft@fgxe5
+    // § s4rc762ft@1ar4f
     let decisions = decisions_paths(git.root)?.join("\n");
     let mut entries = Vec::new();
     for (pickaxe, paths) in [("-S", "."), ("-G", decisions.as_str())] {
@@ -824,7 +857,7 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
                     "log",
                     pickaxe,
                     id,
-                    "--format=%H\t%an\t%ad\t%at\t%s\t%(trailers:key=Silcrow-Op,valueonly)",
+                    "--format=%H\t%an\t%ad\t%at\t%s",
                     "--date=format:%-d %b %Y",
                     "--",
                 ])
@@ -839,7 +872,7 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         })?;
         for line in out.lines() {
-            // § d1bc2zca5.f@087pp
+            // § d1bc2zca5.f@nbm50
             if line.is_empty() {
                 continue;
             }
@@ -847,9 +880,8 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
             if parts.len() < 5 {
                 continue;
             }
-            let op = parts.get(5).copied().unwrap_or("");
-            // § s4rc762ft.c@bfqx9
-            let remint = is_scheme_remint(git.root, parts[0], op)?;
+            // § s4rc762ft.c@kvp49
+            let remint = is_scheme_remint(git.root, parts[0])?;
             if !verbose && remint {
                 continue;
             }
@@ -950,12 +982,6 @@ impl<'a> History<'a> {
     }
 }
 
-/// Whether `commit` is a scheme remint: it carries the mark and changes nothing else.
-fn is_scheme_remint(root: &Path, commit: &str, op: &str) -> Result<bool> {
-    // § d1bc2zca5.f@shvcb
-    Ok(op.trim().eq_ignore_ascii_case("remint") && moves_only_tokens(root, commit)?)
-}
-
 fn ensure_git(root: &Path) -> Result<()> {
     let out = crate::workspace::git(root)
         .args(["rev-parse", "--is-inside-work-tree"])
@@ -1027,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn remint_mark_is_the_trailer_not_the_subject() {
+    fn a_remint_is_read_from_the_tree_not_the_message() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let init = crate::test_git()
@@ -1036,13 +1062,39 @@ mod tests {
             .status()
             .unwrap();
         assert!(init.success());
-        std::fs::write(root.join("a.rs"), "// § abcdefgh1@aaaaa\nfn f() {}\n").unwrap();
+        let block = |scheme: &str| {
+            std::fs::write(
+                root.join("AGENTS.md"),
+                format!("<silcrow notes=\"docs/**/*.md\" scheme=\"{scheme}\">\nx\n</silcrow>\n"),
+            )
+            .unwrap();
+        };
+        let pin = |digest: &str, body: &str| {
+            std::fs::write(
+                root.join("a.rs"),
+                format!("// § abcdefgh1@{digest}\nfn f() {{{body}}}\n"),
+            )
+            .unwrap();
+        };
+        block("1");
+        pin("aaaaa", "");
         commit_all(root, 1, "pin");
-        std::fs::write(root.join("a.rs"), "// § abcdefgh1@bbbbb\nfn f() {}\n").unwrap();
-        commit_all(root, 2, "scheme remint of digests");
-        assert!(!is_scheme_remint(root, "HEAD", "").unwrap());
-        assert!(is_scheme_remint(root, "HEAD", "remint").unwrap());
-        assert!(!is_scheme_remint(root, "HEAD^", "remint").unwrap());
+        pin("bbbbb", "");
+        commit_all(
+            root,
+            2,
+            "scheme remint of digests\n\nSilcrow-Op: remint\nSilcrow-Scheme: 2",
+        );
+        assert!(!is_scheme_remint(root, "HEAD").unwrap());
+        block("2");
+        pin("ccccc", "");
+        commit_all(root, 3, "squashed by a forge");
+        assert!(is_scheme_remint(root, "HEAD").unwrap());
+        block("3");
+        pin("ddddd", " go(); ");
+        commit_all(root, 4, "remint beside an edit");
+        assert!(!is_scheme_remint(root, "HEAD").unwrap());
+        assert!(!is_scheme_remint(root, "HEAD~3").unwrap());
     }
 
     #[test]
@@ -1246,21 +1298,32 @@ mod tests {
             )
             .unwrap();
         };
+        let block = |scheme: &str| {
+            std::fs::write(
+                root.join("AGENTS.md"),
+                format!("<silcrow notes=\"docs/**/*.md\" scheme=\"{scheme}\">\nx\n</silcrow>\n"),
+            )
+            .unwrap();
+        };
+        block("4");
         write("bbbbb", "aaaaa", "");
-        commit_all(root, 1, "pin\n\nSilcrow-Scheme: 4");
+        commit_all(root, 1, "pin");
         write("bbbbb", "ccccc", "");
         commit_all(root, 2, "re-pin a letter");
+        block("5");
         write("eeeee", "fffff", "");
-        commit_all(root, 3, "scheme\n\nSilcrow-Op: remint\nSilcrow-Scheme: 5");
+        commit_all(root, 3, "scheme");
         write("ggggg", "fffff", "");
-        commit_all(root, 4, "re-pin the law\n\nSilcrow-Scheme: 5");
+        commit_all(root, 4, "re-pin the law\n\nSilcrow-Op: remint");
+        block("6");
         write("hhhhh", "fffff", "");
-        commit_all(root, 5, "scheme\n\nSilcrow-Scheme: 6");
+        commit_all(root, 5, "scheme");
         write("hhhhh", "fffff", "    // § abcdefgh1.b@ddddd\n");
         commit_all(root, 6, "first pin of a new letter");
-        // Trailers written by hand on a commit that changes code beside the digest.
+        // A scheme change in a commit that changes code beside the digest.
+        block("7");
         write("iiiii", "fffff", "    // § abcdefgh1.b@ddddd\n    go();\n");
-        commit_all(root, 7, "code\n\nSilcrow-Op: remint\nSilcrow-Scheme: 7");
+        commit_all(root, 7, "code");
 
         let family = BTreeSet::from(["abcdefgh1".to_string()]);
         let (repins, remints) = digest_changes(root, &family).unwrap();
