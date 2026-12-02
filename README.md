@@ -135,7 +135,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-Variables on the `bash` side of the pipe change it: `VERSION=0.2.1` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
+Variables on the `bash` side of the pipe change it: `VERSION=0.2.2` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection. From crates.io:
 
 ```sh
 cargo install silcrow --locked
@@ -190,7 +190,7 @@ The attributes of the opening tag are the whole configuration of a project. `ins
 
 A block that omits an attribute fails `check`, which names it and `install`. An unknown attribute or a value `check` cannot read fails it, and `install` too, which then writes nothing. A block that a commit holds is read in the names and values it was written in, so a comparison and the history read across a rename. Nothing else is configured: no other file or flag sets a project's policy, and what a pin follows is set in the code, by the marks under [Following](#following).
 
-`silcrow upgrade` replaces the binary with the latest release, after a confirm that `--yes` skips, and `--version 0.2.1` picks one. See [How do upgrades work?](#faq) for the release notice.
+`silcrow upgrade` replaces the binary with the latest release, after a confirm that `--yes` skips, and `--version 0.2.2` picks one. See [How do upgrades work?](#faq) for the release notice.
 
 ## Adopt an existing project
 
@@ -247,6 +247,9 @@ In git every tracked or unignored file is walked, under `target/` or `node_modul
 | Dockerfile | `.dockerfile`, `.containerfile` |
 | Prisma | `.prisma` |
 | JSONC | `.jsonc` |
+| TOML | `.toml` |
+| INI, systemd units | `.service`, `.mount`, `.socket`, `.timer`, `.path`, `.target` |
+| KCL | `.k` |
 | Markdown | `.md`, `.markdown`, `.mdx` |
 
 Some grammars give a marker a construct of its own:
@@ -254,16 +257,19 @@ Some grammars give a marker a construct of its own:
 - Among the children of a JSX element, a marker is `{/* § c09206qct.a */}` on its own line and spans the child right below it, as `§ one` does: a prop of that child moves its pin, a sibling after it does not, and a sibling before it does, as code before its span.
 - In the token tree of a Rust macro, a marker spans the tokens below it up to the next `,` or `;`, or through a `{ }` block after `=>`: a `tokio::select!` arm or a `json!` entry. One inside a field initializer or before a match arm guard spans that field or arm.
 - A marker above a Cedar policy spans it, and in a Dockerfile the instruction right below it.
+- In TOML a marker spans the table, array table or pair right below it, its pairs included, and the pin of a pair also reads the header of its table: renaming `[server]` or moving the pair under another table moves it. A marker inside a multi-line array spans nothing and fails `check`.
+- In a systemd unit a marker spans the section or directive right below it, a section with its directives, and the pin of a directive also reads the header of its section, `[Unit]` or `[Service]`. A value reads as its bytes, with each line a backslash continues, and a comment line among them stays a comment.
+- KCL reads as Python does: a marker in a schema, a rule or a lambda spans its body, one above a schema, a rule, a mixin, a protocol or a module-level assignment spans it, a marker among the entries of a config literal, `{...}` or `App {...}`, spans the entry below it, and a `§ one` marker spans the attribute, statement, entry or check expression below it, its message included. A pin reads the code before its span from the top-level statement that holds it, the attributes above it in its schema among them. A name reads as its text, never followed to the schema or lambda it denotes. The grammar ends a `check:` block after its first expression, so a marker right under `check:` spans the whole schema body.
 - In YAML a marker spans the mapping entry or sequence item right below it, nested entries included. Its pin also reads, from the document root down, the key of each entry around its span, the position of each sequence item around it and the scalar entries of each mapping around it, `name: api` among them, but not their nested blocks: moving `privileged: true` under another key or container, or renaming its container, moves the pin, and an edit of a sibling `env` block does not. Put the marker of a rule about one container above its item, `- name: api`. A key repeated in a mapping that holds or encloses a span fails `check`, since most YAML readers keep the last one.
 
-A `.yaml` or `.yml` file under a `templates` directory reads as a Helm template: YAML whose Go template actions `{{ }}` read as their text, an action alone on its line as a line of its own. One that does not parse as YAML once its actions are set aside fails `check`, and a `.tpl` helper gets the fallback.
+A `.yaml` or `.yml` file under a `templates` directory reads as a Helm template: YAML whose Go template actions `{{ }}` read as their text, an action alone on its line as a line of its own, and an action above a span that names a variable the span names, a binding `{{ $v := .Values.v }}` or a change `{{ $_ := set $v "k" 1 }}`, is read with it when it sits in the template of the span, the same `define` body or outside every `define`. A `.tpl` partial under `templates` reads the same way, and one elsewhere gets the fallback. Each `define` body is a YAML document and a variable scope of its own, so a body that renders a bare name beside one that renders a mapping parses. A marker right above a `{{ define }}` action spans it through its matching `{{ end }}`, the actions nested in it included, so a partial that renders no YAML entry still pins, and a marker above an entry inside it spans that entry, or above its first entry the whole body. One that does not parse as YAML once its actions are set aside fails `check`.
 
 A file named `Dockerfile` or `Containerfile`, or `Dockerfile.<suffix>`, reads as a Dockerfile, and `tsconfig.json`, `tsconfig.<name>.json`, `jsconfig.json` and `deno.json`, whose readers accept comments and trailing commas, read as JSONC. Any other `.json` file is strict JSON, which has no comment to hold a marker, so it gets the fallback, as a `.json5` file does.
 
 Every other extension, Go, Java, Kotlin, C, C++ and Ruby included, gets a fallback pin over the text from the marker to the end of the file, or to its `§ end` line, so any edit in that stretch drifts it, and a `§ one` marker there fails `check`. `fix` and `check` warn once per file and link an issue to request the grammar:
 
 ```text
-WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
+WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), toml (.toml), ini (.service, .mount, .socket, .timer, .path, .target), kcl (.k), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
 ```
 
 Avoid the fallback for code that carries laws.
@@ -642,11 +648,11 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.1 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.2 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.2.1` with `version: 0.2.1` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.2.1` holds it for a container job.
+`uses: zifeo/silcrow@v0.2.2` with `version: 0.2.2` installs the same binary through the installer and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.2.2` holds it for a container job.
 
 GitLab has no job summary, so `--review-out <file>` writes the packet to a file, empty when there is nothing to review, and the job keeps it as an artifact the merge request links:
 
@@ -659,7 +665,7 @@ silcrow:
     GIT_DEPTH: 0
   script:
     - apk add --no-cache bash curl git
-    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.1 OUT_DIR=/usr/local/bin bash
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.2.2 OUT_DIR=/usr/local/bin bash
     - silcrow check --all --review-out silcrow-review.md
   artifacts:
     paths: [silcrow-review.md]
@@ -727,12 +733,12 @@ Not one that reviews. A product on top of Silcrow is for later. Today, install t
 `silcrow upgrade` downloads the release asset for your platform from GitHub, fails unless the `.sha256` beside it matches, as the installer does, and replaces the running binary after a confirm. At a terminal, a command checks for a newer release at most once a day, with a two-second timeout. When there is one, it prints one line on stderr, at most once an hour:
 
 ```text
-silcrow: release 0.2.1 is out, this is 0.2.0. Run `silcrow upgrade` to install it.
+silcrow: release 0.2.2 is out, this is 0.2.1. Run `silcrow upgrade` to install it.
 ```
 
 Nothing is checked in CI, when stderr is not a terminal, or in a development build. A failed check never fails the command.
 
-`silcrow --version` names the hashing scheme beside the version, `silcrow 0.2.1, hashing scheme 25 rust=26 js=26 python=26 yaml=26`. The scheme is versioned by part: `core` for what every pin reads, `md` for law text and Markdown, and one part per language, JavaScript and TypeScript as one, Helm templates under `helm` beside `yaml`, and files with no tested grammar under `fallback`. A pin reads `core`, `md` and the parts of its file's language. The trailer writes the version most parts share, then each part at another, `Silcrow-Scheme: 25 yaml=26`, and the single number of an older release reads as every part at that number. When a release hashes a part with another version than the last `Silcrow-Scheme` trailer of your history, every pin that reads that part reads as drifted, and no other. `silcrow upgrade`, run inside a project, and every `check` until the change lands print the steps first, naming each part that moved, and change no finding: run `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read each drift left with `silcrow diff --law <address>` and accept them all in one call, `silcrow accept <address> <address>...`, or `silcrow accept --drifted` once every drift is read. A pin `--remint` leaves drifted by its code, which no remint settles, and it says so.
+`silcrow --version` names the hashing scheme beside the version, `silcrow 0.2.2, hashing scheme 25 rust=26 js=26 python=26 yaml=26 helm=26 toml=26 ini=26 kcl=26`. The scheme is versioned by part: `core` for what every pin reads, `md` for law text and Markdown, and one part per language, JavaScript and TypeScript as one, Helm templates under `helm` beside `yaml`, and files with no tested grammar under `fallback`. A pin reads `core`, `md` and the parts of its file's language. The trailer writes the version most parts share, then each part at another, `Silcrow-Scheme: 25 yaml=26`, and the single number of an older release reads as every part at that number. When a release hashes a part with another version than the last `Silcrow-Scheme` trailer of your history, every pin that reads that part reads as drifted, and no other. `silcrow upgrade`, run inside a project, and every `check` until the change lands print the steps first, naming each part that moved, and change no finding: run `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read each drift left with `silcrow diff --law <address>` and accept them all in one call, `silcrow accept <address> <address>...`, or `silcrow accept --drifted` once every drift is read. A pin `--remint` cannot show held under the old scheme stays drifted, and it says why.
 
 **What happens to my existing hooks?**
 Keep your hook manager and add `silcrow hook <event> "$@"` to it. See [Hooks](#hooks).
@@ -751,4 +757,4 @@ Only the daily release check at a terminal, and `silcrow upgrade`. Comparisons a
 
 ## License
 
-[MPL-2.0](LICENSE)
+[MPL-2.0](LICENSE). The KCL grammar vendored under `vendor/tree-sitter-kcl` is [Apache-2.0](vendor/tree-sitter-kcl/LICENSE).

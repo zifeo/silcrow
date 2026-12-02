@@ -89,6 +89,14 @@ pub const CODE_EXTS: &[&str] = &[
     "containerfile",
     "prisma",
     "jsonc",
+    "toml",
+    "service",
+    "mount",
+    "socket",
+    "timer",
+    "path",
+    "target",
+    "k",
     "md",
 ];
 

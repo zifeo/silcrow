@@ -49,12 +49,12 @@ const HELP_AFTER: &str = "\
 `install` writes the skill pointer, the `AGENTS.md` block and the hooks in this repo, the pointer at `.agents/skills/silcrow/SKILL.md`, \
 and `install --dry-run` reports each one that differs from this binary.";
 
-// § dfkjbzska.d@3hg4m
+// § dfkjbzska.d@cjftm
 /// The version `--version` prints, with the hashing scheme of `scheme::PARTS` written as its
 /// trailer, which a test holds equal, so `upgrade` can read the scheme of the binary it installed.
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    ", hashing scheme 25 rust=26 js=26 python=26 yaml=26"
+    ", hashing scheme 25 rust=26 js=26 python=26 yaml=26 helm=26 toml=26 ini=26 kcl=26"
 );
 // § end dfkjbzska.d
 
@@ -285,7 +285,7 @@ struct EjectArgs {
 
 #[derive(Parser)]
 struct UpgradeArgs {
-    /// Install this version (e.g. 0.2.1) instead of the latest
+    /// Install this version (e.g. 0.2.2) instead of the latest
     #[arg(long, value_name = "VERSION")]
     version: Option<String>,
     /// Skip the confirm
@@ -567,7 +567,7 @@ fn run() -> Result<()> {
             let resolved = conflict::resolve_digests(&ws, &projects, mode.is_dry())?;
             conflict::refuse(&ws, &resolved)?;
             // § end fcknw57x1.c
-            // § egfcsmhyg.d@0g70j
+            // § egfcsmhyg.d@4vwd3
             let mut failed = Vec::new();
             // Projects that rewrite no decision note read nothing another writes: they run
             // beside each other, and each prints in project order what it would have printed
@@ -751,7 +751,7 @@ fn run_check(
     };
     // § end j44p1s9z8.f
     let mut report = check::validate(ws, projects, prefix)?;
-    // § dfkjbzska.b@x3qvp
+    // § dfkjbzska.b@gsaq8
     let recorded = hook::recorded_scheme_at(&ws.root, "HEAD")?;
     let several = ws.local().len() > 1;
     let steps = match recorded {
@@ -958,7 +958,7 @@ mod tests {
 
     #[test]
     fn the_version_names_the_hashing_scheme_of_this_binary() {
-        // § dfkjbzska.d@4bvqy
+        // § dfkjbzska.d@t5zax
         assert!(
             VERSION.ends_with(&format!(", hashing scheme {}", scheme::Scheme::binary())),
             "{VERSION}"

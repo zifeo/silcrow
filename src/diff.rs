@@ -93,7 +93,7 @@ fn gather(
     laws: &[String],
     verbose: bool,
 ) -> Result<review::Review> {
-    // § cme63msgx.b@hevk5
+    // § cme63msgx.b@h5hjv
     let Some(first) = projects.first() else {
         bail!("silcrow diff found no project to read");
     };
@@ -1853,7 +1853,7 @@ fn marker_diff(
     [old, new]: [Option<&str>; 2],
     [old_key, new_key]: [Option<&str>; 2],
 ) -> Vec<Change> {
-    // § n4fbh9vd4@g8tep
+    // § n4fbh9vd4@w68vk
     let old_map = marker_pins(path, old.unwrap_or(""), old_key);
     let new_map = marker_pins(path, new.unwrap_or(""), new_key);
     let rel = path_of(path);
@@ -2160,12 +2160,12 @@ fn extract_punched(path: &Path, text: &str, marker_line: usize) -> Option<String
 }
 
 fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet<usize>> {
-    // § yjrm4q97t.a@eckzv
+    // § yjrm4q97t.a@0j4tr
     let (start, end) = line_span(path, text, marker_line)?;
     let outer = nest_extent(path, text, marker_line)?;
     let mut keep: BTreeSet<usize> = (start..=end).collect();
     for pin in span::pinned_in_text(path, text, None) {
-        // § rr512n5e2.c@fmafp
+        // § rr512n5e2.c@mpexf
         if pin.line == marker_line {
             continue;
         }
@@ -2672,7 +2672,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@m68cv
+        // § n4fbh9vd4.d@4byzv
         let (
             Some(old_path),
             Some(new_path),
@@ -2701,7 +2701,7 @@ impl<'a> SchemeReads<'a> {
     /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
     /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@ay0fb
+        // § n4fbh9vd4.d@0fncb
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -3274,7 +3274,7 @@ fn read_stretches_of(
     start: usize,
     end: usize,
 ) -> Vec<(span_lang::Read, String, String)> {
-    // § n4fbh9vd4.c@hd75q
+    // § n4fbh9vd4.c@cv1sp
     let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
         return Vec::new();
     };

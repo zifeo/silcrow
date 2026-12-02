@@ -215,7 +215,7 @@ fn step<'a>(
 /// rewrite every pointer, and keep the published id as an alias anchor in the head.
 /// Then re-pin every marker of the clause.
 fn run_one(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> Result<()> {
-    // § xnsbksxv6.b@kcb64
+    // § xnsbksxv6.b@nc0dx
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let law = match step(ws, project, &scan, addr)? {
@@ -378,7 +378,7 @@ fn run_one(ws: &Workspace, project: &ProjectRef, addr: &str, dry_run: bool) -> R
     if alias {
         println!("  ALIAS {} keeps #{id}", law.loc.path.display());
     }
-    // § z50y8eyxx.e@bvs63
+    // § z50y8eyxx.e@hap8e
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
@@ -518,7 +518,7 @@ pub(crate) fn sentence_held(
     old: &BTreeMap<String, String>,
     of: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<BTreeSet<(std::path::PathBuf, usize)>> {
-    // § xnsbksxv6.e@acjat
+    // § xnsbksxv6.e@9and7
     let mut held = span::held_pins(&q.dir, resolve::project_pin_texts(ws, q)?, of)?;
     if !old.is_empty() {
         let texts = span::PinTexts::with_sentences(
@@ -796,7 +796,7 @@ fn plan_lines(
     lines: &BTreeSet<(PathBuf, usize)>,
     mode: Mode,
 ) -> Result<Repins> {
-    // § xnsbksxv6.i@nvbxe
+    // § xnsbksxv6.i@zs2nb
     let root = project.dir.as_path();
     let texts = resolve::project_pin_texts(ws, project)?;
     let of = |p: &MarkerAddr| addrs.contains(&p.display());

@@ -899,10 +899,10 @@ pub fn project_pin_texts(ws: &Workspace, project: &ProjectRef) -> Result<crate::
 }
 
 pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: bool) -> Result<()> {
-    // § jed5hb8sa@xnpd4
+    // § jed5hb8sa@dqh18
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@v2ygn
+    // § jed5hb8sa.a@t42k8
     // The pins in the tree were written under the scheme HEAD's history last recorded, which
     // a branch commit records before the published base ever does.
     if scheme_remint {
@@ -952,7 +952,7 @@ fn run_plan(
     }
     // A pin hashes the id it names: the pins of a reminted law that held before the remint
     // re-pin with it, since nothing they bind but the id moved.
-    // § xnsbksxv6.e@xasrr
+    // § xnsbksxv6.e@1vjb4
     let reminted: BTreeSet<String> = if scheme_remint && !plan.writes.writes.is_empty() {
         parse::scan_root(root)?
             .laws
@@ -1035,7 +1035,7 @@ fn run_remint_digests(
     dry_run: bool,
     recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@htyr4
+    // § jed5hb8sa.a@67n58
     let root = project.dir.as_path();
     let binary = crate::scheme::Scheme::binary();
     if let Some(recorded) = &recorded {
@@ -1044,7 +1044,7 @@ fn run_remint_digests(
             crate::scheme::describe(&recorded.moved_all(&binary))
         );
     }
-    // § jed5hb8sa.c@tejg9
+    // § jed5hb8sa.c@cqj8d
     let reads_moved = |rel: &Path| {
         recorded.as_ref().is_none_or(|recorded| {
             !recorded
@@ -1108,13 +1108,18 @@ fn run_remint_digests(
         Some(recorded) => format!("scheme {recorded}"),
         None => "another scheme".to_string(),
     };
-    // § z0xqn70bp.g@jm2xe
-    for (pin, _) in &drifted {
-        crate::say!(
-            "  DRIFT {pin}: its span, a callee or its clause changed since HEAD, or a file it reads changed after the commit that wrote its digest, so nothing shows that {scheme} pinned it as it stands. Its code moved, which no remint settles: it keeps its digest."
-        );
+    // § z0xqn70bp.g@22x6x
+    for (pin, _, moved) in &drifted {
+        match moved {
+            true => crate::say!(
+                "  DRIFT {pin}: what it reads changed since HEAD, its span, a callee or its clause, which no remint settles: it keeps its digest."
+            ),
+            false => crate::say!(
+                "  DRIFT {pin}: the last commit that changed a file it reads did not write its digest, so nothing shows that {scheme} pinned it as it stands, and no remint settles a pin it cannot show held: it keeps its digest."
+            ),
+        }
     }
-    let addrs: Vec<String> = drifted.iter().map(|(_, addr)| addr.clone()).collect();
+    let addrs: Vec<String> = drifted.iter().map(|(_, addr, _)| addr.clone()).collect();
     let next = match addrs.is_empty() {
         true => String::new(),
         false => format!("\n{}", one_accept(&addrs)),
@@ -1123,7 +1128,7 @@ fn run_remint_digests(
         match addrs.is_empty() {
             true => crate::say!("\n✓ No pinned span digests to remint."),
             false => crate::say!(
-                "\nNo digest to remint: every pin above drifted because its code moved, not the scheme.{next}"
+                "\nNo digest to remint: no pin above is shown to have held under {scheme}.{next}"
             ),
         }
         return Ok(());
@@ -1132,7 +1137,7 @@ fn run_remint_digests(
     for (rel, _) in &plan.writes {
         crate::say!("  REMINT-DIGEST {}", rel.display());
     }
-    // § d1bc2zca5.i@svee6
+    // § d1bc2zca5.i@me2k3
     for line in &reminted {
         crate::say!("  REMINT {line}");
     }
@@ -1221,7 +1226,7 @@ fn replacement_pairs(name: &str, id: &str, anchor: bool) -> Vec<(String, String)
 /// `text` with `rewrite` applied to each stretch outside a string, a heredoc or a template, so
 /// a `§ +name` the program holds as a value is no pointer and stays as written.
 fn outside_literals(rel: &Path, text: &str, rewrite: impl Fn(String) -> String) -> String {
-    // § fxas3vhge.d@7hn5d
+    // § fxas3vhge.d@vbesv
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for (start, end) in crate::span::literal_ranges(rel, text) {

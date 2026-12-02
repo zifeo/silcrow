@@ -15,12 +15,15 @@ mod dockerfile;
 mod formatters;
 mod hcl;
 mod html;
+mod ini;
 mod javascript;
 mod jsonc;
+mod kcl;
 mod markdown;
 mod prisma;
 mod python;
 mod rust;
+mod toml;
 mod tsx;
 mod typescript;
 mod yaml;
@@ -88,7 +91,7 @@ fn every_byte_reaches_the_walk(lang: &LangSpec, src: &str, line: usize) {
 
 #[test]
 fn a_crlf_file_hashes_as_its_lf_form() {
-    let cases: [(&LangSpec, &str, usize); 15] = [
+    let cases: [(&LangSpec, &str, usize); 18] = [
         (&RUST, "fn f() -> String {\n    // pin\n    let s = \"a\nb\";\n    let r = r#\"c\nd\"#;\n    go(s, r)\n}\n", 2),
         (&PYTHON, "def f(x):\n    # pin\n    s = \"\"\"a\nb\"\"\"\n    t = f\"\"\"c\n{x}\nd\"\"\"\n    return 'e\\\nf' + s + t\n", 2),
         (&JAVASCRIPT, "function f(x) {\n  // pin\n  const s = `a\nb${x}\nc`;\n  const t = 'd\\\ne';\n  return <p>\n    g\n  </p>;\n}\n", 2),
@@ -104,6 +107,9 @@ fn a_crlf_file_hashes_as_its_lf_form() {
         (&DOCKERFILE, "FROM a\n# pin\nRUN b && \\\n    c <<EOF\nd\nEOF\n", 2),
         (&PRISMA, "model A {\n  // pin\n  b String @default(\"c\")\n}\n", 2),
         (&JSONC, "{\n  // pin\n  \"a\": [\"b\",\n    \"c\",],\n}\n", 2),
+        (&INI, "[a]\n# pin\nB=c \\\n  d\nE=f\n", 2),
+        (&KCL, "schema A:\n    # pin\n    b: str = \"\"\"c\nd\"\"\"\n", 2),
+        (&TOML, "[a]\n# pin\nb = \"\"\"c\nd\"\"\"\nc = [\n  1,\n]\n", 2),
     ];
     for (lang, src, line) in cases {
         let crlf = src.replace('\n', "\r\n");

@@ -18,4 +18,6 @@ A pin hashes its closure as the language reads it, not as its bytes are laid out
 
 - (g) The shape cases under `src/shape_cases/` specify the tested grammars and the serialisation of each.
 
-- (h) A YAML file under a `templates` directory is a Helm template, and each Go template action `{{ }}` in it reads as its bytes: one alone on its line as a line of its own, one beside other text as text of the scalar that holds it.
+- (h) A YAML or `.tpl` file under a `templates` directory is a Helm template, and each Go template action `{{ }}` in it reads as its bytes: one alone on its line as a line of its own, one beside other text as text of the scalar that holds it.
+
+- (i) In a systemd unit, the value of a directive reads as its bytes, each line a backslash continues included, and a comment line among them reads as a comment.

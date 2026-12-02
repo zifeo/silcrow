@@ -458,6 +458,220 @@ fn a_dockerfile_with_no_extension_is_read() {
         )));
 }
 
+/// A `.tpl` partial under `templates` reads as a Helm template: a marker above a `define` whose
+/// body renders no YAML entry pins its actions, and an edit inside it drifts.
+#[test]
+fn a_marker_above_a_define_of_a_tpl_partial_pins_its_actions() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    let partial = format!(
+        "# § {fee}\n{{{{- define \"shop.name\" -}}}}\n{{{{- .Chart.Name | trunc 63 }}}}\n{{{{- end }}}}\n"
+    );
+    write(dir.path(), "templates/_names.tpl", &partial);
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN templates/_names.tpl"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("templates/_names.tpl")).unwrap();
+    write(
+        dir.path(),
+        "templates/_names.tpl",
+        &pinned.replace("trunc 63", "trunc 40"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "templates/_names.tpl:1: § {fee} changed since its pin"
+        )));
+}
+
+/// A `.tpl` file outside `templates` gets the fallback: with no `§ end`, its marker spans the
+/// lines to the end of the file, where a Helm template would span the entry below it alone.
+#[test]
+fn a_tpl_file_outside_templates_reads_with_the_fallback() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "lib/_names.tpl",
+        &format!("{{{{ define \"a\" }}}}\n# § {fee}\nvalue: 1\n{{{{ end }}}}\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN lib/_names.tpl"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("lib/_names.tpl")).unwrap();
+    write(
+        dir.path(),
+        "lib/_names.tpl",
+        &pinned.replace("{{ end }}", "{{ end }}\n{{ define \"b\" }}{{ end }}"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "lib/_names.tpl:2: § {fee} changed since its pin"
+        )));
+}
+
+/// A KCL marker above a module-level assignment pins it, and one among the entries of a config
+/// literal pins the entry below it. A pinned marker left with no entry below it is named, as a
+/// bare one is, as outside every span with its repair.
+#[test]
+fn a_kcl_marker_pins_an_assignment_and_a_config_entry() {
+    let (dir, fee, cap) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "conf/shop.k",
+        &format!("# § {cap}\nreplicas = 3\n\nshop = {{\n    # § {fee}\n    port = 8080\n    tier = \"web\"\n}}\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN conf/shop.k"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("conf/shop.k")).unwrap();
+    write(
+        dir.path(),
+        "conf/shop.k",
+        &pinned.replace("\"web\"", "\"api\""),
+    );
+    run(dir.path(), &["check"]).success();
+    for (from, to, line, id) in [("8080", "8081", 5, &fee), ("= 3", "= 4", 1, &cap)] {
+        write(dir.path(), "conf/shop.k", &pinned.replace(from, to));
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "conf/shop.k:{line}: § {id} changed since its pin"
+            )));
+    }
+    let tail = pinned.replace("    port = 8080\n    tier = \"web\"\n", "");
+    write(dir.path(), "conf/shop.k", &tail);
+    let out = run(dir.path(), &["check"]).failure();
+    let text = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+    assert!(
+        text.contains(&format!("conf/shop.k:5: § {fee}"))
+            && text.contains("is outside every span, so it pins nothing"),
+        "{text}"
+    );
+    assert!(!text.contains("could not delimit"), "{text}");
+}
+
+/// A TOML marker spans the pair below it: an edit of that pair, of its table header or a header
+/// inserted above it drifts, one of its sibling does not, and a marker inside a multi-line array
+/// spans nothing.
+#[test]
+fn a_toml_marker_spans_the_pair_below_it() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "shop.toml",
+        &format!("[fees]\n# § {fee}\nrate = 2\nfloor = 1\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN shop.toml"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("shop.toml")).unwrap();
+    write(
+        dir.path(),
+        "shop.toml",
+        &pinned.replace("floor = 1", "floor = 0"),
+    );
+    run(dir.path(), &["check"]).success();
+    write(
+        dir.path(),
+        "shop.toml",
+        &pinned.replace("rate = 2", "rate = 3"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "shop.toml:2: § {fee} changed since its pin"
+        )));
+    for moved in [
+        pinned.replace("[fees]", "[refunds]"),
+        pinned.replace("[fees]\n", "[fees]\n[fees.waived]\n"),
+    ] {
+        write(dir.path(), "shop.toml", &moved);
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "§ {fee} changed since its pin"
+            )));
+    }
+    write(
+        dir.path(),
+        "shop.toml",
+        &format!("rates = [\n  # § {fee}\n  2,\n]\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "shop.toml:2: § {fee} is outside every span, so it pins nothing"
+        )));
+}
+
+/// A systemd marker spans the directive below it through the lines its backslashes continue:
+/// an edit of a continued line drifts, one of a sibling directive does not.
+#[test]
+fn a_systemd_marker_spans_the_directive_below_it() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "deploy/shop.service",
+        &format!("[Service]\n# § {fee}\nExecStart=/usr/bin/shop \\\n  --fee 2\nRestart=always\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN deploy/shop.service"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("deploy/shop.service")).unwrap();
+    write(
+        dir.path(),
+        "deploy/shop.service",
+        &pinned.replace("Restart=always", "Restart=no"),
+    );
+    run(dir.path(), &["check"]).success();
+    write(
+        dir.path(),
+        "deploy/shop.service",
+        &pinned.replace("--fee 2", "--fee 3"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "deploy/shop.service:2: § {fee} changed since its pin"
+        )));
+}
+
+/// A KCL `§ one` marker spans the schema attribute below it and its pin reads the attributes
+/// above it in its schema: an edit there drifts, one of an attribute after it does not.
+#[test]
+fn a_kcl_one_marker_spans_the_schema_attribute_below_it() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "conf/shop.k",
+        &format!("schema Fee:\n    unit: int = 1\n    # § one {fee}\n    rate: int = 2\n    floor: int = 0\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN conf/shop.k"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("conf/shop.k")).unwrap();
+    write(
+        dir.path(),
+        "conf/shop.k",
+        &pinned.replace("int = 0", "int = 1"),
+    );
+    run(dir.path(), &["check"]).success();
+    for (from, to) in [("int = 2", "int = 3"), ("unit: int = 1", "unit: int = 5")] {
+        write(dir.path(), "conf/shop.k", &pinned.replace(from, to));
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "conf/shop.k:3: § {fee} changed since its pin"
+            )));
+    }
+}
+
 /// A YAML marker after a nested block spans the member below it, and one with nothing below it
 /// fails `fix` as it fails `check`, rather than leave a marker that pins nothing.
 #[test]
@@ -708,8 +922,8 @@ fn a_marker_at_the_top_of_a_yaml_document_spans_the_document() {
     }
 }
 
-/// A pin that reads more than 64 KiB, or follows more than 64 bodies, warns with what it reads;
-/// one just under both bounds does not.
+/// A pin that reads more than 64 KiB, or follows more than 64 bodies, warns with what it reads
+/// and the largest body it follows; one just under both bounds does not.
 #[test]
 fn check_warns_on_a_pin_that_reads_far_more_than_the_bulk() {
     let helpers = |n: usize| -> String {
@@ -741,6 +955,9 @@ fn check_warns_on_a_pin_that_reads_far_more_than_the_bulk() {
         )))
         .stdout(predicate::str::contains(
             "and follows 65 body(ies), far more than the bulk",
+        ))
+        .stdout(predicate::str::contains(
+            "drifts it. The largest body it follows is `h10` in src/wide.rs, 26 byte(s). Narrow",
         ));
     let big = format!(
         "pub fn fee() -> u32 {{\n    // § {fee}.a\n    let s = \"{}\";\n    s.len() as u32\n}}\n",
@@ -751,7 +968,7 @@ fn check_warns_on_a_pin_that_reads_far_more_than_the_bulk() {
     run(dir.path(), &["check"])
         .success()
         .stdout(predicate::str::contains(
-            "and follows 0 body(ies), far more than the bulk",
+            "and follows 0 body(ies), far more than the bulk of pins: an edit in any of them drifts it. Narrow",
         ));
 }
 

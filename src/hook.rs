@@ -812,7 +812,7 @@ fn select_genealogy_ids(
 }
 
 fn commit_msg(root: &Path, args: &[String]) -> Result<()> {
-    // § k2xswz12t.a@11yg4
+    // § k2xswz12t.a@vrjxg
     let Some(msg_path) = args.first() else {
         return Ok(());
     };

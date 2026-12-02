@@ -1,14 +1,22 @@
 [package]
 name = "silcrow"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 rust-version = "1.100.1"
 description = "Deterministic CLI for a citable, checkable graph of laws in a git tree."
 repository = "https://github.com/zifeo/silcrow"
-license = "MPL-2.0"
+license = "MPL-2.0 AND Apache-2.0"
 keywords = ["agents", "cli", "documentation", "code-review", "git"]
 categories = ["command-line-utilities", "development-tools"]
-include = ["/src/**/*.rs", "/build.rs", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE"]
+include = [
+  "/src/**/*.rs",
+  "/vendor/tree-sitter-kcl/**",
+  "/build.rs",
+  "/Cargo.toml",
+  "/Cargo.lock",
+  "/README.md",
+  "/LICENSE",
+]
 default-run = "silcrow"
 
 [[bin]]
@@ -45,18 +53,22 @@ tree-sitter-containerfile = "0.9"
 tree-sitter-css = "0.25"
 tree-sitter-hcl = "1.1"
 tree-sitter-html = "0.23"
+tree-sitter-ini = "1.4"
 tree-sitter-javascript = "0.25"
 tree-sitter-json = "0.24"
+tree-sitter-language = "0.1"
 tree-sitter-md = "0.5"
 tree-sitter-prisma = "0.2"
 tree-sitter-python = "0.25"
 tree-sitter-rust = "0.24"
+tree-sitter-toml-ng = "0.7"
 tree-sitter-typescript = "0.23"
 tree-sitter-yaml = "0.7"
 unicode-normalization = "0.1"
 
 [build-dependencies]
 blake3 = "1"
+cc = "1"
 
 [dev-dependencies]
 assert_cmd = "2"

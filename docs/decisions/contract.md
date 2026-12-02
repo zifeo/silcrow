@@ -8,41 +8,7 @@ Reading whole units costs noise rather than a missed read. The README describes 
 
 ## The laws
 
-**§ <a id="xs2e8kj86">xs2e8kj86</a> A marker is a comment that opens its own line and reads `§ [<project>:]<id>[.<letter>][@<digest>]`, in a comment syntax of its file.**
-
-- (a) A marker, an end or a mark is a comment, and text inside a string, a heredoc, a template or a code block reads as that text.
-
-- (b) A comment that opens with `§` and an id-shaped token but is not a well-formed marker fails `check`.
-
-- (c) A marker pays the code duty of its law or clause when its file matches the `code` list of the `AGENTS.md` block, and a Markdown file never pays it.
-
-- (d) Each active clause, or an active law with none, owes a marker that pays its code duty, and each active public promise owes a marker of itself or of a clause in a file the `docs` list matches. An unknown attribute fails `check`.
-
-- (e) `code` and `docs` are lists of patterns read as `notes` is: `install` writes `code` as every file, `**/*`, and `docs` empty, and a block a commit holds reads so where it omits them.
-
-- (f) A file the `docs` list matches is documentation, in any language with a comment syntax, whatever `code` matches, and a marker in any other Markdown file that is not a decision note fails `check`.
-
-- (g) In a file with no tested grammar whose string rules Silcrow does not know, a line that opens like a marker below a quote left open fails `check`, since it may lie inside a string.
-
-- (h) A `§ one` marker reads `§ one` and a comma-separated list of such addresses, each with its own digest, and it fails `check` when its list names an address twice or a law beside one of its own clauses.
-
-- (i) In Markdown a marker is an HTML comment, and in MDX, whose compiler refuses one, also a `{/* */}` comment.
-
-- (j) A public promise fails `check` while the `docs` list of its block is empty, named with the attribute to set.
-
-- (k) Under `test-markers="error"`, which `install` writes, a marker in test code fails `check`, named with the attribute. Under `warn` it pays the code duty with a warning, and under `allow` without one.
-
-- (l) `test-markers` may follow its value with rules `<glob>:<value>`, each glob read as a pattern of the `notes` list, and the last rule whose glob matches a file of test code sets the value there.
-
-- (m) In TSX and JSX a marker is also the comment of an expression container, `{/* */}`, the one comment JSX children hold.
-
-- (n) In a file of a tested grammar other than Markdown, a line that opens like a marker inside a string, a heredoc or a YAML block scalar fails `check`, named by its line, since the grammar reads it as text and it pins nothing.
-
-A marker in a YAML `source: |` block carried a digest nothing verified, and `check` passed.
-
-A large host keeps a conformance suite, where a test is the one carrier of a law its compiled module decides, beside unit tests that carry none. One value per project forced it to fail that suite or to admit a marker in every test. Path rules keep one attribute, so the block stays the one place that sets the policy, and `install` keeps them as written.
-
-A Dockerfile instruction later in its stage can override a pinned one, `USER root` after `USER app`, and the pin of one instruction does not read it. The replayed hosts held no pinned Dockerfile, and no such override in their recent hundreds of commits, so the override stays a stated limit rather than a wider read.
+The form of a marker and the duty it pays are [xs2e8kj86](contract/markers.md#xs2e8kj86).
 
 **§ <a id="rr512n5e2">rr512n5e2</a> A marker's span is the smallest grouping construct that holds it, or the lines from it to the `§ end` line of its address below it.**
 
@@ -66,13 +32,15 @@ A Dockerfile instruction later in its stage can override a pinned one, `USER roo
 
 - (i) A member is read from syntax alone: a field, an argument, a match arm or case clause, an enum variant, an object or dict entry, a class member, an element of an HTML document, a CSS declaration, an HCL attribute, a YAML entry or item, a Cedar policy, a Dockerfile instruction, or a Prisma block or field.
 
+  - (ia) A member is also a TOML table, array table or pair, a systemd section or directive, a KCL config entry, and a KCL check expression with its message.
+
 - (j) A `§ end` that closes a `§ one` marker fails `check`, and the addresses of one list count as one marker.
 
 - (k) In TSX and JSX, a marker among the children of an element spans the child right below it, an element, a self-closing element or an expression container, as a `§ one` marker does, and with no such child below it fails `check`.
 
-- (l) A marker that no construct holds, on the line above a module-level function or a Cedar policy, spans it as a `§ one` marker would, its attributes, decorators and annotations included.
+- (l) A marker that no construct holds, on the line above a module-level function, a KCL schema, rule, mixin, protocol or assignment, or a Cedar policy, spans it as a `§ one` marker would, its attributes, decorators and annotations included.
 
-- (m) In YAML and a Dockerfile, where an entry or an instruction is its own grouping construct, every marker spans the mapping entry, sequence item or instruction right below it as a `§ one` marker does, nested entries included, and a Dockerfile pin reads no instruction after its own.
+- (m) In YAML, TOML, a systemd unit, a Dockerfile and a KCL config literal, where a member is its own grouping construct, every marker spans the member right below it as a `§ one` marker does, and a Dockerfile pin reads no instruction after its own.
 
 - (n) In the token tree of a Rust macro, a marker spans the tokens right below it up to the next `,` or `;` of that tree, or through a `{ }` group after `=>`, as a `§ one` marker does.
 
@@ -85,6 +53,8 @@ A Dockerfile instruction later in its stage can override a pinned one, `USER roo
 A marker above a method of an `impl`, a trait or a class, or among the attributes of a Terraform block, reads the whole construct, the members above it included, and an edit of a sibling drifts it. The span stays the construct, as the rule reads it, and the warning shows the read to the person who placed the marker: a `§ one`, a `§ end`, or the top of the construct says what was meant. The code before a span, from the outermost function around it or else from the top-level statement that holds it, as [kv22y3ap6.b](#kv22y3ap6) and [kv22y3ap6.c](#kv22y3ap6) read it, already holds the statements above a marker in a function, the entries above it in a top-level object literal and the attributes and constants above it in a top-level class or `impl`, so moving that marker changes nothing a pin reads.
 
 - (q) In YAML, a marker with no `§ end`, other than a `§ one`, above the first key of a document spans the whole mapping of that document, in place of (m); a marker above any other entry spans that entry.
+
+- (r) In a Helm template, a marker above a `define` action spans it through its matching `end`, as Go templates nest `if`, `range`, `with`, `define` and `block`.
 
 A span that only calls a boundary of its own law guards that law through the boundary's pin, yet failed as guarding nothing. A Python docstring opens its construct by convention, so a marker right below it sits at its top, and the outer pin never reads a member that a pinned nested span cuts out.
 
@@ -124,7 +94,7 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 
 - (a) The span and its address text: project path, id, letter, carrying sentence, the lines under the head, and at clause grain the clause body.
 
-- (b) In Rust, Python, JavaScript, TypeScript, Bash and CSS: the code from the outermost function around the span to it, and the headers of classes, `impl`s or traits around it.
+- (b) In Rust, Python, JavaScript, TypeScript, Bash, CSS and KCL: the code from the outermost function around the span to it, and the headers of classes, `impl`s or traits around it.
 
   - (ba) Of the arms before the one that holds the span, in a Rust or Python `match` and in a JavaScript or TypeScript `switch` that no loop of (b) holds, (b) reads the patterns and guards alone, and a `switch` case whose last statement is no `break`, `return`, `throw` or `continue` whole.
 
@@ -148,7 +118,15 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 
 - (j) In YAML, from its document root down, the key of each mapping entry around the span, the scalar entries of each mapping around it, which name the item it sits in, and the position of each sequence item around it, since where a key sits decides what it configures.
 
+  - (ja) In a Helm template, each action before the span that names a variable the span or another read action names, a binding such as `{{ $v := .Values.v }}` or a change such as `{{ $_ := set $v "k" 1 }}`, read as its text.
+
+  - (jb) In a Helm template, a `define` body is its own document and its own variable scope.
+
+  - (jc) In TOML and a systemd unit, the header of the table, array table or section around the span, for the reason (j) gives.
+
 - (k) The files a pin reads are those that hold a unit of its closure: the file of its span, the file of each declaration (d) brings, and the note that declares its law.
+
+Go reads a `define` as a template of its own, which Helm renders where it is included, so the YAML and the variables around it in its file are none of its context.
 
 Which declaration a name denotes, and where boundaries, the cone and follow marks cut the closure, are [pyw49tg9j](contract/names.md#pyw49tg9j) and [jncrstyg1](contract/names.md#jncrstyg1).
 

@@ -165,7 +165,7 @@ fn topic_explore() -> String {
 }
 
 fn topic_check() -> String {
-    // § xyd17m6cv.j@0qha8
+    // § xyd17m6cv.j@xb6v6
     format!(
         concat!(
             "# check\n\
@@ -197,11 +197,11 @@ fn topic_check() -> String {
              - While a conflict is unresolved, `check`, `fix`, `accept`, `list` and `diff` fail before they read the graph, naming the merge, rebase or cherry-pick in progress and each conflicted file with its first conflict line. Resolve each conflict, then `git add` it.\n\
              - Two branches that each re-pinned one marker conflict on its line alone. `{fix} --write` resolves exactly those blocks: it writes each such marker bare and names its address. Read each against its law or clause with `{diff} --law <address>`, then accept them all in one call, `{run} accept <a> <b> ...`. Never pick a digest by hand, and never resolve a digest conflict by taking either side, ours or theirs: that `@digest` hashed the code of one side, not the code the merge left.\n\
              - Then make the `<silcrow>` block of `AGENTS.md` valid and run `{check}`.\n\
-             - When `check` opens with the steps of a hashing scheme change, follow them in order before anything else: `{fix} --remint`, a commit of that alone, then every drift left read and accepted in one call. A drift that `--remint` leaves moved by its code, which no remint settles.\n\
+             - When `check` opens with the steps of a hashing scheme change, follow them in order before anything else: `{fix} --remint`, a commit of that alone, then every drift left read and accepted in one call. A drift that `--remint` leaves is one it cannot show held under the old scheme: read it like any other.\n\
              \n\
              ## A check that compares\n\
              \n",
-            // § j44p1s9z8@wxxgt
+            // § j44p1s9z8@mf115
             "- Without `--base`, and outside CI, it reads the tree as it stands and compares nothing. A deletion that leaves no pointer behind passes, and `diff` lists it as deleted, or as removed when the published tree held it struck. A struck clause, a tombstone or an alias anchor that no law holds fails: it is what a deletion left.\n\
          - With `--base <ref>`, or under `CI` where the forge names a merge target, it compares every project against that point, the merge-base of `HEAD` and the target in CI, and names, without failing, each change a person must see before the merge: every pin the point held that now carries another digest, is bare or is gone, every pin added for an address it held, every id reminted, every law deleted, struck or kept only as an alias anchor, every change to the text of a law or of a clause it held, even with no pin moved, every law or clause the point did not hold, every draft the point did not hold and every `?` added to a law or clause, every `!` added to or dropped from a head, and every attribute of the Silcrow block written otherwise. It prints the count of its named changes per law, then the `diff --md` packet whenever it holds a change under a law, named or not, appends both to the file `GITHUB_STEP_SUMMARY` names, writes them to the file `--review-out` names on a forge with no job summary, ends with the named changes grouped per law, and a person reads it before the merge, which is the approval. It still fails a head whose id a removed law carried, a letter the point wrote for a law that the tree still declares and no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote. CI runs `{ci}` on a pull request, and a target the clone does not hold fails and names the fetch.\n",
             // § end j44p1s9z8

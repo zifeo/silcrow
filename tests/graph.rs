@@ -1258,8 +1258,8 @@ fn drift_run(dir: &std::path::Path) {
 
 /// After a merge, a tree can hold digests a commit wrote under this binary's scheme while the
 /// history of `HEAD` records another, last: a drift there moved by its code, not the scheme.
-/// `check` names what moved since that commit, `fix --remint` says no remint settles it, and
-/// both name one `accept` of every drift.
+/// `check` names what moved since that commit, `fix --remint` says it cannot show the pin held,
+/// and both name one `accept` of every drift.
 #[test]
 fn a_drift_under_a_digest_this_scheme_wrote_names_its_code_and_one_accept() {
     let (dir, id) = closed_tree();
@@ -1303,7 +1303,11 @@ fn a_drift_under_a_digest_this_scheme_wrote_names_its_code_and_one_accept() {
         out.contains(&format!("DRIFT src/lib.rs:2: § {id}.a")),
         "{out}"
     );
-    assert!(out.contains("which no remint settles"), "{out}");
+    assert!(
+        out.contains("nothing shows that scheme 1 pinned it"),
+        "{out}"
+    );
+    assert!(!out.contains("code moved"), "{out}");
     assert!(!out.contains("No pinned span digests to remint"), "{out}");
     assert!(
         out.contains(&format!(
@@ -2085,6 +2089,52 @@ fn remint_rewrites_digests_only_after_a_recorded_scheme_change_and_ids_otherwise
     run(root, &["check"]).success();
 }
 
+/// A boundary drifted by the hashing scheme alone tells no caller's law to re-read: the scheme
+/// moved no code they reach. An edit of its body does.
+#[test]
+fn a_boundary_the_scheme_alone_drifted_names_no_caller_to_re_read() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "docs/decisions/graph.md",
+        "## Billing\n\n**§ +tax VAT is seven percent.**\n\n**§ +total The total adds VAT.**\n",
+    );
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn vat(x: u32) -> u32 {\n    // § +tax\n    x * 7\n}\n\npub fn total(x: u32) -> u32 {\n    // § +total\n    x + vat(x)\n}\n",
+    );
+    git(root, &["init", "-b", "main", "--template="]);
+    run(root, &["install", "--write"]).success();
+    run(root, &["fix", "--write"]).success();
+    run(root, &["check"]).success();
+    git(root, &["add", "."]);
+    let msg = format!("init\n\nSilcrow-Scheme: {}", binary_scheme());
+    git(root, &["commit", "--no-verify", "-qm", &msg]);
+    let pinned = read(root, "src/lib.rs");
+    let old: String = pinned
+        .lines()
+        .map(|line| match line.split_once('@') {
+            Some((head, _)) => format!("{head}@00000\n"),
+            None => format!("{line}\n"),
+        })
+        .collect();
+    write(root, "src/lib.rs", &old);
+    git(
+        root,
+        &["commit", "--no-verify", "-qam", "old\n\nSilcrow-Scheme: 1"],
+    );
+    let out = stdout_of(&run(root, &["check"]).failure());
+    assert!(out.contains("the hashing scheme moved"), "{out}");
+    assert!(!out.contains("callers carry"), "{out}");
+    write(root, "src/lib.rs", &pinned.replace("x * 7", "x * 8"));
+    let msg = format!("edit\n\nSilcrow-Scheme: {}", binary_scheme());
+    git(root, &["commit", "--no-verify", "-qam", &msg]);
+    let out = stdout_of(&run(root, &["check"]).failure());
+    assert!(out.contains("drifted; callers carry § "), "{out}");
+}
+
 /// `closed_tree` with every pin as an older scheme wrote it, committed as that scheme.
 fn old_scheme_tree() -> (tempfile::TempDir, String) {
     let (dir, id) = closed_tree();
@@ -2134,6 +2184,51 @@ fn remint_digests_never_repins_a_drifted_span() {
         .stdout(predicates::str::contains(format!(
             "`silcrow diff --law {id}.a`"
         )));
+}
+
+/// A pin whose file a later commit changed outside what it reads cannot be shown to have held
+/// under the old scheme: `fix --remint` says so, not that its code moved, and names the read and
+/// the one `accept`. A pin whose inputs changed since `HEAD` is named as moved.
+#[test]
+fn remint_names_a_pin_it_cannot_show_held_apart_from_one_that_moved() {
+    let (dir, id) = old_scheme_tree();
+    let root = dir.path();
+    let lib = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &lib.replace(
+            "pub fn extra() {\n    retry();",
+            "pub fn extra() {\n    retry(); log();",
+        ),
+    );
+    git(
+        root,
+        &["commit", "-q", "--no-verify", "-am", "outside the pins"],
+    );
+    let out = stdout_of(&run(root, &["fix", "--remint"]).success());
+    let line = out
+        .lines()
+        .find(|line| line.contains(&format!("DRIFT src/lib.rs:7: § {id}.b")))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(
+        line.contains("nothing shows that scheme 1 pinned it"),
+        "{line}"
+    );
+    assert!(!out.contains("code moved"), "{out}");
+    assert!(
+        out.contains(&format!(
+            "Read each with `silcrow diff --law <address>`, then accept them in one call: `silcrow accept {id}.a {id}.b`"
+        )),
+        "{out}"
+    );
+    drift_run(root);
+    let out = stdout_of(&run(root, &["fix", "--remint"]).success());
+    let line = out
+        .lines()
+        .find(|line| line.contains(&format!("DRIFT src/lib.rs:2: § {id}.a")))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(line.contains("what it reads changed since HEAD"), "{line}");
 }
 
 /// A drift a commit with no hook left, still there after the remint commit, names what moved
@@ -2263,12 +2358,15 @@ fn pinned_under(root: &std::path::Path, files: &[&str], scheme: &str) {
 fn a_yaml_bump_alone_remints_only_the_yaml_pins() {
     let (dir, id) = rust_and_yaml_tree();
     let root = dir.path();
-    let others: Vec<String> = binary_scheme()
+    let scheme: Vec<String> = binary_scheme()
         .split(' ')
-        .filter(|part| !part.starts_with("yaml="))
-        .map(str::to_string)
+        .map(|part| match part.starts_with("yaml=") {
+            true => "yaml=1".to_string(),
+            false => part.to_string(),
+        })
         .collect();
-    let scheme = format!("{} yaml=1", others.join(" "));
+    let scheme = scheme.join(" ");
+    assert!(scheme.contains("yaml=1"), "{scheme}");
     pinned_under(root, &["src/lib.rs", "ci/deploy.yaml"], &scheme);
     let out = stdout_of(&run(root, &["check"]).failure());
     assert!(

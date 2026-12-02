@@ -132,7 +132,7 @@ impl Others {
 /// Check each project on its own and merge the reports. With `prefix`, every finding names its
 /// project path.
 pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Result<CheckReport> {
-    // § egfcsmhyg.b@atnya
+    // § egfcsmhyg.b@5pdcp
     let mut report = CheckReport::empty();
     // Projects share no code, so each is checked beside the others and merged in order.
     let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
@@ -211,7 +211,7 @@ pub fn accepted_pins(
             .iter()
             .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
             .collect();
-        // § j44p1s9z8.a@rypfm
+        // § j44p1s9z8.a@pknyw
         let touched = crate::diff::touched(root, base)?;
         let changed_now: BTreeSet<&PathBuf> = touched.values().collect();
         let mut bound_then = bindings_at(root, base, &touched)?;
@@ -243,7 +243,7 @@ pub fn accepted_pins(
         // address and digest.
         let mut nested = Vec::new();
         for path in walk::code_files(root)? {
-            // § j44p1s9z8.b@r4zh8
+            // § j44p1s9z8.b@n5sgs
             let text = std::fs::read_to_string(&path)?;
             let rel = path.strip_prefix(root).unwrap_or(&path);
             // A pin `diff` folds as a scheme remint carries the digest it held, for this
@@ -1018,7 +1018,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
     // The code parse and its follow index and the provisional scan do not depend on the note
     // scan, so they run beside it. Errors still surface in the order of the sequential steps.
     std::thread::scope(|s| {
-        // § r4dndth75.f@6hq9m
+        // § r4dndth75.f@9htb8
         let code = crate::par::spawn(s, || {
             let code = span::CodeFile::read_all(root)?;
             let follow = crate::follow::FollowIndex::from_files(&code, &policy.tests);
@@ -1080,7 +1080,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             );
         }
         report.errors.extend(blocked_errors(&code, blocked));
-        // § wwam5ewba@e10ev
+        // § wwam5ewba@yz1gf
         let wide = crate::par::map(
             code.iter()
                 .filter(|f| f.too_deep().is_none() && f.text.contains('§'))
@@ -1112,6 +1112,17 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             .extend(untracked_reads(root, &code, &follow)?);
         let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
         let messages = drift_messages(root, &scan, code, follow, &drifts)?;
+        // § jncrstyg1.ba@ake1a
+        // The scheme moved no code the callers of a boundary reach.
+        report.warnings.extend(
+            drifts
+                .iter()
+                .zip(&messages)
+                .filter(|(_, (_, scheme_only))| !scheme_only)
+                .filter_map(|(d, _)| d.notice.clone()),
+        );
+        // § end jncrstyg1.ba
+        let messages: Vec<String> = messages.into_iter().map(|(text, _)| text).collect();
         for pin in report.pins.values_mut() {
             pin.dir = root.to_path_buf();
         }
@@ -1204,7 +1215,7 @@ pub fn drifted_pins(
     ws: &Workspace,
     project: &ProjectRef,
 ) -> Result<Vec<(span::Drift, Vec<PathBuf>)>> {
-    // § xnsbksxv6.h@s3wvc
+    // § xnsbksxv6.h@ejqnb
     let root = project.dir.as_path();
     let policy = ProjectPolicy::from_root(root).map_err(anyhow::Error::msg)?;
     let code = span::CodeFile::read_all(root)?;
@@ -1227,6 +1238,7 @@ pub fn drifted_pins(
             path: d.rel,
             line: d.line,
             pin: d.addr,
+            notice: None,
         }
     });
     let drifts: Vec<span::Drift> = checks
@@ -1327,16 +1339,17 @@ fn drift_reads(
 /// callee, an import line, its law or clause text, and a scheme the binary moved. A drift that
 /// commit does not hold, or under which nothing it reads moved, is read since the commit that
 /// wrote its digest when the history last records this binary's scheme, and names every input
-/// when that commit holds nothing either.
+/// when that commit holds nothing either. Each message comes with whether the scheme is the
+/// drift's only cause.
 fn drift_messages(
     root: &Path,
     scan: &Scan,
     code: Vec<span::CodeFile>,
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
-) -> Result<Vec<String>> {
-    // § z0xqn70bp.a@44wg7
-    let fallback = || drifts.iter().map(|d| d.message(None)).collect();
+) -> Result<Vec<(String, bool)>> {
+    // § z0xqn70bp.a@5fae6
+    let fallback = || drifts.iter().map(|d| (d.message(None), false)).collect();
     if drifts.is_empty() {
         return Ok(Vec::new());
     }
@@ -1403,15 +1416,16 @@ fn drift_messages(
             Some(rev) => crate::hook::recorded_scheme_at(root, rev)?,
             None => None,
         };
-        // § z0xqn70bp.f@czc8z
+        // § z0xqn70bp.f@jhnkv
         // A merge can bring a digest that a commit wrote under this binary's scheme while the
         // history of `HEAD` records another: the scheme then moved nothing under it.
         let current = written.is_some() && bump(written.as_ref(), &d.path).is_none();
         // § end z0xqn70bp.f
+        let scheme_only = found.is_none() && moved.is_some() && !current;
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
-            None if moved.is_some() && !current => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@vrmh2
+            None if scheme_only => d.message(moved.as_deref()),
+            // § one z0xqn70bp.e@8gg8w
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
@@ -1454,7 +1468,7 @@ fn drift_messages(
             },
             None => d.message(None),
         };
-        out.push(message);
+        out.push((message, scheme_only));
     }
     Ok(out)
 }
@@ -2101,7 +2115,7 @@ fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
 }
 
 fn trailing_markers_of(file: &span::CodeFile) -> Vec<usize> {
-    // § xs2e8kj86.b@4yen3
+    // § xs2e8kj86.b@vxs7k
     let tree = match file.tree() {
         Some(tree) if !crate::marker::is_markdown(&file.rel) => tree,
         _ => {
@@ -2183,10 +2197,10 @@ fn check_span_pins(
             continue;
         }
         for pin in marker::markers_in_line(line) {
-            // § rr512n5e2.e@va3j3
+            // § rr512n5e2.e@mfmpq
             // An empty span and a span whose closure cannot be hashed already fail on their
             // own line, and `fix` cannot pin either.
-            if pin.digest.is_some()
+            if (pin.digest.is_some() && file.is_pinnable(idx))
                 || file.is_empty_span(idx)
                 || file.parse_error(idx).is_some()
                 || unhashable.contains(&idx)
@@ -2195,10 +2209,10 @@ fn check_span_pins(
                 continue;
             }
             if file.is_pinnable(idx) {
-                // § z0xqn70bp@edse6
+                // § z0xqn70bp@9kqk3
                 let held = drifted.get(&(path.to_path_buf(), idx + 1));
                 let text = match held {
-                    // § jed5hb8sa.b@s83gg
+                    // § jed5hb8sa.b@az9hk
                     Some(held) => format!(
                         "{}:{}: § {} is bare, and HEAD pinned it here as {held}, which its span no longer hashes to: it drifted. Read it against its law or clause with `silcrow diff --law {}`, then accept it with the other drifts you read, in one `silcrow accept <address>...`.",
                         path.display(),
@@ -2836,7 +2850,7 @@ impl Owed<'_> {
 
     /// The law or clause owes a marker in a file `code` matches.
     fn code(&self, id: &str, letter: Option<&str>, loc: &Location, errors: &mut Vec<String>) {
-        // § z0xqn70bp@bah7x
+        // § z0xqn70bp@kb16p
         let key = self.key(id, letter);
         if self.markers.code.contains(&key) {
             return;
@@ -2895,7 +2909,7 @@ impl Owed<'_> {
 /// The marker forms the files the `docs` list matches take, each named with the extensions that
 /// take it when they differ, or those of its patterns while it matches no file.
 fn doc_marker_forms(doc_files: &[PathBuf], docs: &str, label: &str) -> String {
-    // § z0xqn70bp@n88g6
+    // § z0xqn70bp@ner2e
     let patterns: Vec<PathBuf> = docs
         .split_whitespace()
         .filter(|glob| !glob.starts_with('!'))
@@ -3125,7 +3139,7 @@ pub fn scheme_steps(
 ) -> Option<String> {
     // § dfkjbzska.a@68qv5
     let recorded = recorded.filter(|&recorded| recorded != binary)?;
-    // § dfkjbzska.f@g49cy
+    // § dfkjbzska.f@2q6ft
     let moved = scheme::describe(&recorded.moved_all(binary));
     let all = if several { " --all" } else { "" };
     Some(format!(
@@ -3557,7 +3571,7 @@ pub fn read_structure(
     untagged: &Path,
     report: &mut CheckReport,
 ) {
-    // § j7vy53sbp.e@pfwz9
+    // § j7vy53sbp.e@e2efc
     let Ok((base, _)) = fork else {
         return;
     };
