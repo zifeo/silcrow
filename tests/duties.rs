@@ -190,6 +190,17 @@ fn a_marker_inside_a_string_fails_naming_its_line() {
             2,
         ),
         ("bin/fee.sh", format!("cat <<'EOF'\n# § {id}\nEOF\n"), 2),
+        ("shop.toml", format!("note = \"\"\"\n# § {id}\n\"\"\"\n"), 2),
+        (
+            "conf/fee.k",
+            format!("note = \"\"\"\n# § {id}\n\"\"\"\n"),
+            2,
+        ),
+        (
+            "templates/_fee.tpl",
+            format!("{{{{- define \"fee\" -}}}}\nnote: |\n  # § {id}\n{{{{- end }}}}\n"),
+            3,
+        ),
         (
             "web/fee.ts",
             format!("export const t = `\n// § {id}\n`;\n"),

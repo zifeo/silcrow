@@ -38,6 +38,8 @@ A route's helper imported from `./proposals.ts` went unread while the client dec
 
 - (b) When the pin of a boundary drifts, `check` warns with, and `diff` shows, the laws whose spans reach it without reading it.
 
+  - (ba) `check` gives that warning for a drift an edit caused, and names a drift whose only cause is a moved part of the hashing scheme by the steps of the scheme change alone.
+
 - (c) `silcrow:technical` on a declaration: no caller reads it. `silcrow:functional`: every caller reads it, past the cone too. `silcrow:skip` on a call: it denotes nothing. `silcrow:follow`: it reads past a boundary and the cone.
 
 - (d) Precedence: outside the tree, skip, technical, follow, functional, boundary, cone. A `silcrow:follow` method call that denotes nothing denotes the one method of its name, other than one around the call, that the language and test side of [pyw49tg9j](#pyw49tg9j) leave, and with none or several it denotes nothing.
@@ -49,3 +51,5 @@ A route's helper imported from `./proposals.ts` went unread while the client dec
 - (g) The cone: a name reaches a declaration only in the directory of the name's file or below it.
 
 - (h) A `silcrow:follow` call that denotes nothing, a library call or a call on a value, passes the mark to the outermost calls and names it holds, down to those that denote a declaration. A mark that reaches none fails `check`.
+
+A scheme change drifts every pin that reads a part that moved, boundaries included, while no code their callers reach moved: telling each caller's law to re-read sent a reader after nothing.

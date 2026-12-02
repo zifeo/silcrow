@@ -54,4 +54,8 @@ A pin that reads far more than its law needs drifts on every edit of what it rea
 
 **§ <a id="wwam5ewba">wwam5ewba</a> `check` warns on a pin that reads more than 64 KiB or follows more than 64 bodies, naming its bytes and its bodies and advising a narrower span.**
 
+- (a) The warning names the followed body that adds the most bytes to the read, with its file and its bytes.
+
 On 2026-12-01 Silcrow's own tree held 995 pins and the adopted monorepo 17,273. Over both, the median pin read 1 KB and one body, the 99th percentile 30 KB and 22 bodies, the 99.5th 52 KB and 40, the 99.9th 66 KB and 82. The bound of 64 KiB or 64 bodies sits past the 99.5th percentile, 64 times the median read, and `check` flags 22 pins in Silcrow and 15 in the monorepo's `check --all`.
+
+The bytes of a wide pin sit mostly in a few followed bodies: the widest pin of the audit read 54 KB of followed bodies over 10 files and 2 KB of its own span. A count alone does not say where a boundary, a `silcrow:technical` mark or a narrower span cuts the most.

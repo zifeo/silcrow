@@ -334,7 +334,7 @@ pub const WIDE_BODIES: usize = 64;
 /// A warning for each pin of `file` that reads more than `WIDE_BYTES` or follows more than
 /// `WIDE_BODIES`, with what it reads.
 pub fn wide_pins(file: &CodeFile, follow: &FollowIndex) -> Vec<String> {
-    // § wwam5ewba@cb944
+    // § wwam5ewba@jc5mj
     let markers = file.span_markers();
     let mut out = Vec::new();
     for m in markers.iter().filter(|m| m.addr.digest.is_some()) {
@@ -344,8 +344,21 @@ pub fn wide_pins(file: &CodeFile, follow: &FollowIndex) -> Vec<String> {
                 digest: None,
                 ..m.addr.clone()
             };
+            // § wwam5ewba.a@v805h
+            let largest = bodies
+                .iter()
+                .map(|((name, path), stretches)| (covered(stretches.clone()), name, path))
+                .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.cmp(a)))
+                .map(|(bytes, name, path)| {
+                    format!(
+                        " The largest body it follows is `{name}` in {}, {bytes} byte(s).",
+                        path.display()
+                    )
+                })
+                .unwrap_or_default();
+            // § end wwam5ewba.a
             out.push(format!(
-                "{}:{}: § {} reads {read} byte(s) and follows {} body(ies), far more than the bulk of pins: an edit in any of them drifts it. Narrow its span with a `§ end` or a `§ one` on the code that carries its law.",
+                "{}:{}: § {} reads {read} byte(s) and follows {} body(ies), far more than the bulk of pins: an edit in any of them drifts it.{largest} Narrow its span with a `§ end` or a `§ one` on the code that carries its law.",
                 file.rel.display(),
                 m.line,
                 addr.display(),

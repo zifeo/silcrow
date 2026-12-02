@@ -393,7 +393,8 @@ pub fn wrapper_for(path: &std::path::Path) -> Option<(&'static str, &'static str
         | "hpp" | "java" | "kt" | "swift" | "cs" | "scala" | "dart" | "php" | "cedar"
         | "prisma" | "jsonc" | "json5" => ("//", ""),
         "py" | "sh" | "bash" | "zsh" | "rb" | "pl" | "r" | "yaml" | "yml" | "toml" | "hcl"
-        | "tf" | "tfvars" | "nix" | "ex" | "exs" | "dockerfile" | "containerfile" => ("#", ""),
+        | "tf" | "tfvars" | "nix" | "ex" | "exs" | "dockerfile" | "containerfile" | "service"
+        | "mount" | "socket" | "timer" | "path" | "target" | "k" => ("#", ""),
         "sql" | "lua" | "hs" => ("--", ""),
         "html" | "htm" | "xml" | "vue" | "svelte" => ("<!--", " -->"),
         "css" => ("/*", " */"),

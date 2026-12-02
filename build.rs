@@ -1,9 +1,13 @@
-//! Fixes the build of this binary when it is compiled, the key of its cache entries.
+//! Compiles the vendored KCL grammar and fixes the build of this binary when it is compiled,
+//! the key of its cache entries.
 
 use std::path::{Path, PathBuf};
 
+const KCL: &str = "vendor/tree-sitter-kcl/src";
+
 fn main() {
-    // § faq86xmas.i@mw7sy
+    kcl();
+    // § faq86xmas.i@eb75h
     let mut hasher = blake3::Hasher::new();
     let mut files = vec![
         PathBuf::from("build.rs"),
@@ -11,6 +15,7 @@ fn main() {
         PathBuf::from("Cargo.lock"),
     ];
     rust_files(Path::new("src"), &mut files);
+    vendored_files(Path::new(KCL), &mut files);
     files.sort();
     for file in &files {
         let bytes = std::fs::read(file)
@@ -64,6 +69,40 @@ fn main() {
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=vendor");
+}
+
+/// The KCL grammar as its upstream Rust binding builds it, with its external scanner, which
+/// the parser calls.
+fn kcl() {
+    let src = Path::new(KCL);
+    let mut build = cc::Build::new();
+    build
+        .include(src)
+        .warnings(false)
+        .flag_if_supported("-Wno-unused-parameter")
+        .flag_if_supported("-Wno-unused-but-set-variable")
+        .flag_if_supported("-Wno-trigraphs")
+        .file(src.join("parser.c"))
+        .file(src.join("scanner.c"));
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        build.flag("-utf-8");
+    }
+    build.compile("tree-sitter-kcl");
+}
+
+/// Each file under `dir`, at any depth.
+fn vendored_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("build.rs reads {}: {e}", dir.display()));
+    for entry in entries {
+        let path = entry.expect("build.rs reads a directory entry").path();
+        if path.is_dir() {
+            vendored_files(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
 }
 
 /// Each `.rs` file under `dir`, at any depth.

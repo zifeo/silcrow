@@ -66,9 +66,9 @@ An agent acts on what a message says. A message that claims more than the tree s
 
 - (f) A drifted pin whose digest a commit wrote under this binary's scheme names what moved since that commit, and never the scheme, whatever scheme the history of `HEAD` records.
 
-- (g) When `fix --remint` leaves pins that drifted by their code, it says that no remint settles them and names `diff --law` and one `accept` of all their addresses.
+- (g) When `fix --remint` leaves a pin, it names the cause it can show, what the pin reads changed since `HEAD` or no commit shows its digest held under the recorded scheme, then `diff --law` and one `accept` of all their addresses.
 
-A merge of the default branch brought digests written under scheme 25 into a branch whose history recorded 24, and an agent had resolved their conflicts by taking the other side. `check` blamed every drift on the scheme, and `fix --remint` said it had nothing to remint, so the agent had no next step.
+A merge of the default branch brought digests written under scheme 25 into a branch whose history recorded 24, and an agent had resolved their conflicts by taking the other side. `check` blamed every drift on the scheme, and `fix --remint` said it had nothing to remint, so the agent had no next step. A remint that then said the code of every pin it left had moved sent the reader after edits that were not there: the last commit to change a file a pin reads may change nothing the pin reads, or be a merge, which writes no digest.
 
 ## Reports
 

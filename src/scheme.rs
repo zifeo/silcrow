@@ -3,8 +3,8 @@ use std::path::Path;
 
 /// Each part of the hashing scheme and the version this binary hashes it with, in the order a
 /// trailer names them.
-pub const PARTS: [(&str, u32); 16] = [
-    // § d1bc2zca5.h@0dk35
+pub const PARTS: [(&str, u32); 19] = [
+    // § d1bc2zca5.h@hfxb5
     ("core", 25),
     ("md", 25),
     ("rust", 26),
@@ -15,11 +15,14 @@ pub const PARTS: [(&str, u32); 16] = [
     ("hcl", 25),
     ("bash", 25),
     ("yaml", 26),
-    ("helm", 25),
+    ("helm", 26),
     ("cedar", 25),
     ("dockerfile", 25),
     ("prisma", 25),
     ("jsonc", 25),
+    ("toml", 26),
+    ("ini", 26),
+    ("kcl", 26),
     ("fallback", 25),
 ];
 pub const SERIALIZATION: &str = "tree-ts-v23";
@@ -39,7 +42,7 @@ impl Scheme {
     /// The scheme a `Silcrow-Scheme` trailer writes. A part this binary does not know concerns
     /// none of its pins and is passed over.
     pub fn parse(value: &str) -> anyhow::Result<Self> {
-        // § k2xswz12t.d@7f0kh
+        // § k2xswz12t.d@n9p41
         let bad = || {
             anyhow::anyhow!(
                 "Silcrow-Scheme trailer `{value}` is not a scheme: a version, then `<part>=<version>` for each part at another"
@@ -76,7 +79,7 @@ impl Scheme {
 
 impl std::fmt::Display for Scheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // § k2xswz12t.d@vskmk
+        // § k2xswz12t.d@jxdsf
         let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
         let base = self
             .0
@@ -259,9 +262,12 @@ mod tests {
         let written = most.to_string();
         assert!(written.starts_with("30 core=31 md=31 rust=31"), "{written}");
         assert_eq!(Scheme::parse(&written).unwrap(), most);
-        most.0[7] = 31;
+        let half = PARTS.len() / 2;
+        most.0[..half].fill(31);
+        most.0[2 * half..].fill(29);
         let tie = most.to_string();
-        assert!(tie.starts_with("31 bash=30 yaml=30"), "{tie}");
+        let next = format!("31 {}=30 {}=30", PARTS[half].0, PARTS[half + 1].0);
+        assert!(tie.starts_with(&next), "{tie}");
         assert_eq!(Scheme::parse(&tie).unwrap(), most);
         for bad in ["", "yaml=26", "25 yaml", "25 yaml=x", "x"] {
             assert!(Scheme::parse(bad).is_err(), "{bad}");

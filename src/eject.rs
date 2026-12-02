@@ -179,7 +179,7 @@ fn prune_empty(root: &Path, rel: &Path) -> Result<()> {
 }
 
 fn strip_marks(rel: &Path, text: &str) -> String {
-    // § qeka6zh48.b@pxq63
+    // § qeka6zh48.b@t9dhs
     // A follow mark holds no `§`, so the lines that open in a string are read from the
     // literals themselves, not from `span::unmarked_lines`.
     let unmarked = marker::unmarked_lines(marker::Dialect::of(rel), text);
