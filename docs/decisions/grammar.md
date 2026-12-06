@@ -50,17 +50,31 @@ A clause is authored with its letter, not inferred from where it sits. The lette
 
 - (h) `check` warns on an active clause or carrying sentence of more than 60 words and fails one of more than 120, naming its address and its count.
 
+- (i) A row clause is struck with the text of each of its cells struck, `| (<letter>) | ~~<text>~~ |`, and its tombstone is its row with `(<letter>) **Retired.**` in its first cell and every other cell empty, so its table keeps its columns.
+
 ## Letters
 
 Burning a letter when its clause retires costs nothing and closes the one failure that would otherwise be silent: a stale `id.c` left in some file would resolve, to a different obligation than the one its author read. The tree alone cannot remember a letter deleted by hand, so `fix` and a comparing check read the published history for it.
 
-**§ <a id="s6aqqwvmc">s6aqqwvmc</a> A clause carries an authored letter and no minted token, and a letter its law once gave is never given again.**
+**§ <a id="s6aqqwvmc">s6aqqwvmc</a> ~~A clause carries an authored letter and no minted token, and a letter its law once gave is never given again.~~**
 
 - (a) A retired clause keeps its letter in the tree, struck or as a tombstone, while its law stays.
 
 - (b) `fix` gives a clause written `(+)` the letter after the last one its law writes, burned, or held in the first-parent history of the default branch, and fails past `(z)`, outside git or without a default branch rather than guess.
 
 - (c) A comparing `check` fails a letter the comparison point wrote and the tree no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote.
+
+A letter's fate is [pxb8k3rpp](model.md#pxb8k3rpp): a clause born on a branch and erased there by `squash` leaves its letter free, since no reader outside the branch held it ([pxb8k3rpp.g](model.md#pxb8k3rpp)).
+
+**§ <a id="p3d0xmb3t">p3d0xmb3t</a> A clause carries an authored letter and no minted token, and a letter the default branch held for its law is never given again.**
+
+- (a) A clause the first-parent history of the default branch held active up to the comparison point keeps its letter in the tree, struck or as a tombstone, while its law stays. One it never held active may go, as `squash` erases it, and its letter stays taken once the default branch held it.
+
+- (b) `fix` gives a clause written `(+)` the letter after the last one its law writes, burned, or held in the first-parent history of the default branch, and fails past `(z)`, outside git or without a default branch rather than guess.
+
+- (c) A comparing `check` fails a letter the comparison point wrote and the tree no longer writes, unless `squash` would erase its clause, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote.
+
+Before the first commit no history tells a letter [p3d0xmb3t.a](#p3d0xmb3t) lets go from one it keeps, so `check` warns of the gap that `squash --on-default-branch` leaves there until that commit.
 
 ## Cites
 
@@ -70,11 +84,13 @@ A cite names a law from somewhere else and binds nothing by itself. Every link w
 
 - (a) In a note a cite is a markdown link whose text is `<id>` or `<id>.<letter>`, qualified as `<projectpath>:<id>` for a law of another project, and whose target is the note path with the `#<id>` fragment.
 
-- (b) A cite may name a struck law or clause.
+- (b) ~~A cite may name a struck law or clause.~~
 
 - (c) Backticks escape a `§`, an id or a letter token as markdown reads a code span: a run of backticks closes at the next run of the same length, and an unclosed run is prose.
 
 - (d) `fix` writes a bare id that names a declared law as a link to it, but leaves it as written in a carrying sentence minted before.
+
+A cite of a struck address or a tombstone resolves as history: that is [tavfa9ps9.a](model.md#tavfa9ps9), with every other pointer in [tavfa9ps9](model.md#tavfa9ps9).
 
 ## The writing surface
 

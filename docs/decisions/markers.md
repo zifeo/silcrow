@@ -10,8 +10,10 @@ Where a marker goes is guidance, printed by `silcrow agent code`, `silcrow agent
 
 - (a) A mention whose id or letter no law declared fails `check`.
 
-- (b) A mention of a struck or retired clause warns.
+- (b) ~~A mention of a struck or retired clause warns.~~
 
 - (c) A mention stands in prose: a `§` in inline code or a code fence reads as text, and one in a marker or an end reads as that marker or end, never as a cite.
 
 - (d) A documentation file is one the `docs` list of the `AGENTS.md` block matches, and mentions are read there.
+
+A mention of a struck address or a tombstone warns and says to strike the mention or point it at the successor ([tavfa9ps9.b](model.md#tavfa9ps9)), and a mention a `~~` pair encloses is history, which may name what is gone and never what no law held ([tavfa9ps9.c](model.md#tavfa9ps9)).

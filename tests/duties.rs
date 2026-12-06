@@ -311,22 +311,23 @@ fn the_old_names_fail_as_unknown_attributes() {
 }
 
 #[test]
-fn install_writes_the_code_and_docs_globs() {
+fn install_writes_only_the_scheme_where_every_attribute_is_at_its_default() {
     let dir = tempdir().unwrap();
     install(dir.path(), "");
     let _ = fs::remove_file(dir.path().join("AGENTS.md"));
     run(dir.path(), &["install", "--write"]).success();
     let agents = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
     assert!(
-        agents.starts_with(
-            &format!("<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\" scheme=\"{}\">\n", common::binary_scheme())
-        ),
+        agents.starts_with(&format!(
+            "<silcrow scheme=\"{}\">\n",
+            common::binary_scheme()
+        )),
         "{agents}"
     );
     write(
         dir.path(),
         "AGENTS.md",
-        &agents.replace("docs=\"\"", "docs=\"site/**/*.html\""),
+        &agents.replace("<silcrow ", "<silcrow docs=\"site/**/*.html\" "),
     );
     run(dir.path(), &["install", "--write"]).success();
     let kept = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
@@ -414,8 +415,8 @@ fn pad_to(dir: &Path, total: usize) {
     assert_eq!(words(dir), total);
 }
 
-/// Sets the attribute `attr`, ` name="value"`, in the opening tag, in place of the value
-/// `install` wrote for it.
+/// Sets the attribute `attr`, ` name="value"`, in the opening tag: in place of the value the
+/// block writes, else before `scheme`, where `install` writes it.
 fn block(dir: &Path, attr: &str) {
     let mut agents = fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     let name = attr.trim_start().split('=').next().unwrap();
@@ -426,7 +427,10 @@ fn block(dir: &Path, attr: &str) {
             let close = value_end + agents[value_end..].find('"').unwrap() + 1;
             agents.replace_range(at..close, attr);
         }
-        None => agents.insert_str(tag_end, attr),
+        None => {
+            let at = agents[..tag_end].find(" scheme=\"").unwrap_or(tag_end);
+            agents.insert_str(at, attr);
+        }
     }
     write(dir, "AGENTS.md", &agents);
 }
@@ -440,8 +444,24 @@ fn a_note_at_the_default_limit_passes_and_one_word_over_fails() {
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicate::str::contains(
-            "docs/decisions/fees.md: the note holds 3001 words, past the limit of 3000 the `note-words` attribute of the `AGENTS.md` block sets. Split it by sub-topic into notes under `docs/decisions/fees/`, a directory of the same name.",
+            "docs/decisions/fees.md: the note holds 3001 words of active text, past the limit of 3000 the `note-words` attribute of the `AGENTS.md` block sets. Split it by sub-topic into notes under `docs/decisions/fees/`, a directory of the same name.",
         ));
+}
+
+#[test]
+fn struck_text_is_outside_the_word_count() {
+    let dir = tree("", "src/fee.rs");
+    pad_to(dir.path(), 3000);
+    let note = fs::read_to_string(dir.path().join(NOTE)).unwrap();
+    let words = vec!["word"; 50].join(" ");
+    write(
+        dir.path(),
+        NOTE,
+        &format!("{note}\n**§ abcdefgh9 ~~A retired rule {words}.~~**\n\n- (a) ~~Its letter {words}.~~\n"),
+    );
+    let checked = run(dir.path(), &["check"]);
+    let said = String::from_utf8_lossy(&checked.get_output().stdout).to_string();
+    assert!(!said.contains("past the limit"), "{said}");
 }
 
 #[test]
@@ -466,7 +486,7 @@ fn note_words_raises_and_lowers_the_limit() {
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicate::str::contains(format!(
-            "the note holds {at} words, past the limit of {}",
+            "the note holds {at} words of active text, past the limit of {}",
             at - 1
         )));
 }
@@ -495,26 +515,54 @@ fn a_note_words_value_of_neither_form_fails_and_names_both() {
 }
 
 #[test]
-fn a_block_that_omits_an_attribute_fails_naming_it_and_install() {
+fn a_block_reads_an_omitted_attribute_at_its_default_and_install_adds_none() {
+    // § mx2v8eyd9@yfwdr
     let dir = tree("", "src/fee.rs");
-    run(dir.path(), &["check"]).success();
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .env("GIT_AUTHOR_NAME", "test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
     let agents = fs::read_to_string(dir.path().join("AGENTS.md")).unwrap();
-    let omitted = agents
-        .replace(" tests=\"conventions\"", "")
-        .replace(" note-words=\"error:3000\"", "");
-    write(dir.path(), "AGENTS.md", &omitted);
-    run(dir.path(), &["check"])
-        .failure()
-        .stdout(predicate::str::contains(
-            "AGENTS.md: the Silcrow block omits `tests`, `note-words`, and a project writes each attribute of its block. Run `silcrow install`",
-        ));
-    run(dir.path(), &["install", "--write"]).success();
+    let full = agents.replacen(
+        "<silcrow ",
+        "<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\" code=\"**/*\" docs=\"\" tests=\"conventions\" test-markers=\"error\" note-words=\"error:3000\" ",
+        1,
+    );
+    write(dir.path(), "AGENTS.md", &full);
     run(dir.path(), &["check"]).success();
+    run(dir.path(), &["install", "--write"]).success();
+    assert_eq!(
+        fs::read_to_string(dir.path().join("AGENTS.md")).unwrap(),
+        full
+    );
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "--no-verify", "-m", "every default written"]);
+    git(&["checkout", "-q", "-b", "work"]);
+    write(dir.path(), "AGENTS.md", &agents);
+    run(dir.path(), &["check", "--base", "main"])
+        .success()
+        .stdout(predicate::str::contains("Silcrow block writes").not());
+    run(dir.path(), &["install", "--write"]).success();
+    assert_eq!(
+        fs::read_to_string(dir.path().join("AGENTS.md")).unwrap(),
+        agents
+    );
 }
 
 #[test]
 fn note_words_fails_past_an_error_limit_and_warns_past_a_warn_limit() {
-    let past = "docs/decisions/fees.md: the note holds 3001 words, past the limit of 3000";
+    let past =
+        "docs/decisions/fees.md: the note holds 3001 words of active text, past the limit of 3000";
     for (attr, fails) in [("error:3000", true), ("warn:3000", false)] {
         let dir = tree("", "src/fee.rs");
         pad_to(dir.path(), 3001);

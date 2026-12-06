@@ -14,9 +14,13 @@ Silcrow is developed with its own CLI, run from source on its own tree. A slip w
 
 - (d) A development build announces the effective mode on stderr before a command that writes acts.
 
-- (e) `--dry-run` and `--write` are flags of the verbs that write a tree, `fix`, `accept`, `squash`, `install` and `eject`, and of no other verb.
+- (e) ~~`--dry-run` and `--write` are flags of the verbs that write a tree, `fix`, `accept`, `squash`, `install` and `eject`, and of no other verb.~~
 
 - (f) A git hook writes in every build.
+
+- (g) `--dry-run` and `--write` are flags of the verbs that write a tree, `fix`, `accept`, `squash`, `compress`, `install` and `eject`, and of no other verb.
+
+Asked by the owner on 2026-09-02: a development build dry runs by default, and a flag flips it.
 
 ## What a dry run shows
 
@@ -38,14 +42,20 @@ A dry run is only useful when a person can judge the write from it. A count or a
 
 - (g) A dry run of `accept` names each pin it would re-pin as `would REPIN`, and ends on one line that says nothing was written and names `--write`.
 
+- (h) Each write step a dry run of `fix`, `accept`, `squash`, `compress`, `install` or `eject` names reads as one it would take, `would REPIN`, `would UNMARK`, `would MINT`, `would WRITE`, `would EJECT` and every other, after the project it names, and the same step under `--write` reads without `would`.
+
+Asked by the owner on 2026-09-02: simulate a write without breaking the repository's own documentation.
+
 ## Repairing the harness
 
-The probe reports a hook, an `AGENTS.md` block or a skill pointer that differs from this binary and never writes it ([fgbh1bkcj](git.md#fgbh1bkcj)). Only `silcrow install` writes them, and it obeys the effective mode like every writing verb.
+The probe reports a hook or an `AGENTS.md` block that differs from this binary, or a skill file an older release wrote, and never writes it ([xhnqr18y4](git.md#xhnqr18y4)). Only `silcrow install` writes the block and the hooks and deletes such a skill file, and it obeys the effective mode like every writing verb.
 
 ## Silcrow's own repository
 
-A `silcrow` on the PATH is a release, older than the tree being changed, so in this repository it would answer with stale rules and a stale hashing scheme. The skill pointer stays one file everywhere ([k3v7hb6mk.f](harness.md#k3v7hb6mk)); only what the binary prints and the hook scripts differ.
+A `silcrow` on the PATH is a release, older than the tree being changed, so in this repository it would answer with stale rules and a stale hashing scheme. No repository holds a skill file ([ptdmqhab4](harness.md#ptdmqhab4)), so only what the binary prints and the hook scripts differ.
 
 **§ <a id="vz45j4qce">vz45j4qce</a> In the Silcrow repository, the skill text and the hook scripts run Silcrow as `cargo run -q --`, never as a `silcrow` on the PATH.**
 
 - (a) The Silcrow repository is a workspace whose root `Cargo.toml` names the package `silcrow`.
+
+Asked by the owner on 2026-09-01 and 2026-09-20: in this repository Silcrow runs through `cargo run`, never an installed binary.

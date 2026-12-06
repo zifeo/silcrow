@@ -1,0 +1,13 @@
+# A project file is read through `side`, and git is started through `git::git`, so every verb
+# reads one worktree and one git output format. The modules that may call these directly carry
+# `#![allow(clippy::disallowed_methods)]`, and tests/allowlist.rs holds that list.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "start git through crate::git::git" },
+    { path = "std::fs::read_to_string", reason = "read a project file through crate::side" },
+    { path = "std::fs::read", reason = "read a project file through crate::side" },
+    { path = "std::fs::read_dir", reason = "list a project directory through crate::side" },
+    { path = "std::fs::metadata", reason = "read a project file through crate::side" },
+    { path = "std::path::Path::exists", reason = "probe a project file through crate::side" },
+    { path = "std::path::Path::is_file", reason = "probe a project file through crate::side" },
+    { path = "std::path::Path::is_dir", reason = "probe a project file through crate::side" },
+]

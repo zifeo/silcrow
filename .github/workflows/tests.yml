@@ -45,7 +45,8 @@ jobs:
         with:
           key: ${{ runner.os }}-native
 
-      # Quint does not run in CI: the stamp says the spec and its traces passed `spec/run.sh full`.
+      # Quint does not run in CI: the stamp records, per stage, the inputs that passed `spec/run.sh full`,
+      # and the step names each stage whose inputs changed since.
       - name: Check the spec stamp
         run: spec/run.sh verified
 

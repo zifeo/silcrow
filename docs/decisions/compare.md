@@ -4,13 +4,13 @@ A check on a laptop holds the tree to its own laws. A check in CI and the review
 
 ## The comparison point
 
-`check` must pass on a laptop with no remote, in an archive, outside git: it holds the tree to its own laws. The review and a check in CI compare, and what they compare against decides what a person is shown, so the change under review must not be able to choose it. The default branch is therefore named in the block, and the merge target by the forge, never guessed, and a change of that name counts only once the branch it leaves has taken it in. A cut history would read as a whole one that never held a removed law, so a shallow clone fails rather than guess.
+`check` must pass on a laptop with no remote, in an archive, outside git: it holds the tree to its own laws. The review and a check in CI compare, and what they compare against decides what a person is shown, so the change under review must not be able to choose it. The default branch is therefore named in the block, `main` where the block names none, a fixed value rather than a guess from the remote, and the merge target by the forge, and a change of that name counts only once the branch it leaves has taken it in. A cut history would read as a whole one that never held a removed law, so a shallow clone fails rather than guess.
 
 **§ <a id="f46qcnawn">f46qcnawn</a> A verb that compares reads the published tree at one comparison point: the fork point of `HEAD` with the default branch, `HEAD` itself on that branch, the tree `--base` names, or for `check` under `CI` the merge-base of the merge target the forge names. Outside git it fails.**
 
-- (a) `check` without `CI` and `--base` holds the tree to itself alone and runs outside git: it reads the fork point only to order its findings and to place a structural drift, as [j7vy53sbp](cli/check.md#j7vy53sbp) says, never to pass or fail one.
+- (a) ~~`check` without `CI` and `--base` holds the tree to itself alone and runs outside git: it reads the fork point only to order its findings and to place a structural drift, as [j7vy53sbp](cli/check.md#j7vy53sbp) says, never to pass or fail one.~~
 
-- (b) The default branch is the `default-branch` attribute of the block, the same in every project of the workspace. A block without it fails and names the repair, and no branch name is assumed.
+- (b) ~~The default branch is the `default-branch` attribute of the block, the same in every project of the workspace. A block without it fails and names the repair, and no branch name is assumed.~~
 
 - (c) When a local branch and `origin/<branch>` both exist, the one that holds the other is read, and two that diverged fail.
 
@@ -18,11 +18,17 @@ A check on a laptop holds the tree to its own laws. A check in CI and the review
 
 - (e) A verb that reads the history of the default branch fails in a shallow clone rather than read a cut history as whole.
 
+- (f) The default branch is the `default-branch` attribute of the block, `main` where the block omits it, and the same in every project of the workspace. A project with no block fails and names `install`.
+
+- (g) A revision read by a comparison, by `log`, by `post-merge`, by the history counts of `list` or by `stats --history` is read under the block it holds, its `notes`, `docs` and `tests` lists included, and with the nested projects it holds, so no later change to either, on the branch or in the worktree, changes what it held.
+
+- (h) `check` without `CI` and `--base` runs outside git, and reads the default branch's history only to order findings, place a structural drift and judge a letter gap or a struck mention of what the tree lacks. A tree holding neither is judged alone; one holding either fails outside git, in a shallow clone and without the default branch.
+
 ## The check in CI
 
 A pin guards code against an unnoticed change, and `accept` is how an agent says a change was meant. Nothing stops an agent from accepting its own change, and nothing has to: the merge is the approval. A check that compares names what a person must see before the merge and fails only on what breaks the graph, so a legitimate `accept` never turns CI red. It names a pin whose digest left, a pin added for a law it held, the text a pin hashes, a deleted or reminted law, a new law or clause, a draft, a public promise made or made plain, and the block that decides the rest. A rewording reaches no reviewer through a pin when no pin moved, so the text is named on its own. One predicate decides a scheme remint for this check and for `diff`, so the two never disagree on what a person must read. A pin can keep its digest while what it reads moved, so the check prints the packet of `diff --md` whenever it holds a change under a law, named or not, and the person who merges reads it in the job summary of a forge that offers one.
 
-The point is the merge-base of the merge target, since a review covers what the merge request brings. A forge names that target in its own variable, so the change never chooses it. A CI clone is often shallow, and a target it does not hold fails rather than fall back to another tree, which no person chose to compare against. A comparing check still fails a head that carries a taken id ([cmx8g7zp2.b](identity.md#cmx8g7zp2)) and a clause written on a burned letter ([s6aqqwvmc.c](grammar.md#s6aqqwvmc)), since each gives a token a second meaning. One project's comparison can move a pin of another, so it reads them all.
+The point is the merge-base of the merge target, since a review covers what the merge request brings. A forge names that target in its own variable, so the change never chooses it. A CI clone is often shallow, and a target it does not hold fails rather than fall back to another tree, which no person chose to compare against. A run with `CI` and a forge variable set is that check wherever it runs: on a laptop whose clone holds the target as a local branch alone it fails the same, and the run without `CI` is the local check. A comparing check still fails a head that carries a taken id ([cmx8g7zp2.b](identity.md#cmx8g7zp2)) and a clause written on a burned letter ([p3d0xmb3t.c](grammar.md#p3d0xmb3t)), since each gives a token a second meaning, and a strike it holds that the change revives or rewrites ([sh08cg85f.g](model.md#sh08cg85f), [sh08cg85f.o](model.md#sh08cg85f), [pxb8k3rpp.o](model.md#pxb8k3rpp), [pxb8k3rpp.n](model.md#pxb8k3rpp)), since a published strike is terminal. One project's comparison can move a pin of another, so it reads them all.
 
 A pin pairs with its published self inside its file and its named construct. In a file without a tested grammar, and between twin constructs whose enclosing constructs bear the same names, pins pair by digest alone, and a marker moved between such twins passes.
 

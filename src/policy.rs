@@ -3,12 +3,58 @@ use std::path::Path;
 use crate::scheme;
 use crate::walk::Patterns;
 
-/// The `code` list `install` writes, and an old block that omits it reads: every file.
+/// The `code` list a block that omits it reads: every file.
 pub const DEFAULT_CODE: &str = "**/*";
 
-/// The words a decision note holds at most as `install` writes `note-words`: about a quarter
-/// of an hour of reading.
+/// The words a decision note holds at most as a block that omits `note-words` reads: about a
+/// quarter of an hour of reading.
 pub const DEFAULT_NOTE_WORDS: usize = 3000;
+
+/// The attributes of the block that decide what the tree is held to, in the order the block
+/// writes them, each with the value a block that omits it reads.
+pub const DEFAULTS: [(&str, &str); 7] = [
+    // § mx2v8eyd9.a@cs6r1
+    ("notes", crate::walk::DEFAULT_NOTES),
+    ("default-branch", "main"),
+    ("code", DEFAULT_CODE),
+    ("docs", ""),
+    ("tests", TESTS_CONVENTIONS),
+    ("test-markers", "error"),
+    ("note-words", "error:3000"),
+];
+
+/// The attributes of the block a pin reads, which say what is a note, code, documentation and
+/// test code: the default branch, the scheme and the verdicts are read by no pin.
+const READ_BY_PINS: [&str; 4] = ["notes", "code", "docs", "tests"];
+
+/// The value of each attribute of the block of `text` a pin reads, a default written and one
+/// omitted alike. `None` when `text` holds no block.
+pub fn read_by_pins(text: Option<&str>) -> Option<Vec<String>> {
+    // § z0xqn70bp.a@wcta4
+    let text = text?;
+    READ_BY_PINS
+        .iter()
+        .map(|attr| attr_or_default(text, attr))
+        .collect()
+}
+
+/// The value a block that omits `attr` reads.
+pub fn default_of(attr: &str) -> &'static str {
+    DEFAULTS
+        .iter()
+        .find(|(name, _)| *name == attr)
+        .map(|(_, value)| *value)
+        .unwrap_or_else(|| panic!("`{attr}` is no attribute of the block"))
+}
+
+/// The value of `attr` in the block of `text`, or its default when the block omits it. `None`
+/// when `text` holds no block.
+pub fn attr_or_default(text: &str, attr: &str) -> Option<String> {
+    if !scheme::has_block(text) {
+        return None;
+    }
+    Some(scheme::attr_from_agents(text, attr).unwrap_or_else(|| default_of(attr).to_string()))
+}
 
 /// The words a decision note holds at most, and whether `check` fails or warns past them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +95,7 @@ pub struct TestMarkers {
 impl TestMarkers {
     /// The verdict for a marker in the test file at `rel`, with the rule that set it.
     pub fn at(&self, rel: &Path) -> (Verdict, Option<&str>) {
-        // § xs2e8kj86.l@32eph
+        // § xs2e8kj86.l@x0hn4
         self.rules
             .iter()
             .rev()
@@ -87,7 +133,7 @@ impl TestPaths {
 
     /// Whether the file at `rel` is test code by its path.
     pub fn holds(&self, rel: &Path) -> bool {
-        // § kwxna1ebv@35575
+        // § kwxna1ebv@tx986
         match &self.list {
             Some(list) => list.matches(rel),
             None => by_convention(rel),
@@ -100,7 +146,7 @@ impl TestPaths {
 /// and TypeScript `*.test.*`, `*.spec.*` and under `__tests__/`, Java and Kotlin under
 /// `src/test/`.
 fn by_convention(rel: &Path) -> bool {
-    // § kwxna1ebv.a@8nsv7
+    // § kwxna1ebv.a@whm28
     let dirs: Vec<&str> = rel
         .parent()
         .into_iter()
@@ -148,54 +194,38 @@ impl ProjectPolicy {
     }
 
     pub fn from_root(root: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(root.join("AGENTS.md")).ok();
+        let text = crate::side::read_to_string(root.join("AGENTS.md")).ok();
         Self::from_agents(text.as_deref())
     }
 
-    /// The policy of the worktree block at `root`, which writes every attribute: one it omits
-    /// fails, naming `install`, which writes each at its default.
+    /// The policy of the worktree block at `root`, which records its scheme: a block that
+    /// records none fails, naming `fix --remint`.
     pub fn explicit_at(root: &Path) -> Result<Self, String> {
-        // § yymjgaqr0.h@vg3b5
-        let text = std::fs::read_to_string(root.join("AGENTS.md")).ok();
+        let text = crate::side::read_to_string(root.join("AGENTS.md")).ok();
         let policy = Self::from_agents(text.as_deref())?;
         if let Some(text) = &text {
-            let written = scheme::attr_names(text);
-            let omitted: Vec<String> = crate::published::BLOCK_ATTRS
-                .iter()
-                .filter(|attr| !written.iter().any(|w| w == *attr))
-                .map(|attr| format!("`{attr}`"))
-                .collect();
-            if !omitted.is_empty() {
-                return Err(format!(
-                    "AGENTS.md: the Silcrow block omits {}, and a project writes each attribute of its block. Run `silcrow install`, which writes each one at its default and keeps the values you set.",
-                    omitted.join(", ")
-                ));
-            }
-            // § sz5rb62rg.c@4pwsg
-            if !written.iter().any(|w| w == "scheme") {
+            // § one sz5rb62rg.c@g25wz, qmvyyezgg.h@6d59m
+            if !scheme::attr_names(text).iter().any(|w| w == "scheme") {
                 return Err(format!("AGENTS.md: {}", unrecorded_scheme()));
             }
-            // § end sz5rb62rg.c
         }
         Ok(policy)
     }
 
+    // § one xs2e8kj86.o@ehnn7, qmvyyezgg.c@nhhwg
     pub fn from_agents(text: Option<&str>) -> Result<Self, String> {
-        // § xs2e8kj86.e@5vfcc
         let Some(text) = text else {
             return Ok(Self::defaults());
         };
-        // § xs2e8kj86.d@0nq5p
-        let unknown: Vec<String> = scheme::attr_names(text)
-            .into_iter()
-            .filter(|attr| {
-                !crate::published::BLOCK_ATTRS.contains(&attr.as_str()) && attr != "scheme"
-            })
-            .collect();
-        if !unknown.is_empty() {
-            return Err(unknown_attrs(&unknown));
+        let malformed = scheme::malformed_attrs(text);
+        if !malformed.is_empty() {
+            return Err(format!(
+                "AGENTS.md: the Silcrow block writes {}. Write each attribute once, as `name=\"value\"`.",
+                malformed.join(", ")
+            ));
         }
-        // § end xs2e8kj86.d
+        // silcrow:follow
+        refuse_unknown(text)?;
         scheme::recorded(text).map_err(|e| format!("AGENTS.md: {e}"))?;
         crate::walk::Notes::from_agents(Some(text)).map_err(|e| format!("AGENTS.md: {e}"))?;
         let code = scheme::attr_from_agents(text, "code");
@@ -256,7 +286,7 @@ impl ProjectPolicy {
     /// The `note-words` value as `install` writes it: as the block writes it, or the default.
     pub fn note_words_attr(&self) -> String {
         match self.note_words_attr.is_empty() {
-            true => format!("error:{DEFAULT_NOTE_WORDS}"),
+            true => default_of("note-words").to_string(),
             false => self.note_words_attr.clone(),
         }
     }
@@ -275,7 +305,7 @@ const TESTS_CONVENTIONS: &str = "conventions";
 
 /// The test paths a block's `tests` list declares, each language's convention when it omits it.
 fn tests(value: Option<&str>) -> Result<TestPaths, String> {
-    // § kwxna1ebv.b@63rx0
+    // § kwxna1ebv.f@tzncq
     let Some(value) = value.filter(|v| v.trim() != TESTS_CONVENTIONS) else {
         return Ok(TestPaths::conventions());
     };
@@ -286,17 +316,30 @@ fn tests(value: Option<&str>) -> Result<TestPaths, String> {
     Ok(TestPaths { list: Some(list) })
 }
 
+/// Fails on each attribute the block writes that this binary does not know.
+fn refuse_unknown(text: &str) -> Result<(), String> {
+    // § xs2e8kj86.d@2q8nz
+    let unknown: Vec<String> = scheme::attr_names(text)
+        .into_iter()
+        .filter(|attr| !DEFAULTS.iter().any(|(name, _)| name == attr) && attr != "scheme")
+        .collect();
+    if !unknown.is_empty() {
+        return Err(unknown_attrs(&unknown));
+    }
+    Ok(())
+}
+
 /// What a block's `test-markers` does with a marker in test code, `error` when it omits it.
 fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
-    // § xs2e8kj86.k@nrfzj
-    let value = value.unwrap_or("error");
+    // § xs2e8kj86.p@ygf0w
+    let value = value.unwrap_or(default_of("test-markers"));
     let (first, rest) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
     let Some(default) = Verdict::read(first) else {
         return Err(format!(
             "AGENTS.md: `test-markers=\"{first}\"` is neither `error`, `warn` nor `allow`. Write `test-markers=\"allow\"` where a test carries a law the tree decides nowhere else, `test-markers=\"warn\"` to warn on a marker in test code, or `test-markers=\"error\"` to fail it."
         ));
     };
-    // § xs2e8kj86.l@vpgmj
+    // § xs2e8kj86.l@e6n8m
     let mut rules = Vec::new();
     for rule in rest.split_whitespace() {
         let read = rule.rsplit_once(':').and_then(|(glob, verdict)| {
@@ -322,15 +365,15 @@ fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
 
 /// The `note-words` limit a block writes, or the default when it omits it.
 fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
-    // § ht00zbbhg.b@4nkgt
-    // § ht00zbbhg.c@ecc33
+    // § ht00zbbhg.b@fte5g
+    // § mx2v8eyd9.a@xmbvr
     let Some(value) = value else {
         return Ok(NoteWords {
             limit: DEFAULT_NOTE_WORDS,
             warn: false,
         });
     };
-    // § end ht00zbbhg.c
+    // § end mx2v8eyd9.a
     let written = value.trim();
     let (warn, count) = match written.split_once(':') {
         Some(("error", count)) => (false, Some(count)),
@@ -354,9 +397,27 @@ pub fn unrecorded_scheme() -> String {
     "the Silcrow block records no hashing scheme, so nothing tells which scheme wrote its pins. Run `silcrow fix --remint`, which re-pins each pin it can show held, names the others for `accept` and records this binary's scheme as `scheme`, then commit that change alone.".to_string()
 }
 
+/// Refuses a verb that writes pins in a project whose worktree block records no scheme, as `fix`
+/// does: the pins it writes would be read under a scheme nothing records.
+pub fn require_scheme(dir: &std::path::Path) -> anyhow::Result<()> {
+    // § sz5rb62rg.f@ap9h4
+    let agents = dir.join("AGENTS.md");
+    let text = crate::side::read_to_string(&agents)
+        .map_err(|e| anyhow::anyhow!("cannot read `{}`: {e}", agents.display()))?;
+    if crate::scheme::has_block(&text)
+        && !crate::scheme::attr_names(&text)
+            .iter()
+            .any(|w| w == "scheme")
+    {
+        anyhow::bail!("{}: {}", agents.display(), unrecorded_scheme());
+    }
+    // § end sz5rb62rg.f
+    Ok(())
+}
+
 fn unknown_attrs(attrs: &[String]) -> String {
     let known =
-        "The block reads `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words` and `scheme`";
+        "The block reads `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words` and `scheme`, and a newer Silcrow may read more: if one wrote the block, upgrade this binary, `silcrow upgrade`, rather than remove what it wrote";
     let names: Vec<String> = attrs.iter().map(|attr| format!("`{attr}`")).collect();
     match names.as_slice() {
         [one] => format!("AGENTS.md: {one} is not an attribute of the block. {known}."),
@@ -379,6 +440,36 @@ mod tests {
         assert!(policy.code.matches(Path::new("a.py")));
         assert!(policy.docs.is_empty());
         assert_eq!((policy.code_attr(), policy.docs_attr()), ("**/*", ""));
+    }
+
+    #[test]
+    fn a_block_writing_each_default_reads_as_one_that_omits_them() {
+        // § mx2v8eyd9.a@w4by6
+        let written: String = DEFAULTS
+            .iter()
+            .map(|(attr, value)| format!(" {attr}=\"{value}\""))
+            .collect();
+        let full = format!("<silcrow{written}>\n</silcrow>\n");
+        let empty = "<silcrow>\n</silcrow>\n";
+        let read = |text: &str| {
+            let p = ProjectPolicy::from_agents(Some(text)).unwrap();
+            (
+                p.code_attr().to_string(),
+                p.docs_attr().to_string(),
+                p.tests.clone(),
+                p.tests_attr(),
+                p.test_markers.at(Path::new("tests/a.rs")).0,
+                p.note_words,
+                p.note_words_attr(),
+            )
+        };
+        assert_eq!(read(&full), read(empty));
+        for (attr, value) in DEFAULTS {
+            assert_eq!(attr_or_default(empty, attr).as_deref(), Some(value));
+        }
+        let notes = |text: &str| crate::walk::Notes::from_agents(Some(text)).unwrap().roots();
+        assert_eq!(notes(&full), notes(empty));
+        assert_eq!(attr_or_default("# no block\n", "code"), None);
     }
 
     #[test]
@@ -577,6 +668,7 @@ mod tests {
         let err =
             ProjectPolicy::from_agents(Some("<silcrow color=\"red\">\n</silcrow>\n")).unwrap_err();
         assert!(err.contains("`color` is not an attribute"), "{err}");
+        assert!(err.contains("`silcrow upgrade`"), "{err}");
     }
 
     #[test]

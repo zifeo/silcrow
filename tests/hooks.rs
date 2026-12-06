@@ -273,6 +273,48 @@ fn fix_writes_bare_a_marker_whose_conflict_is_only_its_digest() {
     }
 }
 
+/// fcknw57x1.c, d0ta3jafx.e: a dry run reads a conflict it resolves as the write leaves it, so
+/// both pass or fail alike, and the dry run shows the resolution and writes nothing.
+#[test]
+fn a_dry_fix_reads_the_conflicts_it_resolves_as_the_write_does() {
+    let (dir, clause) = repinned_twice("merge", "return int(x)", "return int(x) + 0");
+    let root = dir.path();
+    git(root, &["add", "pay.py"]);
+    let conflicted = read(root, "pay.py");
+    let dry = run(root, &["fix", "--dry-run"]);
+    let stdout = String::from_utf8_lossy(&dry.get_output().stdout).to_string();
+    let dry_ok = dry.get_output().status.success();
+    assert!(
+        stdout.contains(&format!("would RESOLVE pay.py:2 § {clause}")),
+        "{stdout}"
+    );
+    assert!(stdout.contains(&format!("+    # § {clause}\n")), "{stdout}");
+    assert_eq!(read(root, "pay.py"), conflicted);
+    let wrote = run(root, &["fix", "--write"]);
+    assert_eq!(
+        dry_ok,
+        wrote.get_output().status.success(),
+        "{stdout}\n{wrote:?}"
+    );
+    let error = |o: &assert_cmd::assert::Assert| {
+        String::from_utf8_lossy(&o.get_output().stderr)
+            .lines()
+            .filter(|l| l.starts_with("Error"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(error(&dry), error(&wrote));
+    let (dir, _) = repinned_twice("merge", "return int(x)", "return int(x) + 0");
+    let root = dir.path();
+    git(root, &["add", "pay.py"]);
+    run(root, &["fix", "--all", "--write"])
+        .failure()
+        .stderr(predicate::str::contains(
+            "wrote only the conflicts it resolved",
+        ));
+    assert!(!read(root, "pay.py").contains("<<<<<<<"));
+}
+
 #[test]
 fn fix_leaves_a_conflict_that_also_differs_in_code() {
     for style in ["merge", "diff3"] {
@@ -324,6 +366,344 @@ fn pre_commit_warns_on_a_branch_not_shared_and_blocks_once_it_is_shared() {
     let (out, ok) = commit(root, "shared");
     assert!(!ok, "{out}");
     assert!(out.contains("  ERR [.] pay.py:2: "), "{out}");
+}
+
+/// d0ta3jafx.a, d0ta3jafx.h: a hook checks a copy of the tree, and spells each command a finding
+/// names as `check --all` spells it from the worktree's root, never qualifying the project the
+/// run stands in.
+#[test]
+fn a_hook_spells_the_commands_of_its_own_project_unqualified() {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "docs/decisions/n.md", LAW);
+    write(root, "pay.py", CODE);
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "pay"]);
+    let code = read(root, "pay.py");
+    write(root, "pay.py", &code.replace("int(x)", "int(x) + 0"));
+    git(root, &["add", "pay.py"]);
+    let (out, ok) = commit(root, "drift");
+    assert!(!ok, "{out}");
+    let by_hand = String::from_utf8(
+        run(root, &["check", "--all"])
+            .failure()
+            .get_output()
+            .stdout
+            .clone(),
+    )
+    .unwrap();
+    let advice = |text: &str| {
+        text.lines()
+            .filter(|line| line.contains("changed since its pin"))
+            .map(|line| line[line.find("`silcrow").unwrap()..].to_string())
+            .collect::<Vec<_>>()
+    };
+    assert!(!advice(&out).is_empty(), "{out}");
+    assert_eq!(advice(&out), advice(&by_hand), "{out}");
+    assert!(!out.contains(".:"), "{out}");
+}
+
+/// A project with a lettered clause and a letter the default branch struck: a shallow clone,
+/// hidden to `fix` and the index (d0ta3jafx.z), commits as a full clone does, and a letter revived
+/// there fails the comparing `check` in both, while only a full clone's `fix` judges it
+/// (pxb8k3rpp.o).
+#[test]
+fn a_burned_letter_meets_the_same_fate_in_a_shallow_and_a_full_clone() {
+    let dir = installed();
+    let root = dir.path();
+    write(
+        root,
+        "docs/decisions/n.md",
+        "# N\n\n**§ +pay Pay rounds down.**\n\n- (a) Cents drop.\n\n- (b) Halves drop.\n",
+    );
+    write(
+        root,
+        "pay.py",
+        "def pay(x):\n    # § +pay.a\n    return int(x)\n\n\ndef half(x):\n    # § +pay.b\n    return x // 2\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "laws"]);
+    let note = read(root, "docs/decisions/n.md");
+    let id = note.split("<a id=\"").nth(1).unwrap()[..9].to_string();
+    write(
+        root,
+        "docs/decisions/n.md",
+        &note.replace("- (b) Halves drop.", "- (b) ~~Halves drop.~~"),
+    );
+    run(root, &["accept", &format!("{id}.b"), "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "strike"]);
+    let clones = tempdir().unwrap();
+    let url = format!("file://{}", root.display());
+    git(clones.path(), &["clone", "-q", &url, "full"]);
+    git(
+        clones.path(),
+        &["clone", "-q", "--depth", "1", &url, "shallow"],
+    );
+    for name in ["full", "shallow"] {
+        let clone = clones.path().join(name);
+        run(&clone, &["install", "--write"]).success();
+        write(&clone, "b.txt", "clean\n");
+        git(&clone, &["add", "b.txt"]);
+        let (out, ok) = commit(&clone, "clean");
+        assert!(ok, "{name}: {out}");
+        let note = read(&clone, "docs/decisions/n.md");
+        write(
+            &clone,
+            "docs/decisions/n.md",
+            &note.replace("~~Halves drop.~~", "Halves drop."),
+        );
+        let code = read(&clone, "pay.py");
+        write(
+            &clone,
+            "pay.py",
+            &code.replace("def half(x):\n", &format!("def half(x):\n    # § {id}.b\n")),
+        );
+        let fix = run(&clone, &["fix", "--write"]);
+        match name {
+            "full" => {
+                fix.failure().stderr(predicate::str::contains(
+                    "an active clause on a letter the default branch held struck",
+                ));
+            }
+            _ => {
+                fix.success();
+            }
+        }
+        run(&clone, &["check", "--base", "HEAD"]).failure();
+    }
+}
+
+/// A shallow clone is hidden to `pre-commit` (d0ta3jafx.z): it passes, blocks on the tracked
+/// default branch and warns on a new branch as a full clone does, without the history.
+#[test]
+fn pre_commit_in_a_shallow_clone_passes_blocks_and_warns_as_in_a_full_clone() {
+    let dir = installed();
+    let root = dir.path();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "install"]);
+    write(root, "a.txt", "two\n");
+    git(root, &["add", "a.txt"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "two"]);
+    let clones = tempdir().unwrap();
+    let url = format!("file://{}", root.display());
+    git(clones.path(), &["clone", "-q", "--depth", "1", &url, "c"]);
+    let clone = clones.path().join("c");
+    assert_eq!(
+        git_out(&clone, &["rev-parse", "--is-shallow-repository"]),
+        "true"
+    );
+    run(&clone, &["install", "--write"]).success();
+    write(&clone, "b.txt", "clean\n");
+    git(&clone, &["add", "b.txt"]);
+    let (out, ok) = commit(&clone, "clean");
+    assert!(ok, "{out}");
+    let broken = "def pay(x):\n    # § abcdefgh1\n    return int(x)\n";
+    write(&clone, "pay.py", broken);
+    git(&clone, &["add", "pay.py"]);
+    let (out, ok) = commit(&clone, "on main");
+    assert!(!ok, "{out}");
+    assert!(out.contains("  ERR [.] pay.py:2: "), "{out}");
+    assert!(!out.contains("shallow"), "{out}");
+    git(&clone, &["checkout", "-q", "-b", "feature"]);
+    let (out, ok) = commit(&clone, "draft");
+    assert!(ok, "{out}");
+    assert!(out.contains("  WRN [.] pay.py:2: "), "{out}");
+    assert!(out.contains("The branch `feature` is not shared"), "{out}");
+}
+
+/// kehczgymw.b, gyhzk1qye.d: `pre-push` reads a pushed commit as `pre-commit` reads the index:
+/// a tracked build directory is a tracked directory, whose drift it refuses.
+#[test]
+fn pre_push_reads_a_commit_as_pre_commit_reads_the_index() {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "docs/decisions/n.md", LAW);
+    write(
+        root,
+        "target/gen.py",
+        "def gen(x):\n    # § +pay.a\n    return int(x)\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    let remote = tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    let (out, ok) = git_through_hooks(root, &["push", "-q", "origin", "main"]);
+    assert!(ok, "{out}");
+    write(
+        root,
+        "target/gen.py",
+        &read(root, "target/gen.py").replace("int(x)", "int(x) + 1"),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "drift");
+    assert!(!ok, "pre-commit lets the drift through: {out}");
+    git(root, &["commit", "-q", "--no-verify", "-m", "drift"]);
+    let (out, ok) = git_through_hooks(root, &["push", "origin", "main"]);
+    assert!(!ok, "pre-push lets the drift through: {out}");
+    assert!(out.contains("target/gen.py"), "{out}");
+}
+
+/// kehczgymw.b, g4vqb5q5m.n: `pre-push` reads the pushed commit in a checkout of it, so an
+/// `AGENTS.md` moved aside in the worktree and the branch checked out change nothing it says.
+#[test]
+fn pre_push_reads_the_pushed_commit_and_neither_the_worktree_nor_head() {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "docs/decisions/n.md", LAW);
+    write(root, "pay.py", CODE);
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    let remote = tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    git(root, &["push", "-q", "--no-verify", "origin", "main"]);
+    write(root, "notes.txt", "note\n");
+    git(root, &["add", "notes.txt"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "note"]);
+    fs::rename(root.join("AGENTS.md"), root.join("AGENTS.md.bak")).unwrap();
+    let (out, ok) = git_through_hooks(root, &["push", "-q", "origin", "main"]);
+    assert!(ok, "{out}");
+    fs::rename(root.join("AGENTS.md.bak"), root.join("AGENTS.md")).unwrap();
+    git(root, &["checkout", "-q", "-b", "bare"]);
+    let pinned = read(root, "pay.py");
+    let addr = pinned
+        .lines()
+        .find_map(|line| line.split("# § ").nth(1))
+        .and_then(|marker| marker.split('@').next())
+        .unwrap()
+        .to_string();
+    write(root, "pay.py", &pinned.replace("int(x)", "int(x) + 1"));
+    run(root, &["accept", &addr, "--write"]).success();
+    git(root, &["commit", "-q", "--no-verify", "-am", "drift"]);
+    write(root, "pay.py", &unpinned(&read(root, "pay.py")));
+    git(root, &["commit", "-q", "--no-verify", "-am", "bare"]);
+    let (on_bare, ok) = git_through_hooks(root, &["push", "--dry-run", "origin", "bare:main"]);
+    assert!(!ok, "{on_bare}");
+    git(root, &["checkout", "-q", "main"]);
+    let (on_main, _) = git_through_hooks(root, &["push", "--dry-run", "origin", "bare:main"]);
+    assert_eq!(on_main, on_bare);
+}
+
+/// kehczgymw.a, gyhzk1qye.d: `pre-merge-commit` judges the merge as the index holds it, its
+/// block included, so an `AGENTS.md` removed from the worktree alone changes nothing it says.
+#[test]
+fn pre_merge_commit_reads_the_block_the_index_holds() {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "docs/decisions/n.md", LAW);
+    write(root, "pay.py", CODE);
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    git(root, &["checkout", "-q", "-b", "side"]);
+    write(
+        root,
+        "pay.py",
+        &read(root, "pay.py").replace("int(x)", "round(x)"),
+    );
+    git(root, &["commit", "-q", "--no-verify", "-am", "drift"]);
+    git(root, &["checkout", "-q", "-b", "feat", "main"]);
+    git(
+        root,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "merge",
+            "-q",
+            "--no-commit",
+            "--no-ff",
+            "side",
+        ],
+    );
+    // The `accept` it names runs in the worktree, so only that line may read it.
+    let judged = |out: String| {
+        out.lines()
+            .filter(|line| !line.contains("accept them in one call"))
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            )
+    };
+    let (with_block, ok) = output(run(root, &["hook", "pre-merge-commit"]));
+    assert!(ok, "{with_block}");
+    fs::remove_file(root.join("AGENTS.md")).unwrap();
+    let (without, ok) = output(run(root, &["hook", "pre-merge-commit"]));
+    assert!(ok, "{without}");
+    assert_eq!(judged(without), judged(with_block));
+}
+
+/// d0ta3jafx.h, z0xqn70bp: `pre-push` names a drifted `AGENTS.md` of the pushed commit by its
+/// path in the worktree, never by the copy it read.
+#[test]
+fn pre_push_names_a_drifted_block_by_its_worktree_path() {
+    let dir = installed();
+    let root = dir.path();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    let remote = tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    git(root, &["push", "-q", "--no-verify", "origin", "main"]);
+    let agents = read(root, "AGENTS.md");
+    write(
+        root,
+        "AGENTS.md",
+        &agents.replacen("</silcrow>", "Edited.\n</silcrow>", 1),
+    );
+    git(
+        root,
+        &["commit", "-q", "--no-verify", "-am", "edited block"],
+    );
+    let (out, ok) = git_through_hooks(root, &["push", "origin", "main"]);
+    assert!(!ok, "{out}");
+    let name = root.file_name().unwrap().to_str().unwrap();
+    let line = out
+        .lines()
+        .find(|line| line.contains("AGENTS.md differs from this binary"))
+        .unwrap_or_else(|| panic!("{out}"));
+    assert!(line.contains(&format!("{name}/AGENTS.md")), "{line}");
+}
+
+/// g4vqb5q5m, gyhzk1qye.e: `post-merge` checks the commit the merge made, so a file the worktree
+/// holds untracked reaches it no more than it reaches `pre-push`.
+#[test]
+fn post_merge_checks_the_merge_commit_and_not_the_worktree() {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "docs/decisions/n.md", LAW);
+    write(root, "pay.py", CODE);
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    git(root, &["checkout", "-q", "-b", "side"]);
+    write(root, "notes.txt", "side\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "side"]);
+    git(root, &["checkout", "-q", "main"]);
+    write(
+        root,
+        "draft.py",
+        "def draft():\n    # § abcdefgh1\n    pass\n",
+    );
+    let (out, ok) = git_through_hooks(root, &["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+    assert!(ok, "{out}");
+    assert!(!out.contains("draft.py"), "{out}");
 }
 
 #[test]
@@ -403,7 +783,7 @@ fn a_commit_with_the_project_agents_md_unstaged_fails_naming_it() {
     let root = dir.path();
     write(root, "docs/decisions/n.md", LAW);
     write(root, "pay.py", CODE);
-    git(root, &["add", "pay.py", "docs", ".agents"]);
+    git(root, &["add", "pay.py", "docs"]);
     let (out, ok) = commit(root, "first");
     assert!(!ok, "{out}");
     assert!(
@@ -507,7 +887,7 @@ fn check_by_hand_warns_on_an_untracked_file_a_pin_reads_that_the_hook_does_not()
         ))
         .stdout(warned("notes.py").not())
         .stdout(warned("pay.py").not());
-    git(root, &["add", "pay.py", "docs", "AGENTS.md", ".agents"]);
+    git(root, &["add", "pay.py", "docs", "AGENTS.md"]);
     let (out, ok) = commit(root, "pay");
     assert!(!ok, "the hook reads no util.py and so another pin: {out}");
     git(root, &["add", "util.py"]);
@@ -653,21 +1033,34 @@ fn a_commit_through_the_hooks_passes_with_a_submodule_that_is_a_project() {
     git(root, &["commit", "-qam", "touch"]);
 }
 
+/// The deletion `install` makes of a skill pointer an older release wrote is staged like any write
+/// of `install`, and the hook names the file by its workspace path until it is.
 #[test]
-fn an_unstaged_skill_pointer_fails_the_hook_by_its_workspace_path() {
+fn an_unstaged_skill_pointer_deletion_fails_the_hook_by_its_workspace_path() {
     let dir = installed();
     let root = dir.path();
-    write(root, ".gitignore", ".agents/\n");
+    write(
+        root,
+        ".agents/skills/silcrow/SKILL.md",
+        "---\nname: silcrow\n---\nold\n",
+    );
     git(root, &["add", "."]);
-    let (out, ok) = commit(root, "first");
+    git(
+        root,
+        &["commit", "-q", "--no-verify", "-m", "older install"],
+    );
+    run(root, &["install", "--write"]).success();
+    write(root, "README.md", "Readme.\n");
+    git(root, &["add", "README.md"]);
+    let (out, ok) = commit(root, "second");
     assert!(!ok, "{out}");
     assert!(
         out.contains(".agents/skills/silcrow/SKILL.md is not staged as `silcrow install` wrote it"),
         "{out}"
     );
     assert!(!out.contains("silcrow-index"), "{out}");
-    git(root, &["add", "-f", ".agents"]);
-    let (out, ok) = commit(root, "first");
+    git(root, &["add", "-A", ".agents"]);
+    let (out, ok) = commit(root, "second");
     assert!(ok, "{out}");
 }
 
@@ -841,19 +1234,17 @@ fn install_in_a_linked_worktree_leaves_the_shared_hooks_to_the_main_checkout() {
             "Run `silcrow install` in the main checkout {}",
             checkout.display()
         )));
-    fs::remove_file(wt.join(".agents/skills/silcrow/SKILL.md")).unwrap();
     run(&wt, &["install", "--write"])
         .success()
         .stderr(predicate::str::contains(format!(
             "install writes no git hook here: this is a linked worktree, which runs the hooks of the main checkout {}",
             checkout.display()
-        )))
-        .stderr(predicate::str::contains("SKILL.md"));
+        )));
     assert!(!hooks.join("pre-commit").exists());
     run(main, &["install", "--write"])
         .success()
         .stderr(predicate::str::contains(format!(
-            "wrote {}",
+            "  WRITE {}",
             hooks.canonicalize().unwrap().join("pre-commit").display()
         )));
     run(&wt, &["check"])
@@ -1070,6 +1461,98 @@ fn post_merge_after_one_parent_edits_a_law_and_the_other_its_marker_fails_and_ke
     assert_eq!(
         git_out(root, &["rev-list", "--parents", "-n", "1", "HEAD"]),
         parents
+    );
+}
+
+/// f46qcnawn.g: each parent's changes read under the `notes` list that parent holds, so a law
+/// edited where one parent kept its notes collides with a marker the other parent added while it
+/// moved the notes elsewhere.
+#[test]
+fn post_merge_reads_each_parent_under_its_own_notes_list() {
+    let (dir, id) = nested_pins();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "text"]);
+    let note = read(root, "docs/decisions/n.md");
+    write(
+        root,
+        "docs/decisions/n.md",
+        &note.replace("Cents drop.", "Cents always drop."),
+    );
+    git(root, &["commit", "-q", "--no-verify", "-am", "text"]);
+    git(root, &["checkout", "-q", "main"]);
+    let agents =
+        read(root, "AGENTS.md").replacen("<silcrow ", "<silcrow notes=\"rules/**/*.md\" ", 1);
+    write(root, "AGENTS.md", &agents);
+    fs::create_dir_all(root.join("rules")).unwrap();
+    git(root, &["mv", "docs/decisions/n.md", "rules/n.md"]);
+    let pay = read(root, "src/pay.rs");
+    write(
+        root,
+        "src/pay.rs",
+        &format!("{pay}\npub fn refund(x: u32) -> u32 {{\n    // § {id}.a\n    x / 100\n}}\n"),
+    );
+    git(
+        root,
+        &["commit", "-q", "--no-verify", "-am", "move the notes, mark"],
+    );
+    let (out, ok) = git_through_hooks(
+        root,
+        &["merge", "--no-ff", "--no-edit", "--no-verify", "text"],
+    );
+    assert!(ok, "{out}");
+    assert!(
+        out.contains(&format!(
+            "semantic collision: § {id}: one parent changed the law, the other changed a marker"
+        )),
+        "{out}"
+    );
+}
+
+/// f46qcnawn.g, dveb6b5vj.a: `post-merge` reads each parent with the nested projects it holds,
+/// so a marker of the root's law in a directory one parent made a project still collides with
+/// the other parent's edit of that law.
+#[test]
+fn post_merge_reads_each_parent_with_the_projects_it_holds() {
+    let (dir, id) = nested_pins();
+    let root = dir.path();
+    write(
+        root,
+        "sub/foo.rs",
+        &format!("pub fn foo() -> u32 {{\n    // § {id}.a\n    1\n}}\n"),
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(
+        root,
+        &["commit", "-q", "--no-verify", "-m", "marker in sub"],
+    );
+    git(root, &["checkout", "-q", "-b", "text"]);
+    let note = read(root, "docs/decisions/n.md");
+    write(
+        root,
+        "docs/decisions/n.md",
+        &note.replace("Cents drop.", "Cents always drop."),
+    );
+    git(root, &["commit", "-q", "--no-verify", "-am", "text"]);
+    git(root, &["checkout", "-q", "main"]);
+    write(root, "sub/AGENTS.md", &read(root, "AGENTS.md"));
+    write(
+        root,
+        "sub/foo.rs",
+        &read(root, "sub/foo.rs").replace("    1\n", "    2\n"),
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "extract sub"]);
+    let (out, ok) = git_through_hooks(
+        root,
+        &["merge", "--no-ff", "--no-edit", "--no-verify", "text"],
+    );
+    assert!(ok, "{out}");
+    assert!(
+        out.contains(&format!(
+            "semantic collision: § {id}: one parent changed the law, the other changed a marker"
+        )),
+        "{out}"
     );
 }
 
@@ -1430,9 +1913,13 @@ fn install_deletes_the_commit_msg_hook_an_older_release_wrote() {
         .stdout(predicate::str::contains(
             "commit-msg is a hook an older release of Silcrow wrote for an event this binary runs none of. Run `silcrow install`.",
         ));
+    run(root, &["install", "--dry-run"])
+        .success()
+        .stderr(predicate::str::contains("  would DELETE "));
+    assert!(old.exists());
     run(root, &["install", "--write"])
         .success()
-        .stderr(predicate::str::contains("deleted "));
+        .stderr(predicate::str::contains("  DELETE ").and(predicate::str::contains("would").not()));
     assert!(!old.exists());
     run(root, &["check"])
         .success()
@@ -1459,4 +1946,220 @@ fn install_leaves_a_commit_msg_hook_another_tool_wrote() {
     run(root, &["check"])
         .success()
         .stdout(predicate::str::contains("commit-msg").not());
+}
+
+/// A repository on `main` whose `pay.py` marker of `pay` is pinned and committed, the id
+/// returned.
+fn pinned_on_main() -> (tempfile::TempDir, String) {
+    let dir = installed();
+    let root = dir.path();
+    write(
+        root,
+        "docs/decisions/pay.md",
+        "# N\n\n**§ +pay Pay rounds down.**\n",
+    );
+    write(
+        root,
+        "pay.py",
+        "def pay(x):\n    # § +pay\n    return int(x)\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "main"]);
+    let id = read(root, "pay.py")
+        .split("# § ")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take(9)
+        .collect();
+    (dir, id)
+}
+
+/// Defect: a `default-branch` changed on the default branch in the same commit made it read as
+/// a branch not shared, so a drift went through as a warning.
+#[test]
+fn a_default_branch_changed_on_the_default_branch_still_blocks_its_commit() {
+    let (dir, _) = pinned_on_main();
+    let root = dir.path();
+    let agents =
+        read(root, "AGENTS.md").replacen("<silcrow ", "<silcrow default-branch=\"other\" ", 1);
+    write(root, "AGENTS.md", &agents);
+    write(
+        root,
+        "pay.py",
+        &read(root, "pay.py").replace("int(x)", "round(x)"),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "bypass");
+    assert!(!ok, "{out}");
+    assert!(out.contains("  ERR [.] pay.py:2: "), "{out}");
+    assert!(!out.contains("is not shared"), "{out}");
+}
+
+/// Defect: the one `accept` call of a refused commit named the copy of the index the hook reads,
+/// gone once it returns.
+#[test]
+fn a_refused_commit_names_an_accept_that_runs_in_the_worktree() {
+    let (dir, id) = pinned_on_main();
+    let root = dir.path();
+    write(
+        root,
+        "pay.py",
+        &read(root, "pay.py").replace("int(x)", "round(x)"),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "drift");
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains(&format!("in one call: `silcrow accept {id}`")),
+        "{out}"
+    );
+    assert!(!out.contains("silcrow-index"), "{out}");
+}
+
+/// Defect: a bare drifted marker made `fix` fail inside `pre-commit`, which refused the commit on
+/// a branch not shared instead of warning.
+#[test]
+fn a_bare_drift_on_a_branch_not_shared_warns_and_lets_the_commit_through() {
+    let (dir, id) = pinned_on_main();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    write(
+        root,
+        "pay.py",
+        &format!("def pay(x):\n    # § {id}\n    return round(x)\n"),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "wip");
+    assert!(ok, "{out}");
+    assert!(out.contains("  WRN [.] pay.py:2: "), "{out}");
+    assert!(!out.contains("ERR"), "{out}");
+    assert!(out.contains("The branch `feature` is not shared"), "{out}");
+    assert!(
+        read(root, "pay.py").contains(&format!("# § {id}\n")),
+        "nothing written back"
+    );
+}
+
+/// pga7yfvm9.e, gyhzk1qye.d: on a branch not shared, a `fix` the hook cannot run is warned with
+/// every other finding of the staged tree: its own error, a stray marker, and the harness by its
+/// workspace path.
+#[test]
+fn a_refused_fix_on_a_branch_not_shared_warns_every_finding() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let sub = root.join("sub");
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    write(root, "sub/AGENTS.md", "<silcrow>\n</silcrow>\n");
+    run(&sub, &["install", "--write"]).success();
+    write(
+        root,
+        "sub/docs/decisions/x.md",
+        "# X\n\n**§ +l1 One law.**\n\n**§ +l2 Two law.**\n",
+    );
+    run(&sub, &["fix", "--write"]).success();
+    let note = read(root, "sub/docs/decisions/x.md");
+    let ids: Vec<&str> = note.split("id=\"").skip(1).map(|s| &s[..9]).collect();
+    let (one, two) = (ids[0].to_string(), ids[1].to_string());
+    write(
+        root,
+        "sub/src/lib.rs",
+        &format!("fn f() {{\n    // § {one}\n    let _ = 1;\n}}\nfn g() {{\n    // § {two}\n    let _ = 2;\n}}\n"),
+    );
+    run(&sub, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "main"]);
+    let kept = format!("# X\n\n**§ <a id=\"{one}\">{one}</a> One law.**\n");
+    write(root, "sub/docs/decisions/x.md", &kept);
+    let code = read(root, "sub/src/lib.rs");
+    write(
+        root,
+        "sub/src/lib.rs",
+        &code[..code.find("fn g()").unwrap()],
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "drop two"]);
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    write(
+        root,
+        "sub/docs/decisions/x.md",
+        &format!("{kept}\n**§ +l2 Two law.**\n"),
+    );
+    write(root, "outside.rs", &format!("// § {one}\nfn x() {{}}\n"));
+    write(
+        root,
+        ".agents/skills/silcrow/SKILL.md",
+        "---\nname: silcrow\n---\nold\n",
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "wip");
+    assert!(ok, "{out}");
+    assert!(out.contains(&format!("WRN § +l2 mints {two}")), "{out}");
+    assert!(out.contains("WRN outside.rs:1:"), "{out}");
+    assert!(out.contains("WRN .agents/skills/silcrow/SKILL.md"), "{out}");
+    assert!(!out.contains("silcrow-index"), "{out}");
+}
+
+/// pga7yfvm9.e, gyhzk1qye.d: on a branch not shared, a commit let through is warned of what its
+/// index records, a `+name` that `fix` minted in the copy of another project included, whether
+/// `fix` failed or the check did.
+#[test]
+fn a_commit_let_through_is_warned_of_the_index_as_staged() {
+    let dir = installed();
+    let root = dir.path();
+    for sub in ["a", "b"] {
+        write(root, &format!("{sub}/AGENTS.md"), "<silcrow>\n</silcrow>\n");
+        run(&root.join(sub), &["install", "--write"]).success();
+        write(
+            root,
+            &format!("{sub}/docs/decisions/{sub}.md"),
+            &format!("# {sub}\n\n**§ +{sub}1 Law {sub}.**\n"),
+        );
+        write(
+            root,
+            &format!("{sub}/src/lib.rs"),
+            &format!("fn f() {{\n    // § +{sub}1\n    let _ = 1;\n}}\n"),
+        );
+        run(&root.join(sub), &["fix", "--write"]).success();
+    }
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "main"]);
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    let unminted = |name: &str| {
+        let note = read(root, "a/docs/decisions/a.md");
+        write(
+            root,
+            "a/docs/decisions/a.md",
+            &format!("{note}\n**§ +{name} Unminted law {name}.**\n"),
+        );
+        let code = read(root, "a/src/lib.rs");
+        write(
+            root,
+            "a/src/lib.rs",
+            &format!("{code}\nfn {name}() {{\n    // § +{name}\n    let _ = 2;\n}}\n"),
+        );
+    };
+    unminted("a2");
+    let b = read(root, "b/src/lib.rs");
+    let pin = b.split('@').nth(1).unwrap()[..5].to_string();
+    write(
+        root,
+        "b/src/lib.rs",
+        &b.replace(&format!("@{pin}"), "")
+            .replace("let _ = 1;", "let _ = 9;"),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "fix fails");
+    assert!(ok && out.contains("§ +a2 must be resolved"), "{out}");
+    unminted("a3");
+    let note = read(root, "b/docs/decisions/b.md");
+    write(
+        root,
+        "b/docs/decisions/b.md",
+        &format!("{note}\n**§ +b2 A law no code carries.**\n"),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "check fails");
+    assert!(ok && out.contains("§ +a3 must be resolved"), "{out}");
 }

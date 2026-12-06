@@ -20,10 +20,11 @@ pub struct LawMeta {
     pub past_paths: usize,
 }
 
-/// The metadata of one law, with its history counts when `full`.
-pub fn for_id(root: &Path, scan: &Scan, id: &str, full: bool) -> LawMeta {
-    // § c5watr20f.a@z735g
-    let mut meta = for_ids(root, scan, &[id])
+/// The metadata of one law, with its history counts when `full`: its history read from the
+/// repository at `root`, its markers from `scan`, read under the block of the project at `tree`.
+pub fn for_id(root: &Path, tree: &Path, scan: &Scan, id: &str, full: bool) -> LawMeta {
+    // § c5watr20f.a@zgbk6
+    let mut meta = for_ids(root, tree, scan, &[id])
         .remove(id)
         .expect("for_ids holds every id it is asked for");
     if full {
@@ -37,9 +38,9 @@ pub fn for_id(root: &Path, scan: &Scan, id: &str, full: bool) -> LawMeta {
 
 /// The metadata of each of `ids`, without the history counts, from one scan and one walk of
 /// the history.
-pub fn for_ids(root: &Path, scan: &Scan, ids: &[&str]) -> BTreeMap<String, LawMeta> {
+pub fn for_ids(root: &Path, tree: &Path, scan: &Scan, ids: &[&str]) -> BTreeMap<String, LawMeta> {
     let mut declared = declared(root, ids);
-    let mut markers = current_markers(root, scan);
+    let mut markers = current_markers(tree, scan);
     ids.iter()
         .map(|id| {
             let (declared_on, age) = declared.remove(*id).unwrap_or_default();
@@ -90,7 +91,7 @@ fn declared_in(
     ids: &[&str],
     history: impl FnOnce() -> Option<String>,
 ) -> BTreeMap<String, Declared> {
-    // § c5watr20f@hnfj7
+    // § c5watr20f@08f4d
     let mut found = BTreeMap::new();
     if ids.is_empty() {
         return found;
@@ -126,14 +127,14 @@ fn declared_in(
 /// The age of each draft: the date and age of the earliest commit that adds its head or its
 /// item line as the tree writes it, `None` for a line no commit adds. `None` outside git.
 pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Option<Declared>>> {
-    // § pxmeee9ra.f@z7y0c
+    // § pxmeee9ra.f@01ny5
     let mut notes: BTreeMap<&Path, String> = BTreeMap::new();
     let lines: Vec<String> = drafts
         .iter()
         .map(|draft| {
             let loc = draft.loc();
             let text = notes.entry(loc.path.as_path()).or_insert_with(|| {
-                std::fs::read_to_string(root.join(&loc.path)).unwrap_or_default()
+                crate::side::read_to_string(root.join(&loc.path)).unwrap_or_default()
             });
             text.lines()
                 .nth(loc.line.saturating_sub(1))
@@ -163,7 +164,7 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
         .ok()?;
         Some(declared_in(&needles, || Some(history)))
     };
-    // § faq86xmas.j@ej80z
+    // § faq86xmas.j@rpak8
     let found = match head_commit(root) {
         Some(head) => crate::cache::memo(root, &head, &("draft commits", &needles), walk),
         None => walk(),
@@ -189,7 +190,7 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
 /// The commit `HEAD` names in the repository of `root`, none before the first commit or outside
 /// git.
 fn head_commit(root: &Path) -> Option<String> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["rev-parse", "--verify", "-q", "HEAD"])
         .output()
         .ok()?;
@@ -208,7 +209,7 @@ fn commit_ages<'a>(
     if commits.is_empty() {
         return Some(BTreeMap::new());
     }
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["log", "--no-walk=unsorted", "--format=%H%x09%ar"])
         .args(&commits)
         .output()
@@ -244,7 +245,7 @@ pub fn log_records(out: &str) -> impl Iterator<Item = &str> {
 }
 
 pub fn patch_walk(root: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args([
             "-c",
             "core.quotePath=false",
@@ -272,13 +273,14 @@ pub fn patch_walk(root: &Path, args: &[&str]) -> anyhow::Result<String> {
 /// The markers of each id by surface: a file the `docs` list matches, or code the `code` list
 /// matches outside Markdown. A marker on neither surface pays no duty and counts in neither.
 fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
-    // § c5watr20f.a@kqc7k
+    // § c5watr20f.a@jkjff
     let policy = crate::policy::ProjectPolicy::from_root(root)
         .expect("the block parsed when the scan was read");
     let project = crate::walk::Project::at(root).expect("the block parsed when the scan was read");
     let mut out: BTreeMap<String, MarkerCounts> = BTreeMap::new();
     for ptr in &scan.pointers {
-        if ptr.kind != PointerKind::Implements {
+        // A qualified marker names a law of another project, even under the same id.
+        if ptr.kind != PointerKind::Implements || ptr.project.is_some() {
             continue;
         }
         let Target::Stable { id, .. } = &ptr.target else {
@@ -302,14 +304,14 @@ fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
 
 /// The distinct files of the project's own walk whose history ever changed the id.
 fn past_marker_paths(root: &Path, id: &str) -> usize {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args([
             "log",
             "-S",
             id,
             "--name-only",
             "--relative",
-            "--pretty=format:",
+            "--pretty=format:%x01%H %P",
             "--",
             ".",
         ])
@@ -320,16 +322,31 @@ fn past_marker_paths(root: &Path, id: &str) -> usize {
     if !out.status.success() {
         return 0;
     }
-    let Ok(project) = walk::Project::at(root) else {
-        return 0;
-    };
+    // § f46qcnawn.g@ts7kg
+    // A path a commit changed is read under the block of the commit, or of its parent when it
+    // left the commit's tree.
+    let mut sides: Vec<std::sync::Arc<walk::Project>> = Vec::new();
     let mut paths = BTreeSet::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
-        let rel = Path::new(line.trim());
-        if rel.as_os_str().is_empty() || project.is_note(rel) || !walk::walks_to(&project, rel) {
+        if let Some(head) = line.strip_prefix('\u{1}') {
+            let Ok(read) = head
+                .split_whitespace()
+                .take(2)
+                .map(|sha| walk::Project::at_commit(root, sha))
+                .collect::<anyhow::Result<Vec<_>>>()
+            else {
+                return 0;
+            };
+            sides = read;
             continue;
         }
-        paths.insert(rel.to_path_buf());
+        let rel = Path::new(line.trim());
+        let walked = sides
+            .iter()
+            .any(|project| !project.is_note(rel) && walk::walks_to(project, rel));
+        if !rel.as_os_str().is_empty() && walked {
+            paths.insert(rel.to_path_buf());
+        }
     }
     paths.len()
 }
@@ -385,11 +402,11 @@ pub(crate) mod tests {
         let id = "abcdefgh1";
         notes_tree(root, id);
         let scan = crate::parse::scan_root(root).unwrap();
-        let meta = for_id(root, &scan, id, true);
+        let meta = for_id(root, root, &scan, id, true);
         assert_eq!(meta.declared_on.as_deref(), Some("2026-01-02"));
         assert_eq!((meta.markers.code, meta.markers.doc), (1, 1));
         assert_eq!(meta.past_paths, 2);
-        let bulk = for_ids(root, &scan, &[id, "abcdefgh2"]);
+        let bulk = for_ids(root, root, &scan, &[id, "abcdefgh2"]);
         assert_eq!(bulk[id].declared_on.as_deref(), Some("2026-01-02"));
         assert_eq!((bulk[id].markers.code, bulk[id].markers.doc), (1, 1));
         assert!(bulk["abcdefgh2"].declared_on.is_none());
@@ -407,7 +424,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let scan = crate::parse::scan_root(root).unwrap();
-        let meta = for_ids(root, &scan, &[id]);
+        let meta = for_ids(root, root, &scan, &[id]);
         assert_eq!((meta[id].markers.code, meta[id].markers.doc), (1, 0));
     }
 
@@ -467,7 +484,7 @@ pub(crate) mod tests {
         .unwrap();
         commit(root, "2026-03-05T12:00:00Z", "a cite");
         let scan = Scan::default();
-        let meta = for_ids(root, &scan, &[id]);
+        let meta = for_ids(root, root, &scan, &[id]);
         assert_eq!(meta[id].declared_on.as_deref(), Some("2026-01-05"));
     }
 }

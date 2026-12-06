@@ -29,36 +29,40 @@ struct Step {
     time: i64,
 }
 
-pub fn run(root: &Path, id: &str, verbose: bool) -> Result<()> {
-    // § s4rc762ft.a@xnnbm
+/// The log of the law `id` of the project at `root`, its current law read from `head`, the
+/// project as `HEAD` holds it, `None` when `HEAD` holds none.
+pub fn run(root: &Path, head: Option<&Path>, id: &str, verbose: bool) -> Result<()> {
+    // § s4rc762ft.a@s6rsy
     if id.len() != 9 {
         bail!("log expects a 9-character law id");
     }
-    // § n71fgy5xw.a@95dnq
-    let id = &crate::hash::normalise_id(id);
-    // § end n71fgy5xw.a
-    ensure_git(root)?;
-    let scan = parse::scan_root(root)?;
-    // § s4rc762ft.b@ahb3g
+    let scan = match head {
+        Some(head) => parse::scan_root(head)?,
+        None => parse::Scan::default(),
+    };
+    let tree = head.unwrap_or(root);
+    // § s4rc762ft.b@t703e
     // An alias anchor names the law that keeps it, so its log is that law's.
     let current_law = scan
         .laws
         .iter()
         .find(|law| law.id == *id || law.aliases.iter().any(|alias| alias == id));
-    let id = current_law.map_or(id.as_str(), |law| law.id.as_str());
+    let id = current_law.map_or(id, |law| law.id.as_str());
     // § end s4rc762ft.b
     let git = History::new(root);
     let family = expand_family(&git, id)?;
     let steps = collect_steps(&git, &family, verbose)?;
     if current_law.is_none() && steps.is_empty() {
-        bail!("no law `{id}` in the tree or in its git history: check the id with `silcrow list`");
+        bail!(
+            "no law `{id}` in `HEAD` or in its history: `log` reads commits alone, so a law the worktree holds and no commit does has no log yet. Check the id with `silcrow list`."
+        );
     }
     let current = current_law
         .map(|law| law.name.as_str())
         .unwrap_or("(unknown law)");
     println!("[{id}] {current}");
     if let Some(law) = current_law {
-        // § pxmeee9ra.e@0x441
+        // § pxmeee9ra.e@8x722
         let drafts: Vec<String> =
             std::iter::once((law.draft, law.id.clone()))
                 .chain(law.clauses.iter().filter(|c| !c.struck).filter_map(|c| {
@@ -79,7 +83,7 @@ pub fn run(root: &Path, id: &str, verbose: bool) -> Result<()> {
     }
     // Each reads a different walk of the history, so they wait on git side by side.
     let (meta, rewrites) = std::thread::scope(|s| {
-        let meta = s.spawn(|| crate::meta::for_id(root, &scan, id, false));
+        let meta = s.spawn(|| crate::meta::for_id(root, tree, &scan, id, false));
         let rewrites = rewrites_in(&git, id);
         let meta = meta
             .join()
@@ -119,7 +123,7 @@ pub fn run(root: &Path, id: &str, verbose: bool) -> Result<()> {
 }
 
 fn render_step(step: &Step) -> String {
-    // § s4rc762ft@9sysz
+    // § s4rc762ft@5kf9r
     let kind = match step.kind {
         StepKind::Declare => "declare",
         StepKind::Accept => "accept",
@@ -143,7 +147,7 @@ pub struct Rewrites {
 }
 
 fn render_repin(repin: &Repin) -> String {
-    // § s4rc762ft.b@g920f
+    // § s4rc762ft.b@yjdgh
     format!(
         "  re-pin  {}  {}, {}  {}\n",
         repin.sha,
@@ -158,7 +162,7 @@ pub fn rewrite_counts(root: &Path, id: &str) -> Result<Rewrites> {
 }
 
 fn rewrites_in(git: &History<'_>, id: &str) -> Result<Rewrites> {
-    // § s4rc762ft.a@c1d25
+    // § s4rc762ft.a@6vwda
     let family = expand_family(git, id)?;
     let (steps, digests) = std::thread::scope(|s| {
         let digests = crate::par::spawn(s, || digest_changes(git.root, &family));
@@ -200,7 +204,7 @@ pub struct Repin {
 /// grain: the re-pins, oldest first, and the full hashes of those where the scheme changed,
 /// which are remints.
 fn digest_changes(root: &Path, family: &BTreeSet<String>) -> Result<(Vec<Repin>, Vec<String>)> {
-    // § s4rc762ft.b@gqwr2
+    // § s4rc762ft.b@whgay
     let mut repins: BTreeMap<String, (i64, Repin)> = BTreeMap::new();
     let mut remints = BTreeSet::new();
     for id in family {
@@ -233,7 +237,7 @@ type TimedRepin = (i64, String, Repin);
 /// The re-pins of the markers of one id, each with its commit time and full hash, and the
 /// full hashes of the remints.
 fn id_digest_changes(root: &Path, id: &str) -> Result<(Vec<TimedRepin>, Vec<String>)> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args([
             "-c",
             "core.quotePath=false",
@@ -411,7 +415,7 @@ pub fn hunk_starts(range: &str) -> Result<[usize; 2]> {
 
 /// The text of `path` at `rev`, the path read from the top of the repository.
 fn show(root: &Path, rev: &str, path: &str) -> Result<String> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["cat-file", "blob", &format!("{rev}:{path}")])
         .output()?;
     if !out.status.success() {
@@ -427,19 +431,21 @@ fn show(root: &Path, rev: &str, path: &str) -> Result<String> {
 /// the block of the project at `root` records, and nothing but minted tokens and that scheme.
 /// Both are read from the trees, which every merge of the commit carries whole.
 pub fn is_scheme_remint(root: &Path, commit: &str) -> Result<bool> {
-    // § d1bc2zca5.f@h5cjn
+    // § d1bc2zca5.f@7e9ka
     let parent = format!("{commit}^1");
-    let born = crate::workspace::git(root)
+    let born = crate::git::git(root)
         .args(["rev-parse", "--verify", "--quiet", &parent])
         .output()?;
     if !born.status.success() {
         return Ok(false);
     }
+    // § s4rc762ft.b@ahw5h
     let after = crate::scheme::recorded_at(root, commit)?;
     if after.is_none() || crate::scheme::recorded_at(root, &parent)? == after {
         return Ok(false);
     }
     moves_only_tokens(root, &parent, commit)
+    // § end s4rc762ft.b
 }
 
 /// Whether the patch `diff` moves only minted tokens: every line it removes reads as a line it
@@ -491,8 +497,8 @@ fn only_minted_tokens(diff: &str) -> bool {
 /// Whether `commit` changes nothing against `parent` but digests, ids, alias anchors and the
 /// scheme a block records, as a scheme remint does.
 fn moves_only_tokens(root: &Path, parent: &str, commit: &str) -> Result<bool> {
-    // § s4rc762ft.b@pq2g1
-    let out = crate::workspace::git(root)
+    // § s4rc762ft.b@fzx0j
+    let out = crate::git::git(root)
         .args([
             "diff",
             "--no-color",
@@ -514,7 +520,7 @@ fn moves_only_tokens(root: &Path, parent: &str, commit: &str) -> Result<bool> {
 
 /// Lightweight pickaxe probe: true when `git log -S` finds any commit (including scheme remints).
 pub fn can_trace(root: &Path, id: &str) -> Result<bool> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["log", "-S", id, "--format=%H", "-1", "--", "."])
         .output()?;
     if !out.status.success() {
@@ -529,7 +535,7 @@ pub fn genealogy_check(
     ids: &[String],
     existed_before: &BTreeSet<String>,
 ) -> (Vec<String>, Vec<String>) {
-    // § s4rc762ft.d@jmmxx
+    // § s4rc762ft.d@kz5w5
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     for id in ids {
@@ -548,7 +554,7 @@ pub fn genealogy_check(
 }
 
 fn expand_family(git: &History<'_>, start: &str) -> Result<BTreeSet<String>> {
-    // § s4rc762ft.a@j02ay
+    // § s4rc762ft.a@d3yy7
     let mut family = BTreeSet::from([start.to_string()]);
     let mut changed = true;
     while changed {
@@ -568,7 +574,7 @@ fn expand_family(git: &History<'_>, start: &str) -> Result<BTreeSet<String>> {
 }
 
 fn accept_pairs(git: &History<'_>, id: &str) -> Result<Vec<(String, String)>> {
-    // § s4rc762ft.a@fc300
+    // § s4rc762ft.a@c8shg
     let mut pairs = Vec::new();
     for hit in pickaxe_commits(git, id, true)? {
         let commit = hit.hash;
@@ -594,7 +600,7 @@ fn collect_steps(git: &History<'_>, family: &BTreeSet<String>, verbose: bool) ->
 
     let mut steps = Vec::new();
     for (hash, hit) in by_commit {
-        // § s4rc762ft.c@gnk5m
+        // § s4rc762ft.c@dysqr
         let diff = git_show_decisions(git, &hash)?;
         let step = if hit.remint {
             remint_step_from_diff(&diff, family, &hit.author, &hit.date)
@@ -638,7 +644,7 @@ fn remint_step_from_diff(
 }
 
 fn step_from_diff(diff: &str, family: &BTreeSet<String>, author: &str, date: &str) -> Option<Step> {
-    // § s4rc762ft@gqm9g
+    // § s4rc762ft@y2h9x
     for id in family {
         if struck_in(diff, '+', id) && !struck_in(diff, '-', id) {
             return Some(Step {
@@ -790,6 +796,23 @@ pub fn pairs_in_diff(diff: &str) -> Vec<(String, String)> {
         }
     }
     flush(&mut hunk_minus, &mut hunk_plus);
+    // A remint leaves the old id as an alias anchor of the new head, so a head that gains the
+    // anchor of a head the diff removes is its successor, even in another note.
+    for line in diff
+        .lines()
+        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+    {
+        if let Some((new, _)) = head_in(line[1..].trim()) {
+            for old in crate::hash::aliases_in(&line[1..]) {
+                if old != new
+                    && removed.contains(&old)
+                    && !pairs.contains(&(old.clone(), new.clone()))
+                {
+                    pairs.push((old, new.clone()));
+                }
+            }
+        }
+    }
     pairs.retain(|(old, new)| !added.contains(old) && !removed.contains(new));
     pairs
 }
@@ -847,12 +870,12 @@ struct PickaxeHit {
 /// The commits that change the count of `id` in the project, and those that edit a line of
 /// its decision notes holding it, which a strike does without changing the count.
 fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<PickaxeHit>> {
-    // § s4rc762ft@1ar4f
+    // § s4rc762ft@qgwqc
     let decisions = decisions_paths(git.root)?.join("\n");
     let mut entries = Vec::new();
     for (pickaxe, paths) in [("-S", "."), ("-G", decisions.as_str())] {
         let out = git.read((pickaxe, id, paths), |root| {
-            let out = crate::workspace::git(root)
+            let out = crate::git::git(root)
                 .args([
                     "log",
                     pickaxe,
@@ -872,7 +895,7 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         })?;
         for line in out.lines() {
-            // § d1bc2zca5.f@nbm50
+            // § d1bc2zca5.f@c0xhr
             if line.is_empty() {
                 continue;
             }
@@ -880,7 +903,7 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
             if parts.len() < 5 {
                 continue;
             }
-            // § s4rc762ft.c@kvp49
+            // § s4rc762ft.c@ays7x
             let remint = is_scheme_remint(git.root, parts[0])?;
             if !verbose && remint {
                 continue;
@@ -901,26 +924,62 @@ fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<Pic
 }
 
 /// The directories under which the decision notes of the project at `root` lie, relative to
-/// it, as pathspecs.
+/// it, as pathspecs: those of the worktree's block and of every block its history committed, so
+/// a note read under the block of its commit is never left out.
 fn decisions_paths(root: &Path) -> Result<Vec<String>> {
-    let project = crate::walk::Project::at(root)?;
-    Ok(project
-        .notes
-        .roots()
+    // § f46qcnawn.g@3xeh4
+    let mut roots = Vec::new();
+    // Each commit that changed the block, and each first commit, read before any block was.
+    let out = crate::git::git(root)
+        .args(["log", "--format=%H", "--", "AGENTS.md"])
+        .output()?;
+    let first = crate::git::git(root)
+        .args(["rev-list", "--max-parents=0", "HEAD"])
+        .output()?;
+    if !out.status.success() {
+        bail!(
+            "git log of AGENTS.md failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    if !first.status.success() {
+        bail!(
+            "git rev-list of the first commits failed: {}",
+            String::from_utf8_lossy(&first.stderr).trim()
+        );
+    }
+    let commits = [out.stdout, first.stdout].concat();
+    for sha in String::from_utf8_lossy(&commits).lines() {
+        roots.extend(crate::walk::Project::at_commit(root, sha)?.notes.roots());
+    }
+    let mut paths: Vec<String> = roots
         .iter()
         .map(|dir| match dir.to_string_lossy().replace('\\', "/") {
             dir if dir.is_empty() => ".".to_string(),
             dir => dir,
         })
-        .collect())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
 }
 
-/// The patch `commit` makes to the decision notes of the project, a file the `notes` list
-/// does not match left out.
+/// The patch `commit` makes to the decision notes of the project, each side read under the
+/// block it holds, a file its `notes` list does not match left out.
 fn git_show_decisions(git: &History<'_>, commit: &str) -> Result<String> {
     git.read(("show", commit, ""), |root| {
-        let project = crate::walk::Project::at(root)?;
-        let out = crate::workspace::git(root)
+        let parent = crate::git::git(root)
+            .args(["rev-parse", "--verify", "-q", &format!("{commit}^")])
+            .output()?;
+        let parent = String::from_utf8_lossy(&parent.stdout).trim().to_string();
+        let projects = [
+            match parent.is_empty() {
+                true => None,
+                false => Some(crate::walk::Project::at_commit(root, &parent)?),
+            },
+            Some(crate::walk::Project::at_commit(root, commit)?),
+        ];
+        let out = crate::git::git(root)
             .args(["show", "--relative", commit, "-U0", "--"])
             .args(decisions_paths(root)?)
             .output()?;
@@ -928,22 +987,39 @@ fn git_show_decisions(git: &History<'_>, commit: &str) -> Result<String> {
             return Ok(String::new());
         }
         // A marked head reads as its law: adding or dropping a `?` or a `!` is no step of the lineage.
-        let patch = notes_patch(&project, &String::from_utf8_lossy(&out.stdout));
+        let patch = notes_patch(&projects, &String::from_utf8_lossy(&out.stdout));
         Ok(parse::plain_heads(&patch))
     })
 }
 
-/// The file sections of `patch` whose old or new path is a decision note of `project`.
-fn notes_patch(project: &crate::walk::Project, patch: &str) -> String {
+/// The file sections of `patch` whose old path is a decision note of the first of `projects`,
+/// or whose new path is one of the second.
+fn notes_patch(
+    projects: &[Option<std::sync::Arc<crate::walk::Project>>; 2],
+    patch: &str,
+) -> String {
     let mut out = String::new();
     // The commit header before the first file section is kept.
     let mut keep = true;
     for line in patch.split_inclusive('\n') {
         if let Some(paths) = line.strip_prefix("diff --git ") {
+            let note = |side: usize, rel: &str| {
+                let rel = Path::new(rel.trim_matches('"'));
+                projects[side]
+                    .as_ref()
+                    .is_some_and(|project| project.owns(rel) && project.is_note(rel))
+            };
+            // A path may hold spaces, so the header splits wherever ` b/` could start its second
+            // path.
+            let paths = paths.trim_end_matches('\n').trim_start_matches('"');
             keep = paths
-                .split_whitespace()
-                .filter_map(|p| p.strip_prefix("a/").or_else(|| p.strip_prefix("b/")))
-                .any(|rel| project.is_note(Path::new(rel)));
+                .match_indices(" b/")
+                .chain(paths.match_indices(" \"b/"))
+                .any(|(at, sep)| {
+                    let old = paths[..at].strip_prefix("a/");
+                    let new = &paths[at + sep.len()..];
+                    old.is_some_and(|old| note(0, old)) || note(1, new)
+                });
         }
         if keep {
             out.push_str(line);
@@ -980,16 +1056,6 @@ impl<'a> History<'a> {
         self.read.borrow_mut().insert(key, out.clone());
         Ok(out)
     }
-}
-
-fn ensure_git(root: &Path) -> Result<()> {
-    let out = crate::workspace::git(root)
-        .args(["rev-parse", "--is-inside-work-tree"])
-        .output()?;
-    if !out.status.success() {
-        bail!("silcrow log needs a git repository");
-    }
-    crate::published::require_history(root)
 }
 
 #[cfg(test)]
@@ -1210,7 +1276,7 @@ mod tests {
         crate::meta::tests::notes_tree(root, id);
         let note = root.join(crate::meta::tests::NOTE);
         let sentence = crate::meta::tests::SENTENCE;
-        let text = std::fs::read_to_string(&note).unwrap();
+        let text = crate::side::read_to_string(&note).unwrap();
         std::fs::write(&note, text.replace(sentence, &format!("~~{sentence}~~"))).unwrap();
         crate::meta::tests::commit(root, "2026-01-14T12:00:00Z", "strike");
         let steps = collect_steps(

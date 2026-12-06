@@ -55,7 +55,7 @@ macro_rules! lang {
     };
 }
 
-// § k6rfj5k37.b@sjhd6
+// § k6rfj5k37.b@rvh26
 lang! {
     RUST,
     id: "rust",
@@ -78,7 +78,7 @@ lang! {
         "macro_definition",
         "closure_expression",
         "block",
-        // § rr512n5e2.o@12e3k
+        // § rr512n5e2.o@665kw
         "field_initializer",
         "match_arm"
         // § end rr512n5e2.o
@@ -88,7 +88,7 @@ lang! {
 }
 // § end k6rfj5k37.b
 
-// § k6rfj5k37.b@n32k3
+// § k6rfj5k37.b@z161v
 lang! {
     PYTHON,
     id: "python",
@@ -100,7 +100,7 @@ lang! {
 }
 // § end k6rfj5k37.b
 
-// § k6rfj5k37.b@fcyr3
+// § k6rfj5k37.b@1mm8q
 lang! {
     JAVASCRIPT,
     id: "javascript",
@@ -221,7 +221,7 @@ lang! {
     language: tree_sitter_bash::LANGUAGE
 }
 
-// § k6rfj5k37.g@fbpsr
+// § k6rfj5k37.g@khw8c
 lang! {
     YAML,
     id: "yaml",
@@ -343,7 +343,7 @@ lang! {
 }
 // § end k6rfj5k37.g
 
-// § rr512n5e2.a@v1g6j
+// § rr512n5e2.a@b77c1
 lang! {
     MARKDOWN,
     id: "markdown",
@@ -355,7 +355,7 @@ lang! {
 }
 // § end rr512n5e2.a
 
-// § xs2e8kj86.i@1nstn
+// § xs2e8kj86.i@wsahx
 // MDX reads as Markdown, its own entry so the walk reads `{/* */}` as a comment. It stays out
 // of `PINNED`, which lists `.mdx` under Markdown.
 lang! {
@@ -371,7 +371,7 @@ lang! {
 // § end xs2e8kj86.i
 
 pub static PINNED: &[&LangSpec] = &[
-    // § d1bc2zca5.f@hbznc
+    // § d1bc2zca5.f@sfxr7
     &RUST,
     &PYTHON,
     &JAVASCRIPT,
@@ -399,13 +399,13 @@ pub fn lang_for_extension(ext: &str) -> Option<&'static LangSpec> {
 }
 
 pub fn lang_for_path(path: &Path) -> Option<&'static LangSpec> {
-    // § k6rfj5k37.g@rg5hg
-    let name = path.file_name()?.to_str()?.to_ascii_lowercase();
+    // § k6rfj5k37.g@8dv8m
+    let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
     if let Some(lang) = lang_for_name(&name) {
         return Some(lang);
     }
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    // § k6rfj5k37.h@qprnt
+    let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    // § k6rfj5k37.h@cgmm9
     let templates = path
         .parent()
         .is_some_and(|dir| dir.components().any(|c| c.as_os_str() == "templates"));
@@ -514,12 +514,12 @@ pub fn marker_extents(
             continue;
         }
         if let Some(&end_idx) = ends.pairs.get(&idx) {
-            // § rr512n5e2@y70g7
+            // § rr512n5e2@40wr0
             out.insert(idx, explicit_span(source, idx, end_idx));
             continue;
         }
         if let Some(span) = span_range(lang, source, tree, idx + 1) {
-            out.insert(idx, span);
+            out.insert(idx, within_stretch(source, ends, idx, span));
         }
     }
     out
@@ -542,7 +542,7 @@ pub fn literal_lines(lang: &LangSpec, source: &str, tree: &Tree) -> Vec<bool> {
 /// The 0-based lines of a markdown text inside an indented code block, as CommonMark reads it:
 /// a line indented four columns is code only where no paragraph or list item continues.
 pub fn indented_code_lines(source: &str) -> Vec<usize> {
-    // § xs2e8kj86.a@fs9br
+    // § xs2e8kj86.a@bde0c
     if !source.contains("    ") && !source.contains('\t') {
         return Vec::new();
     }
@@ -691,10 +691,10 @@ fn shape_with(
     names: &dyn Fn(usize) -> Option<String>,
     callee: bool,
 ) -> String {
-    // § jncrstyg1.f@jr24w
+    // § jncrstyg1.f@0vzj5
     // Bash has no type syntax, and its variables are dynamically scoped, so a rename
     // reaches every callee: no leaf of a Bash span is a local name.
-    // § k6rfj5k37.d@qg2s0
+    // § k6rfj5k37.d@m28ew
     let mode = if lang.id == "bash" {
         WalkMode::Complete
     } else if callee {
@@ -718,7 +718,7 @@ fn shape_with(
     let locals = match mode {
         WalkMode::Complete => HashMap::new(),
         WalkMode::Shape | WalkMode::Callee => {
-            // § kv22y3ap6.g@ctavr
+            // § kv22y3ap6.g@6vrz8
             let binders: Vec<Range<'_>> = around
                 .unit
                 .map(|(s, e)| (s, e, &[][..]))
@@ -743,14 +743,14 @@ fn shape_with(
         serialize_range(lang, source, tree, (*s, *e), (punch, false), mode, &locals)
     };
     let mut out = String::new();
-    // § one kv22y3ap6.j@3mw6t
+    // § one kv22y3ap6.j@8vt76
     if lang.id == "yaml" {
         for step in yaml_path(lang, source, tree, (start, end)) {
             out.push_str(&step);
             out.push('\n');
         }
     }
-    // § one kv22y3ap6.jc@yqr1v
+    // § one kv22y3ap6.jc@q6tn4
     if let Some((s, e)) = section_header(lang, tree, (start, end)) {
         let header = serialize_range(
             lang,
@@ -821,7 +821,7 @@ pub fn yaml_duplicate_keys(
     tree: &Tree,
     extents: impl Iterator<Item = (usize, usize)>,
 ) -> Vec<(usize, usize, String)> {
-    // § d1bc2zca5.g@szt9j
+    // § d1bc2zca5.g@k701d
     let mapping = |n: &Node<'_>| matches!(n.kind(), "block_mapping" | "flow_mapping");
     let mut mappings: Vec<Node<'_>> = Vec::new();
     for (start, end) in extents {
@@ -899,7 +899,7 @@ fn yaml_path(
     tree: &Tree,
     (start, end): (usize, usize),
 ) -> Vec<String> {
-    // § kv22y3ap6.j@k1paq
+    // § kv22y3ap6.j@qf5vf
     let read = |node: Node<'_>| {
         serialize_range(
             lang,
@@ -1023,7 +1023,7 @@ fn section_header(
     tree: &Tree,
     (start, end): (usize, usize),
 ) -> Option<(usize, usize)> {
-    // § kv22y3ap6.jc@5kxjy
+    // § kv22y3ap6.jc@anjxz
     let (kinds, close): (&[&str], &[&str]) = match lang.id {
         "toml" => (&["table", "table_array_element"], &["]", "]]"]),
         "ini" => (&["section"], &["section_name"]),
@@ -1109,7 +1109,7 @@ pub fn parse_error_line(tree: &Tree, start: usize, end: usize) -> Option<usize> 
 /// swallow the code after it, which then reads as text. An error closed inside another item
 /// hides nothing the extent reads, so a grammar gap there leaves it hashable.
 pub fn hiding_error_line(source: &str, tree: &Tree, start: usize, end: usize) -> Option<usize> {
-    // § d1bc2zca5.c@q9ttx
+    // § d1bc2zca5.c@0e7hd
     let root = tree.root_node();
     if !root.has_error() {
         return None;
@@ -1133,7 +1133,7 @@ pub fn hiding_error_line(source: &str, tree: &Tree, start: usize, end: usize) ->
 /// its byte range and the 1-based line of that error: a declaration there may read as no
 /// declaration. The whole item is kept, since a missing token holds no byte of what it swallowed.
 pub fn swallowing_items(source: &str, tree: &Tree) -> Vec<(usize, usize, usize)> {
-    // § d1bc2zca5.c@d8vda
+    // § d1bc2zca5.c@amf7w
     let root = tree.root_node();
     if !root.has_error() {
         return Vec::new();
@@ -1210,7 +1210,7 @@ fn swallows(source: &str, item: Node<'_>, node: Node<'_>) -> bool {
 /// Whether the line `text` opens is a git merge conflict marker, which starts no declaration:
 /// seven `<`, `|` or `>` then a space or its end, or seven `=` alone.
 pub fn is_conflict_marker(text: &str) -> bool {
-    // § fcknw57x1.e@x3ty8
+    // § fcknw57x1.e@ade16
     let line = text.split('\n').next().unwrap_or_default();
     let line = line.strip_suffix('\r').unwrap_or(line);
     let labelled = |marker: &str| {
@@ -1232,7 +1232,7 @@ pub fn span_is_empty(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> bool {
-    // § rr512n5e2.d@zznp4
+    // § rr512n5e2.d@vs1bv
     fn holds(
         lang: &LangSpec,
         source: &str,
@@ -1295,7 +1295,7 @@ pub fn only_called_names(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Option<Vec<String>> {
-    // § rr512n5e2.g@grkab
+    // § rr512n5e2.g@ahb12
     fn statements<'t>(
         lang: &LangSpec,
         node: Node<'t>,
@@ -1435,13 +1435,34 @@ pub fn span_bytes(
     let idx = marker_line.checked_sub(1)?;
     let tree = parse(lang, source);
     let unmarked = crate::span::unmarked_lines(path, source, tree.as_ref());
-    if let Some(&end_idx) = crate::marker::explicit_ends_in(&unmarked, source)
-        .pairs
-        .get(&idx)
-    {
+    let ends = crate::marker::explicit_ends_in(&unmarked, source);
+    if let Some(&end_idx) = ends.pairs.get(&idx) {
         return Some(explicit_span(source, idx, end_idx));
     }
-    span_range(lang, source, &tree?, marker_line)
+    let span = span_range(lang, source, &tree?, marker_line)?;
+    Some(within_stretch(source, &ends, idx, span))
+}
+
+/// The span of the marker on 0-based line `idx`, `span` its grouping construct: a `§ end`
+/// stretch of another address that holds the marker is a grouping construct too, so a construct
+/// that reaches past the innermost such stretch gives way to it.
+fn within_stretch(
+    source: &str,
+    ends: &crate::marker::Ends,
+    idx: usize,
+    span: (usize, usize),
+) -> (usize, usize) {
+    // § rr512n5e2.s@8bbvw
+    let stretch = ends
+        .pairs
+        .iter()
+        .filter(|&(&from, &to)| from < idx && idx < to)
+        .max_by_key(|&(&from, _)| from)
+        .map(|(&from, &to)| explicit_span(source, from, to));
+    match stretch {
+        Some(stretch) if span.0 < stretch.0 || span.1 > stretch.1 => stretch,
+        _ => span,
+    }
 }
 
 /// How many statements or members of the construct that holds the marker on 1-based
@@ -1456,7 +1477,7 @@ pub fn code_above(
     marker_line: usize,
     cut: &[(usize, usize)],
 ) -> usize {
-    // § rr512n5e2.p@emxnj
+    // § rr512n5e2.p@qb8jg
     let line = source.lines().nth(marker_line - 1).unwrap_or_default();
     if crate::marker::is_one(line)
         || line.trim_start().starts_with("{/*")
@@ -1499,7 +1520,7 @@ pub fn code_above(
 
 /// A Python string statement that opens its module, class or function body.
 fn is_docstring(lang: &LangSpec, node: Node<'_>) -> bool {
-    // § rr512n5e2.pa@9785f
+    // § rr512n5e2.pa@rve9w
     lang.id == "python"
         && node.kind() == "expression_statement"
         && node.named_child_count() == 1
@@ -1518,7 +1539,7 @@ pub fn construct_below(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, Option<usize>)> {
-    // § rr512n5e2.e@sfzmw
+    // § rr512n5e2.e@tgbrt
     let comment = node_on_line(lang, source, tree, marker_line)?;
     let mut next = comment.next_named_sibling();
     while let Some(n) = next.filter(|n| (lang.skip_kind)(n.kind())) {
@@ -1552,7 +1573,7 @@ pub fn construct_below(
 /// An assignment or a constant outside every span: a statement that binds a name and holds
 /// no body of its own.
 fn binds_a_name(lang: &LangSpec, node: Node<'_>) -> bool {
-    // § rr512n5e2.e@pqwqk
+    // § rr512n5e2.e@5kk2d
     let first = node.named_child(0).map(|c| c.kind()).unwrap_or("");
     match (lang.id, node.kind()) {
         ("rust", kind) => matches!(kind, "const_item" | "static_item"),
@@ -1596,14 +1617,14 @@ fn span_range(
             return Some(document);
         }
     }
-    // § one rr512n5e2.m@cr7xq
+    // § one rr512n5e2.m@vbrbb
     if crate::marker::is_one(line)
         || spans_below(lang)
         || in_kcl_config(lang, source, tree, marker_line)
     {
         return one_span(lang, source, tree, marker_line);
     }
-    // § rr512n5e2.k@p9qrc
+    // § rr512n5e2.k@aem49
     if matches!(lang.id, "tsx" | "javascript") && line.trim_start().starts_with("{/*") {
         return one_span(lang, source, tree, marker_line);
     }
@@ -1627,7 +1648,7 @@ fn macro_entry(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<Option<(usize, usize)>> {
-    // § rr512n5e2.n@9qbjz
+    // § rr512n5e2.n@w6e2q
     if lang.id != "rust" {
         return None;
     }
@@ -1664,7 +1685,7 @@ fn yaml_document(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.q@nat26
+    // § rr512n5e2.q@x5y8e
     let (start, _) = one_span(lang, source, tree, marker_line)?;
     let mut pair = tree.root_node().descendant_for_byte_range(start, start)?;
     while pair.kind() != "block_mapping_pair" || pair.start_byte() != start {
@@ -1711,7 +1732,7 @@ fn define_bodies(source: &str) -> Vec<(usize, usize)> {
 /// through its matching `end`, the `if`, `range`, `with`, `define` and `block` actions between
 /// them nesting as Go templates nest them.
 fn template_define(source: &str, marker_line: usize) -> Option<(usize, usize)> {
-    // § rr512n5e2.r@0vvak
+    // § rr512n5e2.r@7542y
     let below = line_to_byte(source, marker_line + 1)?;
     let actions = template_actions(source);
     let first = actions.partition_point(|&(start, _)| start < below);
@@ -1752,7 +1773,7 @@ fn action_keyword(source: &str, (start, end): (usize, usize)) -> &str {
 /// Whether the marker on 1-based `marker_line` sits among the entries of a KCL config literal,
 /// `{...}` or `Form {...}`, whose entries are their own grouping constructs.
 fn in_kcl_config(lang: &LangSpec, source: &str, tree: &Tree, marker_line: usize) -> bool {
-    // § rr512n5e2.m@9f0en
+    // § rr512n5e2.m@8qym6
     if lang.id != "kcl" {
         return false;
     }
@@ -1780,7 +1801,7 @@ fn top_function(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.l@zn8b6
+    // § rr512n5e2.l@6q1wm
     let (start, end) = one_span(lang, source, tree, marker_line)?;
     let mut node = tree
         .root_node()
@@ -1825,7 +1846,7 @@ fn top_function(
 /// a statement of a body, a field, an argument, a match arm or case clause, an enum variant,
 /// an object or dict entry, a class member, an element of a document.
 fn holds_members(lang: &LangSpec, kind: &str) -> bool {
-    // § rr512n5e2.i@b1bqj
+    // § rr512n5e2.i@cbcsa
     match lang.id {
         "rust" => matches!(
             kind,
@@ -1871,7 +1892,7 @@ fn holds_members(lang: &LangSpec, kind: &str) -> bool {
         "dockerfile" => kind == "source_file",
         "prisma" => matches!(kind, "program" | "statement_block" | "enum_block"),
         "jsonc" => matches!(kind, "object" | "array"),
-        // § one rr512n5e2.ia@bq8ej
+        // § one rr512n5e2.ia@e3zmg
         "toml" => matches!(kind, "document" | "table" | "table_array_element"),
         "ini" => matches!(kind, "document" | "section"),
         "kcl" => matches!(kind, "module" | "block" | "check_stmt" | "config_entries"),
@@ -1894,7 +1915,7 @@ fn one_span(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.h@rpajs
+    // § rr512n5e2.h@4kgtq
     let at = line_to_byte(source, marker_line)?;
     let at = at + (source[at..].len() - source[at..].trim_start().len());
     let mut comment = tree.root_node().descendant_for_byte_range(at, at + 1)?;
@@ -1935,7 +1956,7 @@ fn one_span(
     }
     let mut next = comment.next_named_sibling();
     let mut first = None;
-    // § rr512n5e2.k@145jp
+    // § rr512n5e2.k@54hyz
     let blank_text = |n: Node<'_>| {
         n.kind() == "jsx_text"
             && n.utf8_text(source.as_bytes())
@@ -1966,7 +1987,7 @@ fn one_span(
     let ends_construct = match lang.id {
         "markdown" => matches!(node.kind(), "section" | "atx_heading" | "setext_heading"),
         "html" => node.kind() == "end_tag",
-        // § rr512n5e2.k@mrc2c
+        // § rr512n5e2.k@8ad0h
         "tsx" | "javascript" if parent.kind() == "jsx_element" => !matches!(
             node.kind(),
             "jsx_element" | "jsx_self_closing_element" | "jsx_expression"
@@ -1978,7 +1999,7 @@ fn one_span(
         return None;
     }
     let mut end = node.end_byte();
-    // § one rr512n5e2.ia@26p0q
+    // § one rr512n5e2.ia@134gk
     // The first check expression of a KCL `check:` block and its message are two children.
     if lang.id == "kcl" && parent.kind() == "check_stmt" {
         let message = node.next_named_sibling().filter(|m| {
@@ -2025,7 +2046,7 @@ fn is_continuation(lang: &LangSpec, source: &str, node: Node<'_>) -> bool {
 /// Whether the 1-based `line` of a systemd unit lies among the lines a backslash continues:
 /// the last line above it that is not a comment ends with one.
 fn continued(source: &str, line: usize) -> bool {
-    // § k6rfj5k37.i@4abjm
+    // § k6rfj5k37.i@rx38w
     let above: Vec<&str> = source.lines().take(line - 1).map(str::trim).collect();
     above
         .into_iter()
@@ -2112,7 +2133,7 @@ fn yaml_member_end(source: &str, member: Node<'_>) -> usize {
 /// the same or a higher level, or the whole file under no heading. Tree-sitter opens a
 /// `section` for an ATX heading only, so a setext heading is read here as well.
 fn markdown_section(source: &str, tree: &Tree, marker_line: usize) -> Option<(usize, usize)> {
-    // § rr512n5e2.a@yxnzk
+    // § rr512n5e2.a@xded8
     fn headings(node: Node<'_>, out: &mut Vec<(usize, usize)>) {
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
@@ -2188,7 +2209,7 @@ fn parse(lang: &LangSpec, source: &str) -> Option<Tree> {
 /// where the `$` after each such failed base reads `0`, so the number is one token of the same
 /// bytes, which the walk reads from the source as written.
 fn unbase(source: &str, tree: &Tree) -> Option<String> {
-    // § d1bc2zca5.c@2rthg
+    // § d1bc2zca5.c@5mwv8
     let bytes = source.as_bytes();
     let mut shadow: Option<String> = None;
     let mut stack = vec![tree.root_node()];
@@ -2240,7 +2261,7 @@ static RAW_BORROW: LazyLock<regex::Regex> =
 /// reads `rAw`, the same length, so every node keeps its bytes and the walk reads `raw` from
 /// the source as written.
 fn unraw(source: &str) -> Option<String> {
-    // § d1bc2zca5.c@74myd
+    // § d1bc2zca5.c@0azj0
     let mut shadow: Option<String> = None;
     for caps in RAW_BORROW.captures_iter(source) {
         if caps.get(2).is_some() {
@@ -2301,12 +2322,12 @@ fn template_actions(source: &str) -> Vec<(usize, usize)> {
 /// line that opens with a `define` action or the `end` that closes one opens with `--- #`
 /// instead, so each `define` body parses as a document of its own.
 fn untemplate(source: &str) -> Option<String> {
-    // § k6rfj5k37.h@gbyc5
+    // § k6rfj5k37.h@rmkfg
     let actions = template_actions(source);
     if actions.is_empty() {
         return None;
     }
-    // § kv22y3ap6.jb@kfysa
+    // § kv22y3ap6.jb@2gzey
     let opens_document = |at: usize| {
         (at == 0 || source.as_bytes()[at - 1] == b'\n')
             && source.is_char_boundary(at + 5)
@@ -2362,7 +2383,7 @@ fn untemplate(source: &str) -> Option<String> {
 /// source as text of its directive. A comment line among them stays a comment, as systemd
 /// reads it.
 fn uncontinue(source: &str) -> Option<String> {
-    // § k6rfj5k37.i@x31h4
+    // § k6rfj5k37.i@fdkgv
     let mut shadow: Option<String> = None;
     let (mut at, mut continues) = (0, false);
     for line in source.split_inclusive('\n') {
@@ -2385,7 +2406,7 @@ fn uncontinue(source: &str) -> Option<String> {
 /// fails the file. The tree is parsed from a copy where each comma that only whitespace and
 /// comments separate from a closing `}` or `]` is a blank, so every node keeps its bytes.
 fn untrail(source: &str) -> Option<String> {
-    // § k6rfj5k37.a@zk926
+    // § k6rfj5k37.a@3923d
     let bytes = source.as_bytes();
     let mut trailing = Vec::new();
     let mut comma = None;
@@ -2443,7 +2464,7 @@ static TYPED_TAG: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// arguments are blanks of the same length, which the shape erases as it erases every type, so
 /// every node keeps its bytes.
 fn untype_tags(source: &str) -> Option<String> {
-    // § d1bc2zca5.c@7cjb8
+    // § d1bc2zca5.c@dpvb4
     let mut shadow: Option<String> = None;
     for caps in TYPED_TAG.captures_iter(source) {
         let args = caps.get(1).expect("type arguments");
@@ -2482,7 +2503,7 @@ fn span_node<'a>(
     tree: &'a Tree,
     marker_line: usize,
 ) -> Option<Node<'a>> {
-    // § d1bc2zca5.f@ane4r
+    // § d1bc2zca5.f@s4z43
     let mut node = node_on_line(lang, source, tree, marker_line)?;
     if let Some(block) = python_leading_block(lang, node) {
         return Some(block);
@@ -2551,7 +2572,7 @@ fn serialize_range(
     mode: WalkMode,
     locals: &HashMap<usize, String>,
 ) -> String {
-    // § k6rfj5k37.g@mv6qj
+    // § k6rfj5k37.g@n4mg2
     let mut parts = Vec::new();
     let mut walk = Walk {
         lang,
@@ -2618,7 +2639,7 @@ fn keeps_type(parent: &str, field: &str) -> bool {
 /// trait dispatch, so a Rust shape keeps every type and drops only its lifetimes. Python
 /// libraries read annotations at run time, so a Python shape keeps them too.
 fn erases_types(lang: &LangSpec) -> bool {
-    // § k6rfj5k37.b@me5qz
+    // § k6rfj5k37.b@dnpet
     !matches!(lang.id, "rust" | "python" | "kcl")
 }
 
@@ -2647,7 +2668,7 @@ type Step<'a> = (Node<'a>, Option<&'a str>);
 const CLOSE: &str = ".";
 
 fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
-    // § k6rfj5k37.a@x21eq
+    // § k6rfj5k37.a@1c62y
     if node.end_byte() <= walk.start || node.start_byte() >= walk.end {
         return;
     }
@@ -2665,13 +2686,13 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
         walk.out.push(format!("ERROR:{:?}", lf(text)));
         return;
     }
-    // § one k6rfj5k37.i@2qy7f
+    // § one k6rfj5k37.i@h9w39
     if is_continuation(walk.lang, walk.source, node) {
         let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
         walk.out.push(format!("continued:{:?}", lf(text)));
         return;
     }
-    // § k6rfj5k37.h@4c29j
+    // § k6rfj5k37.h@9dx5t
     if walk.lang.template && kind == "comment" && !walk.source[node.start_byte()..].starts_with('#')
     {
         // On a line that opens a document, the comment starts past the `--- ` of its action.
@@ -2811,7 +2832,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
 /// What a leaf writes: its kind, then the number of the local it names, its bytes inside a
 /// literal, or its text with each run of whitespace collapsed.
 fn leaf_token(walk: &Walk<'_>, node: Node<'_>) -> String {
-    // § k6rfj5k37.a@ccgav
+    // § k6rfj5k37.a@e1awc
     let kind = node.kind();
     let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
     if is_string_quote(walk.lang, node) {
@@ -2863,7 +2884,7 @@ fn collapse(text: &str) -> String {
 /// `text` with each CRLF read as LF, as git commits a file under `text` and `eol`, so the line
 /// endings of a checkout never move a pin, in every grammar.
 fn lf(text: &str) -> std::borrow::Cow<'_, str> {
-    // § k6rfj5k37.a@0z1qk
+    // § k6rfj5k37.a@h3v1t
     if !text.contains("\r\n") {
         return text.into();
     }
@@ -2875,7 +2896,7 @@ fn lf(text: &str) -> std::borrow::Cow<'_, str> {
 /// keeps the bytes of its quoted attribute values, and an inline element that keeps its
 /// whitespace keeps the bytes of its text, as the HTML grammar reads them.
 fn prose_text(text: &str) -> String {
-    // § k6rfj5k37.a@b0cag
+    // § k6rfj5k37.a@qrpxy
     let text = &with_titles_quoted(text);
     let mut parts = Vec::new();
     let mut prose = String::new();
@@ -2924,7 +2945,7 @@ const KEEPS_TEXT: &[&str] = &[
 /// attribute of a raw open tag, and the text of an element of `KEEPS_TEXT` up to its close,
 /// are raw. A tag after a backslash is text.
 fn raw_html(text: &str) -> Vec<(bool, String)> {
-    // § k6rfj5k37.a@c34bp
+    // § k6rfj5k37.a@c5nvy
     let mut out = Vec::new();
     let (mut prose, mut at) = (0, 0);
     while let Some(rel) = text[at..].find('<') {
@@ -3008,7 +3029,7 @@ fn reference_resolutions(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<String> {
-    // § kv22y3ap6.i@g27fm
+    // § kv22y3ap6.i@gj30d
     let mut found = Vec::new();
     let mut inlines = Vec::new();
     let mut stack = vec![tree.root_node()];
@@ -3124,7 +3145,7 @@ fn footnote_definition(text: &str) -> Option<(&str, &str)> {
 /// one control character and of a strong emphasis another, as `*` and `_` render alike there,
 /// and no prose holds either character.
 fn with_titles_quoted(text: &str) -> std::borrow::Cow<'_, str> {
-    // § k6rfj5k37.a@fpehq
+    // § k6rfj5k37.a@52th9
     if !text.contains("](") && !text.contains(['*', '_']) {
         return text.into();
     }
@@ -3183,7 +3204,7 @@ fn with_titles_quoted(text: &str) -> std::borrow::Cow<'_, str> {
 /// `<pre>`, a `<script>` or a `<style>` keep their bytes, comments go and the rest of its
 /// whitespace collapses. Empty when it holds nothing but comments, as a marker's block does.
 fn html_block_text(text: &str) -> String {
-    // § k6rfj5k37.a@y12yn
+    // § k6rfj5k37.a@g516y
     let text = lf(text);
     let Some(tree) = parse(&HTML, &text) else {
         return format!("{text:?}");
@@ -3260,7 +3281,7 @@ fn strip_mdx_comments(text: &str) -> String {
 /// Markdown prose with each HTML comment read as a space: only one that closes, and that no
 /// backslash escapes, since CommonMark renders any other as text.
 fn strip_html_comments(text: &str) -> String {
-    // § k6rfj5k37.a@qvxc9
+    // § k6rfj5k37.a@qwc8v
     let mut out = String::with_capacity(text.len());
     let (mut kept, mut at) = (0, 0);
     while let Some(rel) = text[at..].find("<!--") {
@@ -3319,7 +3340,7 @@ fn literal_effect(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<bool>
             "double_quote_scalar" | "single_quote_scalar" | "block_scalar"
         ),
         "cedar" | "prisma" | "jsonc" | "toml" => kind == "string",
-        // § one k6rfj5k37.i@dej7q
+        // § one k6rfj5k37.i@8nktr
         "ini" => kind == "setting_value",
         "dockerfile" => matches!(
             kind,
@@ -3363,7 +3384,7 @@ fn literal_effect(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<bool>
 
 /// A Python interpolation that ends its expression with `=`, `f"{x=}"`.
 fn self_documenting(node: Node<'_>) -> bool {
-    // § k6rfj5k37@ctw08
+    // § k6rfj5k37@5h6yz
     let mut cursor = node.walk();
     let found = node
         .children(&mut cursor)
@@ -3375,7 +3396,7 @@ fn self_documenting(node: Node<'_>) -> bool {
 /// escaped quote read as the quote, so `'it\'s'` and `"it's"` are one value. A raw Python
 /// string keeps its backslashes.
 fn plain_string(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<String> {
-    // § k6rfj5k37.a@60wxm
+    // § k6rfj5k37.a@6374f
     if node.kind() != "string" {
         return None;
     }
@@ -3419,7 +3440,7 @@ fn plain_string(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<String>
 /// `"a b"`, when every part has the same prefix and no backslash: an escape cut at a part's
 /// end, `"\1" "2"`, reads otherwise than joined, `"\12"`.
 fn joined_string(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<String> {
-    // § k6rfj5k37.a@n3trh
+    // § k6rfj5k37.a@qhanp
     if lang.id != "python" || node.kind() != "concatenated_string" {
         return None;
     }
@@ -3470,7 +3491,7 @@ const YAML_1_1_WORDS: &[&str] = &["y", "yes", "n", "no", "true", "false", "on", 
 /// scalar keeps its type apart, its lines folded as YAML folds them. A block scalar with no
 /// indentation indicator writes its lines without the indentation they share.
 fn yaml_scalar(source: &str, node: Node<'_>) -> Option<String> {
-    // § k6rfj5k37.a@k3vpy
+    // § k6rfj5k37.a@j9tk3
     let text = lf(node.utf8_text(source.as_bytes()).ok()?);
     let quoted = || {
         text.get(1..text.len().checked_sub(1)?)
@@ -3596,7 +3617,7 @@ fn is_string_quote(lang: &LangSpec, node: Node<'_>) -> bool {
 /// `-` or `+` is one bullet, and the delimiter `.` or `)` of an ordered item is formatting: a
 /// list that changes its marker in one item only is two lists, which the tree reads apart.
 fn markdown_form(source: &str, node: Node<'_>) -> Option<String> {
-    // § k6rfj5k37.a@93shj
+    // § k6rfj5k37.a@kf1w2
     let kind = node.kind();
     match kind {
         "list_marker_star" | "list_marker_minus" | "list_marker_plus" => {
@@ -3631,7 +3652,7 @@ fn markdown_form(source: &str, node: Node<'_>) -> Option<String> {
 /// item on each of its lines read as a space, so prose wrapped inside a quote reads as wrapped
 /// prose.
 fn without_continuations(source: &str, node: Node<'_>) -> String {
-    // § k6rfj5k37.a@2adjp
+    // § k6rfj5k37.a@h9zzq
     let mut out = String::new();
     let mut at = node.start_byte();
     let mut cursor = node.walk();
@@ -3649,7 +3670,7 @@ fn without_continuations(source: &str, node: Node<'_>) -> String {
 /// The level and the text of a Markdown heading, which render the same whether it is written
 /// ATX, `## Title`, or setext, `Title` above a line of `-`.
 fn heading_parts(node: Node<'_>) -> Option<(u32, Option<Node<'_>>)> {
-    // § k6rfj5k37.a@mtzkc
+    // § k6rfj5k37.a@ebpda
     if !matches!(node.kind(), "atx_heading" | "setext_heading") {
         return None;
     }
@@ -3694,7 +3715,7 @@ fn without_closing_sequence(text: &str) -> &str {
 /// `0.5` are one number, as are `5.` and `5.0`. An integer keeps its form, which Python reads
 /// as another type than a float.
 fn decimal(lang: &LangSpec, text: &str) -> String {
-    // § k6rfj5k37.a@2b7n3
+    // § k6rfj5k37.a@wgcvc
     if !matches!(lang.id, "javascript" | "typescript" | "tsx" | "python") {
         return text.to_string();
     }
@@ -3758,7 +3779,7 @@ fn jsx_text(text: &str) -> String {
 /// semicolon insertion writes when it is absent, or that stands alone in a class body. The
 /// `!` of a TypeScript non-null assertion and the `const` of `as const` do nothing at run time.
 fn is_formatting(lang: &LangSpec, node: Node<'_>) -> bool {
-    // § k6rfj5k37.a@0z9j8
+    // § k6rfj5k37.a@j0y7j
     let kind = node.kind();
     match lang.id {
         // Python 3.9 reads `with (a as x, b as y):` as `with a as x, b as y:`.
@@ -3799,7 +3820,7 @@ fn next_token<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
 /// one expression, which the Python AST does not keep, a TypeScript non-null assertion, and
 /// the parentheses of an arrow function's one plain parameter, `(a) => a` being `a => a`.
 fn transparent_child<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
-    // § k6rfj5k37.a@ys6dh
+    // § k6rfj5k37.a@n62zm
     let named = || {
         let mut cursor = node.walk();
         node.named_children(&mut cursor)
@@ -3872,7 +3893,7 @@ fn transparent_child<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
 /// and `({})` is no block, and the object of a member, call, `new` or template, where they end
 /// an optional chain, `(a?.b).c`.
 fn redundant_parentheses(parens: Node<'_>, inner: Node<'_>) -> bool {
-    // § k6rfj5k37.a@yessr
+    // § k6rfj5k37.a@mrk8f
     if inner.kind().starts_with("jsx_") {
         return true;
     }
@@ -3998,7 +4019,7 @@ fn first_token(node: Node<'_>) -> Node<'_> {
 /// without them differs whenever the program does: not the receiver of a field, a method, a
 /// call, an index or `?`, where `(a.f)()` calls a field and `a.f()` a method.
 fn rust_redundant_parentheses(parens: Node<'_>) -> bool {
-    // § k6rfj5k37.a@1a7x4
+    // § k6rfj5k37.a@eyp7a
     parens.parent().is_some_and(|p| {
         matches!(
             p.kind(),
@@ -4028,7 +4049,7 @@ fn rust_redundant_parentheses(parens: Node<'_>) -> bool {
 /// declares keeps its braces, since they scope the name, and a dangling `else` still reads
 /// apart, since the tree nests it otherwise.
 fn one_statement_body(block: Node<'_>) -> Option<Node<'_>> {
-    // § k6rfj5k37.a@g175m
+    // § k6rfj5k37.a@dzkdd
     let parent = block.parent()?;
     let body = match parent.kind() {
         "if_statement" => parent
@@ -4141,7 +4162,7 @@ fn tail_only(block: Node<'_>) -> Option<Node<'_>> {
 }
 
 fn walk_children<'a>(walk: &mut Walk<'a>, node: Node<'a>) {
-    // § k6rfj5k37.b@wjfnx
+    // § k6rfj5k37.b@dafxd
     let mut cursor = node.walk();
     if !cursor.goto_first_child() {
         return;
@@ -4174,7 +4195,7 @@ fn walk_children<'a>(walk: &mut Walk<'a>, node: Node<'a>) {
 /// a format specifier, the text of a code block or a string around its escapes. Outside a
 /// literal, whitespace there is formatting.
 fn gap(walk: &mut Walk<'_>, from: usize, to: usize) {
-    // § k6rfj5k37.a@jam0h
+    // § k6rfj5k37.a@5thdg
     let (from, to) = (from.max(walk.start), to.min(walk.end));
     if from >= to {
         return;
@@ -4251,7 +4272,7 @@ fn is_trailing_separator(
     before: &[Step<'_>],
     rest: &[Step<'_>],
 ) -> bool {
-    // § k6rfj5k37.a@w0q0k
+    // § k6rfj5k37.a@dx46r
     let node = rest[0].0;
     if node.is_named() || node.kind() != "," {
         return false;
@@ -4274,7 +4295,7 @@ fn is_trailing_separator(
 /// A token tree of a macro the standard library does not define: its own rules may read a
 /// trailing comma, so it is a token there and not formatting.
 fn in_user_macro(source: &str, node: Node<'_>) -> bool {
-    // § k6rfj5k37.a@epb00
+    // § k6rfj5k37.a@yf5s8
     const STD: &[&str] = &[
         "assert",
         "assert_eq",
@@ -4365,7 +4386,7 @@ fn is_one_tuple(source: &str, tree: Node<'_>) -> bool {
 /// The type syntax a TypeScript, JavaScript or TSX shape erases: every type. A Rust or Python
 /// shape erases none, as `erases_types` says.
 fn is_type_syntax(kind: &str) -> bool {
-    // § k6rfj5k37.b@ywqef
+    // § k6rfj5k37.b@0zn65
     matches!(
         kind,
         "adding_type_annotation"
@@ -4497,7 +4518,7 @@ fn is_kept_attribute(source: &str, node: Node<'_>) -> bool {
 /// the bases and decorators of a class, the generics, trait and type of a Rust `impl`, the
 /// supertraits of a trait, and the selector or prelude of a CSS rule.
 fn is_header_kind(lang: &LangSpec, kind: &str) -> bool {
-    // § k6rfj5k37.b@m7y16
+    // § kv22y3ap6.b@1eadf
     match lang.id {
         "rust" => matches!(kind, "impl_item" | "trait_item"),
         "python" => kind == "class_definition",
@@ -4527,7 +4548,7 @@ fn body_of<'a>(node: Node<'a>) -> Option<Node<'a>> {
 /// method of an object literal is none: a span in one reads the call that receives it as code
 /// of the function around.
 fn is_unit(lang: &LangSpec, node: Node<'_>) -> bool {
-    // § k6rfj5k37.b@8mxx1
+    // § kv22y3ap6.b@x6thg
     let member = || node.parent().is_some_and(|p| p.kind() == "class_body");
     match (lang.id, node.kind()) {
         ("rust", kind) => kind == "function_item",
@@ -4542,7 +4563,7 @@ fn is_unit(lang: &LangSpec, node: Node<'_>) -> bool {
 }
 
 fn is_loop_kind(lang: &LangSpec, kind: &str) -> bool {
-    // § k6rfj5k37.b@z006k
+    // § kv22y3ap6.c@b1s5x
     match lang.id {
         "rust" => matches!(
             kind,
@@ -4601,7 +4622,7 @@ fn name_and_visibility(node: Node<'_>) -> Vec<(usize, usize)> {
 /// statement does not leave it, by `break`, `return`, `throw` or `continue`, falls through and
 /// is read whole.
 fn earlier_arms(lang: &LangSpec, chain: &[Node<'_>], start: usize) -> Vec<(usize, usize)> {
-    // § kv22y3ap6.ba@84tjk
+    // § kv22y3ap6.ba@7xd09
     let mut out = Vec::new();
     for (at, node) in chain.iter().enumerate() {
         if chain[at..].iter().any(|n| is_loop_kind(lang, n.kind())) {
@@ -4674,7 +4695,7 @@ struct Around {
 /// no function around, the top-level statement around the span stands for it. The names and the
 /// visibility of the function and of the headers are punched out.
 fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usize)) -> Around {
-    // § kv22y3ap6.b@7e2ds
+    // § kv22y3ap6.b@9djmv
     if !matches!(
         lang.id,
         "rust" | "python" | "javascript" | "typescript" | "tsx" | "bash" | "css" | "kcl"
@@ -4691,7 +4712,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
     let top_level = |n: &&Node<'_>| n.parent().is_some_and(|p| p.id() == root.id());
     // The outermost unit: a nested function reads the locals of every function around it.
     let function = chain.iter().rposition(|n| is_unit(lang, *n));
-    // § kv22y3ap6.c@sqerk
+    // § kv22y3ap6.c@pr62a
     let top = chain.iter().position(|n| top_level(&n));
     let receiver = match function {
         Some(_) => None,
@@ -4734,7 +4755,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
         punch.sort_unstable();
         out.before.push((from, start, punch));
     }
-    // § pyw49tg9j.c@jc9bs
+    // § pyw49tg9j.c@wrefn
     // The call that receives a closure the span sits in reads whole, its arguments after the
     // closure included: a dependency array or a delay decides when the span runs.
     let closure = chain[..at].iter().position(|n| {
@@ -4765,7 +4786,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
 /// innermost, of the call that receives the outermost closure among them as an argument, or of
 /// the object entry that holds it.
 fn callback_receiver(lang: &LangSpec, chain: &[Node<'_>]) -> Option<usize> {
-    // § kv22y3ap6.ca@612n3
+    // § kv22y3ap6.ca@e9rxy
     if !matches!(lang.id, "javascript" | "typescript" | "tsx") {
         return None;
     }
@@ -4781,7 +4802,7 @@ fn callback_receiver(lang: &LangSpec, chain: &[Node<'_>]) -> Option<usize> {
         return Some(call);
     }
     // § end kv22y3ap6.ca
-    // § kv22y3ap6.cb@fcee8
+    // § kv22y3ap6.cb@ny2aa
     // A closure an object entry holds reads from its key, which names when it runs.
     let entry = closure + 1;
     chain
@@ -4859,7 +4880,7 @@ fn code_leaves(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> Vec<(u
 /// end of its last. A Python block starts at its first statement and ends with its last, so a
 /// stretch whose marker or `end` line stands at the edge of a block is placed by its code.
 fn code_extent(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> (usize, usize) {
-    // § kv22y3ap6.b@fvq34
+    // § kv22y3ap6.b@7tjvk
     let leaves = code_leaves(lang, tree, start, end);
     match (leaves.first(), leaves.last()) {
         (Some(&(s, _)), Some(&(_, e))) => (s, e),
@@ -4946,7 +4967,7 @@ fn governing_attributes<'a>(
     start: usize,
     end: usize,
 ) -> Vec<Node<'a>> {
-    // § k6rfj5k37.b@rzf94
+    // § k6rfj5k37.b@a2jfa
     if lang.id != "rust" {
         return Vec::new();
     }
@@ -5102,7 +5123,7 @@ fn local_numbers(
     ranges: &[Range<'_>],
     binders: &[Range<'_>],
 ) -> HashMap<usize, String> {
-    // § k6rfj5k37.d@4m2b0
+    // § k6rfj5k37.d@t3784
     let extent = Extent { ranges };
     // A span nested in the extent is cut out of what it writes, but the locals it binds are
     // still numbered in place, so a read of one in the extent survives a rename and a rebind
@@ -5268,7 +5289,7 @@ fn format_captures(text: &str) -> Vec<(usize, usize)> {
 /// byte range: the names the follow index may resolve to a constant. A binding of the same
 /// name in the item shadows the constant, as it does for the shape.
 pub fn free_names(lang: &LangSpec, source: &str, tree: &Tree) -> Vec<(String, usize, usize)> {
-    // § kv22y3ap6.e@7bs3s
+    // § kv22y3ap6.e@v4dkg
     if !matches!(
         lang.id,
         "rust" | "javascript" | "typescript" | "tsx" | "python"
@@ -5365,7 +5386,7 @@ pub fn uses_after(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<usize> {
-    // § b97mwqfe3.b@6cq25
+    // § b97mwqfe3.b@f172g
     let Some((from, to)) = prefix(lang, source, tree, (start, end)).unit else {
         return Vec::new();
     };
@@ -5465,7 +5486,7 @@ pub fn result_callers(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<usize> {
-    // § b97mwqfe3@vy5p3
+    // § b97mwqfe3@sbr4h
     let (code_start, code_end) = code_extent(lang, tree, start, end);
     let root = tree.root_node();
     let Some(function) =
@@ -5607,7 +5628,7 @@ pub fn span_calls(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<(String, usize, Reach)> {
-    // § b97mwqfe3@ht85e
+    // § b97mwqfe3@7tz9j
     let held = |n: Node<'_>| {
         n.start_byte() >= start
             && n.end_byte() <= end
@@ -5708,7 +5729,7 @@ fn query_locals<'a>(
             "local.scope" => {
                 scopes.insert(capture.node.id());
             }
-            // § one pyw49tg9j.a@pkhsq
+            // § one pyw49tg9j.a@st5v3
             "local.definition"
                 if !defs.iter().any(|d| d.id() == capture.node.id()) && !in_type(capture.node) =>
             {
@@ -5891,7 +5912,7 @@ fn rust_locals<'a>(
 /// Whether `node` stands in a refutable Rust pattern: a `match` arm, an `if let` or `while
 /// let`, or a `let` with an `else`. The guard of an arm is not its pattern.
 pub fn refutable(node: Node<'_>) -> bool {
-    // § pyw49tg9j.g@48vx1
+    // § pyw49tg9j.g@nd51p
     let mut child = node;
     while let Some(p) = child.parent() {
         let at = |field: &str| {
@@ -6010,7 +6031,7 @@ fn python_locals<'a>(
                     .iter()
                     .position(|p| p.kind() == "positional_separator");
                 for (at, param) in params.into_iter().enumerate() {
-                    // § k6rfj5k37.d@eqtez
+                    // § k6rfj5k37.d@me4de
                     // A caller may bind a parameter by its name, so the name is part of the
                     // signature: only one before `/`, or a `*args` or `**kwargs`, is numbered.
                     let splat = |n: Node<'_>| {
@@ -6089,7 +6110,7 @@ fn python_locals<'a>(
 /// bodies of the functions, lambdas and classes it holds, and each comprehension but its first
 /// iterable. Their decorators, defaults and bases run in the class body and see them.
 fn class_gaps(class: Node<'_>) -> Vec<(usize, usize)> {
-    // § kv22y3ap6.e@xz88a
+    // § kv22y3ap6.e@4g50e
     let mut out = Vec::new();
     let mut stack: Vec<Node<'_>> = class
         .child_by_field_name("body")
@@ -6167,7 +6188,7 @@ fn is_python_reference(field: Option<&str>, parent: Option<Node<'_>>) -> bool {
 /// stream. The token names no address: a remint of the nested law moves no pin of another.
 /// A hole only the close of the span follows is dropped once the walk ends.
 fn hole(walk: &mut Walk<'_>, at: usize) {
-    // § rr512n5e2.c@306ng
+    // § rr512n5e2.c@2s2gg
     if !std::mem::replace(&mut walk.holes[at], true) {
         walk.out.push("hole".to_string());
     }
@@ -6209,7 +6230,7 @@ pub(crate) fn line_to_byte(source: &str, line: usize) -> Option<usize> {
 }
 
 pub(crate) fn encode_digest(serialized: &str) -> String {
-    // § d1bc2zca5.b@nyap4
+    // § d1bc2zca5.b@5fa56
     use blake3::Hasher;
     const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
     let mut hasher = Hasher::new();
@@ -6233,6 +6254,15 @@ mod lang_contracts {
     //! Each submodule documents comment forms, marker wrappers, and span root AST kinds.
 
     use super::*;
+
+    /// d0ta3jafx.n: a file name that is not UTF-8 is read like any other.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_name_that_is_not_utf8_picks_its_grammar() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"src/caf\xe9.rs"));
+        assert_eq!(lang_for_path(path).map(|lang| lang.id), Some("rust"));
+    }
 
     #[test]
     fn a_conflict_marker_is_seven_signs_then_a_label_or_the_line_end() {

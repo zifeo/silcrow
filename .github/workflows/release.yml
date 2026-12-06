@@ -133,7 +133,7 @@ jobs:
           asset="silcrow-${tag}-${{ matrix.target }}.tar.gz"
           published="$(gh release view "$tag" --json assets --jq '.assets[].name')"
           for file in "$asset" "$asset.sha256"; do
-            if printf '%s\n' "$published" | grep -Fxq "$file"; then
+            if grep -Fxq "$file" <<< "$published"; then
               echo "$file is already on $tag. Leaving it unchanged."
               continue
             fi

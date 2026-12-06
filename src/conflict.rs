@@ -53,7 +53,7 @@ pub fn blocks(lines: &[&str]) -> Vec<Block> {
 
 /// The paths, relative to the git root, that git holds unmerged.
 fn unmerged(root: &Path) -> Result<BTreeSet<PathBuf>> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["diff", "--name-only", "--diff-filter=U"])
         .output()?;
     if !out.status.success() {
@@ -73,10 +73,10 @@ fn unmerged(root: &Path) -> Result<BTreeSet<PathBuf>> {
 /// reads git rather than the walk, which reads the block, so a conflict in `AGENTS.md` is named
 /// too. Outside git none is.
 fn opening_files(ws: &Workspace) -> Result<Vec<PathBuf>> {
-    if !ws.root.join(".git").exists() {
+    if !crate::side::exists(ws.root.join(".git")) {
         return Ok(Vec::new());
     }
-    let out = crate::workspace::git(&ws.root)
+    let out = crate::git::git(&ws.root)
         .args(["grep", "--untracked", "-I", "-l", "-E", "^<<<<<<<( |$)"])
         .output()?;
     // `git grep` exits 1 when no line matches.
@@ -99,13 +99,13 @@ fn opening_files(ws: &Workspace) -> Result<Vec<PathBuf>> {
 
 /// The operation a stopped rebase, cherry-pick or merge records in the git directory.
 fn operation(root: &Path) -> Result<Option<&'static str>> {
-    // § fcknw57x1.b@76jc1
+    // § fcknw57x1.b@dhah5
     for (head, name) in [
         ("REBASE_HEAD", "a rebase"),
         ("CHERRY_PICK_HEAD", "a cherry-pick"),
         ("MERGE_HEAD", "a merge"),
     ] {
-        let out = crate::workspace::git(root)
+        let out = crate::git::git(root)
             .args(["rev-parse", "--git-path", head])
             .output()?;
         if !out.status.success() {
@@ -115,7 +115,7 @@ fn operation(root: &Path) -> Result<Option<&'static str>> {
             );
         }
         let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
-        if root.join(path).is_file() {
+        if crate::side::is_file(root.join(path)) {
             return Ok(Some(name));
         }
     }
@@ -126,10 +126,11 @@ fn operation(root: &Path) -> Result<Option<&'static str>> {
 /// holds a path unmerged or a file of a project of `ws` holds a conflict block. `texts` stands in
 /// for the files it names, by absolute path, as a dry run of `fix` would leave them.
 pub fn refuse(ws: &Workspace, texts: &BTreeMap<PathBuf, String>) -> Result<()> {
-    // § fcknw57x1@yt134
-    let git = ws.root.join(".git").exists();
-    // § fcknw57x1.a@hf0wg
+    // § fcknw57x1@3fx6q
+    let git = crate::side::exists(ws.root.join(".git"));
+    // § fcknw57x1.a@9pb41
     let mut found: BTreeMap<PathBuf, Option<usize>> = BTreeMap::new();
+    let mut digest_only = false;
     if git {
         for rel in unmerged(&ws.root)? {
             found.insert(rel, None);
@@ -138,8 +139,9 @@ pub fn refuse(ws: &Workspace, texts: &BTreeMap<PathBuf, String>) -> Result<()> {
     for path in opening_files(ws)? {
         let text = match texts.get(&path) {
             Some(text) => text.clone(),
-            None => std::fs::read_to_string(&path)?,
+            None => crate::side::read_to_string(&path)?,
         };
+        digest_only |= !texts.contains_key(&path) && resolve_text(&text).is_some();
         let lines: Vec<&str> = text.lines().collect();
         if let Some(block) = blocks(&lines).first() {
             let rel = path.strip_prefix(&ws.root).unwrap_or(&path).to_path_buf();
@@ -165,8 +167,13 @@ pub fn refuse(ws: &Workspace, texts: &BTreeMap<PathBuf, String>) -> Result<()> {
             ),
         })
         .collect();
+    // A project the run did not resolve still has its digest-only blocks for `fix` to write.
+    let first = match digest_only {
+        true => "Run `silcrow fix --all --write` first: it writes bare each marker whose conflict differs only in its digest. ",
+        false => "",
+    };
     bail!(
-        "{during}, so Silcrow reads no tree:\n{}\nResolve these conflicts, then run `silcrow check`.",
+        "{during}, so Silcrow reads no tree:\n{}\n{first}Resolve these conflicts, then run `silcrow check`.",
         lines.join("\n")
     )
 }
@@ -187,7 +194,7 @@ fn without_digests(line: &str, keep: impl Fn(usize) -> bool) -> String {
 /// whose digest differs written bare, with the address of each and its 0-based line in the
 /// block. `None` when the sides differ in anything else.
 fn digest_only(lines: &[&str], block: &Block) -> Option<Vec<(String, Option<String>)>> {
-    // § fcknw57x1.c@425js
+    // § fcknw57x1.c@7k9r7
     let ours = &lines[block.ours.clone()];
     let theirs = &lines[block.theirs.clone()];
     if ours.len() != theirs.len() {
@@ -261,15 +268,15 @@ fn resolve_text(text: &str) -> Option<(String, Vec<(usize, String)>)> {
     Some((joined, bare))
 }
 
+// § one fcknw57x1.c@nm45q, t01d8tt8q.h@6z1py
 /// Resolves, in each file of `projects`, every conflict block whose sides differ only in marker
-/// digests, writing it unless `dry_run`, and names each address it left bare for `accept`. The
-/// text of each file it resolved, by absolute path.
+/// digests, writing it, or showing its diff in a dry run, and names each address it left bare
+/// for `accept`. The text of each file it resolved, by absolute path.
 pub fn resolve_digests(
     ws: &Workspace,
     projects: &[&crate::workspace::ProjectRef],
     dry_run: bool,
 ) -> Result<BTreeMap<PathBuf, String>> {
-    // § fcknw57x1.c@v5brk
     let opening = opening_files(ws)?;
     let mut texts = BTreeMap::new();
     for project in projects {
@@ -278,7 +285,7 @@ pub fn resolve_digests(
             .iter()
             .filter(|path| path.parent().and_then(|dir| ws.enclosing(dir)) == Some(*project));
         for path in mine {
-            let text = std::fs::read_to_string(path)?;
+            let text = crate::side::read_to_string(path)?;
             let Some((next, bare)) = resolve_text(&text) else {
                 continue;
             };
@@ -291,21 +298,34 @@ pub fn resolve_digests(
                 );
                 addrs.extend(addr.split(", ").map(str::to_string));
             }
-            if !dry_run {
-                std::fs::write(path, &next)?;
+            match dry_run {
+                true => crate::write::print_diff(rel, &text, &next),
+                false => std::fs::write(path, &next)?,
             }
             texts.insert(path.clone(), next);
         }
         if addrs.is_empty() {
             continue;
         }
-        let run_in = match project.key.as_str() {
-            "." => String::new(),
-            key => format!("-C {key} "),
+        // Commands are spelled from the project the run stands in (g4vqb5q5m.v), another
+        // project's addresses qualified with its path, which resolve alike from every directory.
+        let here = std::env::current_dir()
+            .ok()
+            .and_then(|cwd| ws.enclosing(&cwd).map(|here| here.dir.clone()));
+        let qualifier = match here == Some(project.dir.clone()) {
+            true => String::new(),
+            false => format!("{}:", project.key),
         };
+        let addrs: Vec<String> = addrs
+            .into_iter()
+            .map(|addr| match addr.contains(':') {
+                true => addr,
+                false => format!("{qualifier}{addr}"),
+            })
+            .collect();
         println!(
-            "Read each against its law or clause with `silcrow diff --law <address>`, then accept them in one call: `silcrow {run_in}accept {}`.",
-            addrs.into_iter().collect::<Vec<_>>().join(" ")
+            "Read each against its law or clause with `silcrow diff --law {qualifier}<address>`, then accept them in one call: `silcrow accept {}`.",
+            addrs.join(" ")
         );
     }
     Ok(texts)

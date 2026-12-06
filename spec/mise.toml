@@ -13,5 +13,5 @@ description = "Typecheck silcrow.qnt, run its scenarios, simulate it with every 
 run         = "./run.sh check"
 
 [tasks.full]
-description = "Traces, check, strawmen and TLC, then verified.sha256 for CI"
+description = "Traces, check, strawmen and TLC, each only when its inputs changed, then their records in verified.sha256 for CI"
 run         = "./run.sh full"

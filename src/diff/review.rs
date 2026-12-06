@@ -18,7 +18,7 @@ use crate::span_lang;
 /// What happened to a law or to one of its addresses, in the order the review prints them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Status {
-    // § x6knpe5fd@ssy8y
+    // § x6knpe5fd@1f9sn
     Deleted,
     Retired,
     Removed,
@@ -91,13 +91,13 @@ impl Status {
 
 /// The status one change gives its address, `None` for a change that only recalls context.
 fn status_of(change: &Change) -> Option<Status> {
-    // § x6knpe5fd@bry7v
+    // § x6knpe5fd@kfgr4
     Some(match change.kind {
         Kind::Deleted => Status::Deleted,
         Kind::Retired => Status::Retired,
         Kind::Reminted => Status::Reminted,
         Kind::Removed => Status::Removed,
-        // § x6knpe5fd.a@66q0e
+        // § x6knpe5fd.a@7smhc
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_MADE) => Status::Drafted,
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_DROPPED) => Status::New,
         Kind::Draft => return None,
@@ -257,28 +257,17 @@ impl Shared {
         self.readers.iter().map(|r| r.lines.len().max(1)).sum()
     }
 
-    /// The commands that re-pin the addresses reading the input and no other, one per project,
-    /// run from the workspace root.
+    /// The command, run from the workspace root, that re-pins the addresses reading the input and
+    /// no other: `accept` re-pins an address wherever its pins sit.
     fn accepts(&self) -> Vec<String> {
-        // § t0jfkh0n1.i@z293g
-        let mut by_project: BTreeMap<Option<&str>, Vec<&str>> = BTreeMap::new();
+        // § t0jfkh0n1.j@2k7xd
+        let mut addresses: Vec<&str> = Vec::new();
         for reader in &self.readers {
-            let (project, local) = match reader.address.split_once(':') {
-                Some((project, local)) => (Some(project), local),
-                None => (None, reader.address.as_str()),
-            };
-            let addresses = by_project.entry(project).or_default();
-            if !addresses.contains(&local) {
-                addresses.push(local);
+            if !addresses.contains(&reader.address.as_str()) {
+                addresses.push(&reader.address);
             }
         }
-        by_project
-            .into_iter()
-            .map(|(project, addresses)| match project {
-                Some(project) => format!("silcrow -C {project} accept {}", addresses.join(" ")),
-                None => format!("silcrow accept {}", addresses.join(" ")),
-            })
-            .collect()
+        vec![format!("silcrow accept {}", addresses.join(" "))]
     }
 }
 
@@ -323,7 +312,7 @@ impl Review {
         mut placed: Vec<Placed>,
         ungoverned: Vec<FileHunks>,
     ) -> Self {
-        // § x6knpe5fd@yq4rt
+        // § x6knpe5fd@zp8r7
         rules.sort_by(|a, b| {
             (a.status, !a.span_moved, &a.id).cmp(&(b.status, !b.span_moved, &b.id))
         });
@@ -354,7 +343,7 @@ impl Review {
 /// keys and entries above a span, most read first, each place marked with the one it reads.
 /// Every place keeps its line: only the patch moves to the shared cause.
 fn share(rules: &mut [Rule]) -> Vec<Shared> {
-    // § t0jfkh0n1.i@j2gc4
+    // § t0jfkh0n1.j@wxg76
     let sharable = |body: &&Body| matches!(body.diff.read, None | Some(span_lang::Read::Above));
     let mut found: BTreeMap<CalleeDiff, (Body, Vec<Reader>)> = BTreeMap::new();
     for rule in rules.iter() {
@@ -417,7 +406,7 @@ pub(super) fn law_entries(
     shown: &Shown,
     placements: &Placements,
 ) -> Vec<Rule> {
-    // § yjrm4q97t@pdvqr
+    // § yjrm4q97t@gj3h8
     let parsed = parse_files(files);
     let at = Places {
         files,
@@ -429,8 +418,8 @@ pub(super) fn law_entries(
     };
     let mut out = Vec::new();
     for (id, law) in nest_changes(changes) {
-        // § x6knpe5fd.b@x9f2r
-        // § n4fbh9vd4.a@97ja8
+        // § x6knpe5fd.b@ajy01
+        // § n4fbh9vd4.a@mdn1s
         let reminted_from = law
             .changes
             .iter()
@@ -508,7 +497,7 @@ impl Places<'_> {
         markers: &[Change],
         reminted: bool,
     ) -> Part {
-        // § x6knpe5fd@bn75e
+        // § x6knpe5fd@7vh7n
         // A remint moves the text every pin of its law hashes, and a pin that moved for that
         // alone is part of the remint, not a behaviour change.
         let status = changes
@@ -584,11 +573,11 @@ impl Places<'_> {
 
     /// The places of `address`, one per file its marker changes name, in path order.
     fn place_locations(&self, address: &str, markers: &[Change]) -> Vec<Location> {
-        // § yjrm4q97t.a@ee1ph
+        // § yjrm4q97t.a@k2fxa
         let paths: BTreeSet<&str> = markers.iter().map(change_path).collect();
         let mut out = Vec::new();
         for path in paths {
-            // § jncrstyg1.b@ahjjv
+            // § jncrstyg1.b@v6ffx
             let here: Vec<&Change> = markers.iter().filter(|c| change_path(c) == path).collect();
             let callee_moved: BTreeSet<usize> = here
                 .iter()
@@ -682,7 +671,7 @@ impl Places<'_> {
 
     /// A pin as its change writes it, for a file whose spans `diff` does not read.
     fn raw_pin(&self, change: &Change, address: &str, callee_moved: &BTreeSet<usize>) -> Pin {
-        // § yjrm4q97t.a@fwreg
+        // § yjrm4q97t.a@grtrt
         let notice = change.lines[1]
             .filter(|line| callee_moved.contains(line))
             .and_then(|line| {
@@ -741,7 +730,7 @@ fn span_pins(
     parsed: Option<&[Option<Vec<span::SpanMarker>>; 2]>,
     (follow, callee_moved): (&FollowIndex, &BTreeSet<usize>),
 ) -> Vec<Pin> {
-    // § yjrm4q97t.a@1gb8p
+    // § yjrm4q97t.a@n42rh
     let [old, new] = texts;
     let rel = Path::new(path);
     let pins = [
@@ -781,7 +770,7 @@ fn span_pins(
             continue;
         }
         let lines = [i.map(|i| pins[0][i]), j.map(|j| pins[1][j])];
-        // § jncrstyg1.b@fw1na
+        // § jncrstyg1.b@7z2x8
         let why = match (&old_body, &new_body, lines[1]) {
             (Some(o), Some(n), Some(line)) if o != n || callee_moved.contains(&line) => {
                 follow.drift_notice(rel, line, address)
@@ -878,7 +867,7 @@ const PLACED_WHY: &str = "These pins moved only because markers, ends or follow 
 /// The lists of `placement` as bullets under a pin's line, one per list, each with its first
 /// lines and a count of the rest.
 fn placement_markdown(placement: &Placement) -> String {
-    // § b97mwqfe3@r3m7q
+    // § b97mwqfe3@ma62k
     // Each list is one bullet of its own: a line opening with a space reads as a hunk to delta.
     let mut out = String::new();
     for (label, list) in placement.lists() {
@@ -896,7 +885,7 @@ fn placement_markdown(placement: &Placement) -> String {
                 format!("`{}:{}` {text}", entry.path, entry.line)
             })
             .collect();
-        // § b97mwqfe3.c@6scpm
+        // § b97mwqfe3.c@eyevm
         if list.more > 0 {
             entries.push(format!("and {} more", list.more));
         }
@@ -924,7 +913,7 @@ fn code_span(text: &str) -> String {
 /// The shared causes as the summary of a comparing `check` names them, one line each, or
 /// nothing when no input is shared.
 pub(super) fn shared_summary(review: &Review) -> String {
-    // § t0jfkh0n1.i@bc6me
+    // § t0jfkh0n1.j@m5wdf
     if review.shared.is_empty() {
         return String::new();
     }
@@ -999,7 +988,7 @@ const UNGOVERNED_WHY: &str = "No marker covers these lines and no pin reads them
 
 /// The review as markdown: the TTY pages it through delta, `--md` prints it as is.
 pub(super) fn review_markdown(review: &Review) -> String {
-    // § t0jfkh0n1@33f0m
+    // § t0jfkh0n1@fp121
     let mut out = format!("# Silcrow review against {}\n\n", review.base);
     if review.holds_nothing() {
         match review.laws.is_empty() {
@@ -1023,18 +1012,18 @@ pub(super) fn review_markdown(review: &Review) -> String {
         out.push_str(&fence(&block_diff(&review.block)));
     }
     if !review.shared.is_empty() {
-        // § t0jfkh0n1.i@yjmzj
+        // § t0jfkh0n1.j@5d969
         out.push_str(&format!("## {SHARED}\n\n{SHARED_WHY}\n\n"));
         for (i, shared) in review.shared.iter().enumerate() {
             out.push_str(&shared_markdown(i, shared));
         }
-        // § end t0jfkh0n1.i
+        // § end t0jfkh0n1.j
     }
     for rule in &review.rules {
         out.push_str(&rule_markdown(rule));
     }
     if !review.placed.is_empty() {
-        // § b97mwqfe3.d@xfzqa
+        // § b97mwqfe3.d@65z6c
         out.push_str(&format!("## {PLACED}\n\n{PLACED_WHY}\n\n"));
         for placed in &review.placed {
             let line = placed.lines[1]
@@ -1051,7 +1040,7 @@ pub(super) fn review_markdown(review: &Review) -> String {
         // § end b97mwqfe3.d
     }
     if !review.ungoverned.is_empty() {
-        // § t0jfkh0n1.a@p9sw8
+        // § t0jfkh0n1.a@jgsjh
         out.push_str(&format!("## {UNGOVERNED}\n\n{UNGOVERNED_WHY}\n\n"));
         // § end t0jfkh0n1.a
         for file in &review.ungoverned {
@@ -1069,7 +1058,7 @@ pub(super) fn review_markdown(review: &Review) -> String {
 /// The review a person reads on a TTY: per law, its text as one patch of its note, then the
 /// code that moved for it, then the changes under no law, with no prose and no marker.
 pub(super) fn review_tty(review: &Review) -> String {
-    // § t0jfkh0n1@ss6rc
+    // § t0jfkh0n1@7kcjp
     let mut out = String::new();
     if review.folded > 0 {
         out.push_str(&format!("{}\n\n", super::remint_line(review.folded).trim()));
@@ -1077,7 +1066,7 @@ pub(super) fn review_tty(review: &Review) -> String {
     if !review.block.is_empty() {
         out.push_str(&block_diff(&review.block));
     }
-    // § t0jfkh0n1.i@ss6fd
+    // § t0jfkh0n1.j@mz8yq
     for (i, shared) in review.shared.iter().enumerate() {
         let label = format!("shared cause {}, {} pin(s)", i + 1, shared.pins());
         let hunk = unmarked_hunks(
@@ -1090,7 +1079,7 @@ pub(super) fn review_tty(review: &Review) -> String {
             out.push_str(&file_patch(&shared.body.diff.path, [true, true], &[hunk]));
         }
     }
-    // § end t0jfkh0n1.i
+    // § end t0jfkh0n1.j
     for rule in &review.rules {
         out.push_str(&rule_tty(rule));
     }
@@ -1114,7 +1103,7 @@ pub(super) fn review_tty(review: &Review) -> String {
 fn rule_tty(rule: &Rule) -> String {
     let parts: Vec<&Part> = std::iter::once(&rule.head).chain(&rule.clauses).collect();
     let context = |at: usize| -> String {
-        // § n4fbh9vd4.i@zfhzh
+        // § n4fbh9vd4.i@pf5kf
         rule.head
             .changes
             .iter()
@@ -1129,11 +1118,11 @@ fn rule_tty(rule: &Rule) -> String {
             .enumerate()
             .map(|(i, part)| {
                 let line = part.text[at].as_deref().map(|text| {
-                    // § n4fbh9vd4.g@rj88v
+                    // § n4fbh9vd4.g@0tkxp
                     let draft = part.draft[at];
                     match &part.letter {
                         Some(letter) => format!("({letter}){} {text}\n", crate::list::mark(draft)),
-                        // § n4fbh9vd4.h@h1y1s
+                        // § n4fbh9vd4.h@xhz88
                         None => match (part.public[at], draft) {
                             (true, true) => format!("§!? {text}\n"),
                             (true, false) => format!("§! {text}\n"),
@@ -1242,7 +1231,7 @@ fn rule_markdown(rule: &Rule) -> String {
     if !rule.note.is_empty() {
         out.push_str(&format!("Decision note `{}`.\n\n", rule.note));
     }
-    // § t0jfkh0n1.a@51jja
+    // § t0jfkh0n1.a@avs8x
     out.push_str(&format!(
         "Check: {}\n\n",
         rule.status.status_check(&judged(rule))
@@ -1261,11 +1250,11 @@ fn rule_markdown(rule: &Rule) -> String {
 }
 
 fn part_markdown(part: &Part, note: &str) -> String {
-    // § t0jfkh0n1@xf23n
+    // § t0jfkh0n1@jfwzh
     let mut out = String::new();
     match &part.text {
         [None, None] => {}
-        // § t0jfkh0n1.g@vqwjx
+        // § t0jfkh0n1.g@b3a6s
         [old, new] if old == new => {
             if let Some(text) = new {
                 out.push_str(&quote_lines(&super::structure::plain(text)));
@@ -1274,7 +1263,7 @@ fn part_markdown(part: &Part, note: &str) -> String {
         // § end t0jfkh0n1.g
         [old, new] => {
             out.push_str(&super::structure::view(old.as_deref(), new.as_deref()));
-            // § t0jfkh0n1.f@ez1zj
+            // § t0jfkh0n1.f@nqxk1
             let label = format!("text of {}", part.address);
             let hunk = hunk_of(old.as_deref(), new.as_deref(), [1, 1], &label);
             out.push_str(&format!(
@@ -1286,7 +1275,7 @@ fn part_markdown(part: &Part, note: &str) -> String {
         }
     }
     for change in part.changes.iter().filter(|c| c.kind == Kind::Context) {
-        // § n4fbh9vd4.i@d9q63
+        // § n4fbh9vd4.i@vpgzp
         let (old, new) = (change.old_text.as_deref(), change.new_text.as_deref());
         out.push_str(&format!("{}\n\n", super::CONTEXT_MOVED));
         out.push_str(&super::structure::view(old, new));
@@ -1333,10 +1322,10 @@ fn other_change(change: &Change) -> Option<String> {
             Some(format!("Cited in `{}`.", at(&change.new_path)))
         }
         Kind::Cite => Some(format!("No longer cited in `{}`.", at(&change.old_path))),
-        // § n4fbh9vd4.g@203tg
+        // § n4fbh9vd4.g@k2fn6
         Kind::Draft => change.why.clone(),
         // § end n4fbh9vd4.g
-        // § n4fbh9vd4.h@09vrq
+        // § n4fbh9vd4.h@rts63
         Kind::Public => change.why.clone(),
         // § end n4fbh9vd4.h
         _ => None,
@@ -1375,7 +1364,7 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             line.push_str(&placement_markdown(placement));
         }
         said.push(line);
-        // § t0jfkh0n1.h@jx6w1
+        // § t0jfkh0n1.h@ctz01
         if text_kept && pin.old == pin.new {
             continue;
         }
@@ -1388,7 +1377,7 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             Some(_) => body.diff.name.clone(),
             None => format!("followed callee {}", body.diff.name),
         };
-        // § t0jfkh0n1.i@yg4sn
+        // § t0jfkh0n1.j@zjed7
         if let Some(i) = body.shared {
             said.push(format!(
                 "`{}`: {label}, shared cause {} above.",
@@ -1397,7 +1386,7 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             ));
             continue;
         }
-        // § end t0jfkh0n1.i
+        // § end t0jfkh0n1.j
         if let Some(why) = &body.diff.why {
             said.push(format!("`{}`: {label}. {why}", body.diff.path));
         }
@@ -1443,7 +1432,7 @@ fn is_marker_line(line: &str) -> bool {
 /// number and a re-pin moves none. An inner one only one side writes, with no other there to
 /// pair as a re-pin, is dropped too, since an empty line would read as a change.
 fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], label: &str) -> String {
-    // § t0jfkh0n1@454qc
+    // § t0jfkh0n1@rk88q
     let split = |text: Option<&str>| -> Vec<String> {
         text.map_or_else(Vec::new, |t| t.lines().map(str::to_string).collect())
     };
@@ -1565,7 +1554,7 @@ pub(super) fn hunk(old: &str, new: &str, starts: [usize; 2], label: &str) -> Str
 
 /// The block attributes as one patch per `AGENTS.md`, a line per attribute.
 fn block_diff(rows: &[BlockRow]) -> String {
-    // § t0jfkh0n1@m1c28
+    // § t0jfkh0n1@by4fw
     let mut paths: Vec<&str> = rows.iter().map(|row| row.path.as_str()).collect();
     paths.dedup();
     let mut out = String::new();
@@ -1674,8 +1663,8 @@ pub(super) fn review_json(
     review: &Review,
     declared: &BTreeMap<String, crate::meta::Declared>,
 ) -> String {
-    // § t0jfkh0n1@7fa2y
-    // § n4fbh9vd4.d@6agas
+    // § t0jfkh0n1@5eg24
+    // § n4fbh9vd4.d@9we46
     let mut fields = vec![("base", J::Str(review.base.clone()))];
     if review.folded > 0 {
         fields.push(("remint", J::Bool(true)));
@@ -1695,7 +1684,7 @@ pub(super) fn review_json(
         })
         .collect();
     fields.push(("block", J::Arr(block)));
-    // § t0jfkh0n1.i@47fz2
+    // § t0jfkh0n1.j@mr3y8
     let shared = review
         .shared
         .iter()
@@ -1726,7 +1715,7 @@ pub(super) fn review_json(
         })
         .collect();
     fields.push(("shared", J::Arr(shared)));
-    // § end t0jfkh0n1.i
+    // § end t0jfkh0n1.j
     let laws = review
         .rules
         .iter()

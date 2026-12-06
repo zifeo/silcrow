@@ -21,7 +21,7 @@ pub struct Sandbox {
 
 impl Sandbox {
     pub fn of(ws: &Workspace) -> anyhow::Result<Self> {
-        // § z50y8eyxx.e@re7tt
+        // § z50y8eyxx.e@a3pa4
         let dir = tempfile::tempdir()?;
         let mut files = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
@@ -30,21 +30,30 @@ impl Sandbox {
             paths.extend(crate::walk::decision_files(&project.dir)?);
             paths.extend(crate::walk::code_files(&project.dir)?);
             for path in paths {
-                if !path.is_file() || !seen.insert(path.clone()) {
+                if !crate::side::is_file(&path) || !seen.insert(path.clone()) {
                     continue;
                 }
                 let dest = dir.path().join(path.strip_prefix(&ws.root)?);
                 if let Some(parent) = dest.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::copy(&path, &dest)?;
+                match crate::side::staged(&path) {
+                    Some(text) => std::fs::write(&dest, text)?,
+                    None => drop(std::fs::copy(&path, &dest)?),
+                }
                 files.push((
                     project.key.clone(),
                     path.strip_prefix(&project.dir)?.to_path_buf(),
                 ));
             }
         }
-        let ws = Workspace::at(dir.path().to_path_buf())?;
+        let mut copy = Workspace::at(dir.path().to_path_buf())?;
+        // An external project is read where it is: the copy names it so its laws resolve, and
+        // nothing is written there.
+        copy.projects
+            .extend(ws.projects.iter().filter(|p| p.external).cloned());
+        copy.projects.sort_by(|a, b| a.key.cmp(&b.key));
+        let ws = copy;
         Ok(Self {
             _dir: dir,
             ws,
@@ -59,35 +68,64 @@ impl Sandbox {
             .ok_or_else(|| anyhow::anyhow!("the dry-run copy holds no project `{}`", project.key))
     }
 
+    /// Writes each file the steps changed back to the tree, every file planned before the first
+    /// is written.
+    pub fn commit(&self, ws: &Workspace) -> anyhow::Result<()> {
+        let mut plans: std::collections::BTreeMap<&str, WritePlan> = Default::default();
+        for (key, rel) in &self.files {
+            let (Some(real), Some(copy)) = (ws.get(key), self.ws.get(key)) else {
+                anyhow::bail!("the copy holds no project `{key}`");
+            };
+            let next = crate::side::read_to_string(copy.dir.join(rel))?;
+            if crate::side::read_to_string(real.dir.join(rel))? != next {
+                plans
+                    .entry(key.as_str())
+                    .or_insert_with(|| WritePlan { writes: Vec::new() })
+                    .writes
+                    .push((rel.clone(), next));
+            }
+        }
+        for (key, plan) in plans {
+            let real = ws.get(key).expect("a project the copy was made from");
+            apply(&plan, &real.dir, false)?;
+        }
+        Ok(())
+    }
+
     /// Shows each file the steps changed against the tree, as a dry run shows a write.
     pub fn show(&self, ws: &Workspace) -> anyhow::Result<()> {
         for (key, rel) in &self.files {
             let (Some(real), Some(copy)) = (ws.get(key), self.ws.get(key)) else {
                 anyhow::bail!("the dry-run copy holds no project `{key}`");
             };
-            let next = std::fs::read_to_string(copy.dir.join(rel))?;
+            let next = crate::side::read_to_string(copy.dir.join(rel))?;
+            if crate::side::read_to_string(real.dir.join(rel))? == next {
+                continue;
+            }
             apply(
                 &WritePlan {
-                    writes: vec![(rel.clone(), next)],
+                    writes: vec![(rel.clone(), next.clone())],
                 },
                 &real.dir,
                 true,
             )?;
+            // The next project of the run reads the tree as this dry run would leave it.
+            crate::side::stage(real.dir.join(rel), next);
         }
         Ok(())
     }
 }
 
 pub fn apply(plan: &WritePlan, root: &Path, dry_run: bool) -> std::io::Result<()> {
-    // § z50y8eyxx.c@7atxf
+    // § z50y8eyxx.c@h6sm8
     for (rel, new_body) in &plan.writes {
         let path = root.join(rel);
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let old = crate::side::read_to_string(&path).unwrap_or_default();
         let new_body = keep_line_endings(&old, new_body);
         if old == new_body {
             continue;
         }
-        // § z50y8eyxx.d@3emae
+        // § z50y8eyxx.d@bb4p6
         if dry_run {
             print_diff(rel, &old, &new_body);
         } else {
@@ -102,11 +140,18 @@ pub fn apply(plan: &WritePlan, root: &Path, dry_run: bool) -> std::io::Result<()
     Ok(())
 }
 
+/// Whether writing `new` over `old` changes the file: a writer rebuilds a file from its lines
+/// with LF, and its line endings come back on write, so they alone change nothing.
+pub fn changes(old: &str, new: &str) -> bool {
+    // § k6rfj5k37.a@vka18
+    keep_line_endings(old, new) != old
+}
+
 /// `new` with the line endings of `old`: a line the write kept keeps its own, and a line it
 /// added takes the ending of the old line where it lands. Writers rebuild a file from its
 /// lines with LF, which would rewrite every line of a CRLF file.
 pub fn keep_line_endings(old: &str, new: &str) -> String {
-    // § k6rfj5k37.a@6y9aq
+    // § k6rfj5k37.a@sbjvj
     if !old.contains("\r\n") {
         return new.to_string();
     }
@@ -151,11 +196,11 @@ pub fn keep_line_endings(old: &str, new: &str) -> String {
 
 /// Deletes each file, or in a dry run shows it against an empty result.
 pub fn remove(paths: &[PathBuf], root: &Path, dry_run: bool) -> std::io::Result<()> {
-    // § z50y8eyxx.a@3j8q6
+    // § z50y8eyxx.a@h3515
     for rel in paths {
         let path = root.join(rel);
         if dry_run {
-            print_diff(rel, &std::fs::read_to_string(&path)?, "");
+            print_diff(rel, &crate::side::read_to_string(&path)?, "");
         } else {
             crate::walk::forget();
             std::fs::remove_file(&path)?;
@@ -165,10 +210,10 @@ pub fn remove(paths: &[PathBuf], root: &Path, dry_run: bool) -> std::io::Result<
 }
 
 pub fn print_diff(rel: &Path, old: &str, new: &str) {
-    // § z50y8eyxx.b@191cw
+    // § z50y8eyxx.b@h7kav
     crate::say!("--- a/{}", rel.display());
     crate::say!("+++ b/{}", rel.display());
-    // § z50y8eyxx.a@zcwhn
+    // § z50y8eyxx.a@dndw4
     let old_lines: Vec<&str> = if old.is_empty() {
         vec![]
     } else {
@@ -189,7 +234,7 @@ pub fn print_diff(rel: &Path, old: &str, new: &str) {
 /// The changed lines of `diff`, each run with up to three unchanged lines around it, under the
 /// `@@ -<old>,<count> +<new>,<count> @@` head of its hunk.
 fn hunks(diff: &[String]) -> Vec<String> {
-    // § z50y8eyxx.a@23qkq
+    // § z50y8eyxx.a@ftfph
     const CONTEXT: usize = 3;
     let changed: Vec<usize> = (0..diff.len())
         .filter(|&i| !diff[i].starts_with(' '))
@@ -223,7 +268,7 @@ fn hunks(diff: &[String]) -> Vec<String> {
 /// Every line of both sides, aligned on a longest common subsequence, so a line inserted or
 /// removed shifts nothing after it into a change.
 fn simple_diff(old: &[&str], new: &[&str]) -> Vec<String> {
-    // § z50y8eyxx.f@znbwp
+    // § z50y8eyxx.f@vknva
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..]
         .iter()
@@ -280,14 +325,14 @@ pub fn rewrite_files(
     let mut writes = Vec::new();
     for rel in paths {
         let path = root.join(rel);
-        let Ok(body) = std::fs::read_to_string(&path) else {
+        let Ok(body) = crate::side::read_to_string(&path) else {
             continue;
         };
         let mut next = body.clone();
         for (from, to) in replace {
             next = next.replace(from, to);
         }
-        if next != body {
+        if changes(&body, &next) {
             writes.push((rel.clone(), next));
         }
     }
@@ -351,7 +396,7 @@ mod tests {
         };
         apply(&plan, dir.path(), false).unwrap();
         assert_eq!(
-            std::fs::read_to_string(dir.path().join("f.py")).unwrap(),
+            crate::side::read_to_string(dir.path().join("f.py")).unwrap(),
             "x = 1\r\n# § a@bbbbb\r\n"
         );
     }

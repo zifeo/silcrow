@@ -33,8 +33,8 @@ const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 const LETTERS: &[u8; 22] = b"abcdefghjkmnpqrstvwxyz";
 
 pub fn canonicalise(carrying: &str) -> String {
-    // § nk4k8tqpr.b@yyavk
-    // § nk4k8tqpr.a@r5r8x
+    // § nk4k8tqpr.b@5trc5
+    // § nk4k8tqpr.a@gemt5
     let unaliased = strip_aliases(carrying);
     let stripped = SIGN_RE.replace_all(&unaliased, "");
     // § end nk4k8tqpr.a
@@ -54,7 +54,7 @@ pub fn canonicalise(carrying: &str) -> String {
 /// letter `e`. Every character left that is not a letter, a digit or a space goes, the
 /// emphasis and code delimiters with it.
 fn fold_prose(prose: &str) -> impl Iterator<Item = char> + '_ {
-    // § nk4k8tqpr.b@87zfn
+    // § nk4k8tqpr.b@2krpy
     prose
         .chars()
         .flat_map(char::to_lowercase)
@@ -110,7 +110,7 @@ pub(crate) fn code_spans(text: &str) -> Vec<(bool, &str)> {
 /// loses its head, its own ids and anchor wraps, as the id does, and keeps case, digits, signs
 /// and punctuation, since `1.5` and `15` are two obligations.
 pub fn pin_canon(body: &str) -> String {
-    // § k6rfj5k37.f@84ev0
+    // § k6rfj5k37.f@b2b7r
     let lines: Vec<&str> = body.lines().collect();
     let fence = crate::parse::fence_mask(&lines);
     let mut out = Vec::new();
@@ -140,14 +140,14 @@ pub fn pin_canon(body: &str) -> String {
     out.join("\n")
 }
 
+// § one nk4k8tqpr.a@0cghw, n78k6apjw.a@cfbyq
 pub fn mint_id(carrying: &str) -> String {
-    // § nk4k8tqpr.a@9mw2t
     // silcrow:follow
     encode_hash(canonicalise(carrying).as_bytes())
 }
 
 fn encode_hash(bytes: &[u8]) -> String {
-    // § nk4k8tqpr.c@vk692
+    // § nk4k8tqpr.c@6ttjx
     let mut hasher = Hasher::new();
     hasher.update(bytes);
     let mut xof = hasher.finalize_xof();
@@ -157,7 +157,7 @@ fn encode_hash(bytes: &[u8]) -> String {
 }
 
 pub fn verify_id(carrying: &str, id: &str) -> bool {
-    // § nk4k8tqpr.d@k5fmm
+    // § nk4k8tqpr.d@3dczw
     if id.len() != 9 {
         return false;
     }
@@ -169,8 +169,8 @@ pub fn normalise_id(id: &str) -> String {
 }
 
 pub fn is_crockford_id(id: &str) -> bool {
-    // § n71fgy5xw@rjgf8
-    // § nk4k8tqpr.d@gb677
+    // § n71fgy5xw@gxnw3
+    // § nk4k8tqpr.d@frzt9
     if id.len() != 9 {
         return false;
     }
@@ -202,7 +202,7 @@ pub fn is_provisional_id(id: &str) -> bool {
 }
 
 fn normalise_symbol(c: char) -> char {
-    // § n71fgy5xw.a@84z5w
+    // § n71fgy5xw.a@m50jd
     let lower = c.to_ascii_lowercase();
     match lower {
         'i' | 'l' => '1',
@@ -212,14 +212,14 @@ fn normalise_symbol(c: char) -> char {
 }
 
 fn encode_bits(bytes: &[u8; 6]) -> String {
-    // § nk4k8tqpr.c@grqds
+    // § nk4k8tqpr.c@fptp6
     let mut value: u64 = 0;
     for &b in bytes {
         value = (value << 8) | u64::from(b);
     }
     value >>= 3;
     let mut out = String::with_capacity(9);
-    // § n71fgy5xw@rj1va
+    // § n71fgy5xw@6tmfj
     let first = ((value >> 40) & 0x1f) as usize % LETTERS.len();
     out.push(LETTERS[first] as char);
     let mut rest = value & ((1u64 << 40) - 1);

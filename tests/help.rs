@@ -183,8 +183,8 @@ fn help_lists_exactly_the_fourteen_verbs() {
     assert_eq!(
         verbs,
         [
-            "list", "diff", "check", "fix", "squash", "accept", "log", "stats", "agent", "install",
-            "eject", "upgrade", "help"
+            "list", "diff", "check", "fix", "squash", "accept", "compress", "log", "stats",
+            "agent", "install", "eject", "upgrade", "help"
         ],
         "{stdout}"
     );
@@ -232,7 +232,7 @@ fn check_takes_base_alone_and_fix_takes_it_with_remint() {
 
 #[test]
 fn only_the_verbs_that_write_take_write_and_dry_run() {
-    for verb in ["fix", "accept", "squash", "install", "eject"] {
+    for verb in ["fix", "accept", "squash", "compress", "install", "eject"] {
         com()
             .args([verb, "--help"])
             .assert()

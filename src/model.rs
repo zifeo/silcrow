@@ -109,6 +109,9 @@ pub struct FormError {
 pub struct Lint {
     pub loc: Location,
     pub message: String,
+    /// The law id and the letter a gap lint asks to write back, which `check` keeps only when
+    /// the default branch held that letter.
+    pub gap: Option<(String, String)>,
 }
 
 /// A paragraph `**§ <projectpath>:<id>[.<letter>]**` that takes another project's law, or one of
@@ -119,6 +122,8 @@ pub struct Adoption {
     pub id: String,
     pub letter: Option<String>,
     pub loc: Location,
+    /// The last line of its body: the lists, tables, fences and indented lines right below it.
+    pub end: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -127,6 +132,9 @@ pub struct Scan {
     pub pointers: Vec<Pointer>,
     /// `§ <id>[.<letter>]` named in the prose of a documentation file: a cite only `check` reads.
     pub mentions: Vec<Pointer>,
+    /// A mention inside a strike, `~~§ <id>~~`: history, which `check` neither resolves nor
+    /// flags, and which `squash` reads so that no erased letter is given again under it.
+    pub struck_mentions: Vec<Pointer>,
     pub adoptions: Vec<Adoption>,
     pub form_errors: Vec<FormError>,
     pub lints: Vec<Lint>,

@@ -12,7 +12,7 @@ A marker is the one place where the tree says which code or which documentation 
 
 - (d) Each active clause, or an active law with none, owes a marker that pays its code duty, and each active public promise owes a marker of itself or of a clause in a file the `docs` list matches. An unknown attribute fails `check`.
 
-- (e) `code` and `docs` are lists of patterns read as `notes` is: `install` writes `code` as every file, `**/*`, and `docs` empty, and a block a commit holds reads so where it omits them.
+- (e) ~~`code` and `docs` are lists of patterns read as `notes` is: `install` writes `code` as every file, `**/*`, and `docs` empty, and a block a commit holds reads so where it omits them.~~
 
 - (f) A file the `docs` list matches is documentation, in any language with a comment syntax, whatever `code` matches, and a marker in any other Markdown file that is not a decision note fails `check`.
 
@@ -24,13 +24,17 @@ A marker is the one place where the tree says which code or which documentation 
 
 - (j) A public promise fails `check` while the `docs` list of its block is empty, named with the attribute to set.
 
-- (k) Under `test-markers="error"`, which `install` writes, a marker in test code fails `check`, named with the attribute. Under `warn` it pays the code duty with a warning, and under `allow` without one.
+- (k) ~~Under `test-markers="error"`, which `install` writes, a marker in test code fails `check`, named with the attribute. Under `warn` it pays the code duty with a warning, and under `allow` without one.~~
 
 - (l) `test-markers` may follow its value with rules `<glob>:<value>`, each glob read as a pattern of the `notes` list, and the last rule whose glob matches a file of test code sets the value there.
 
 - (m) In TSX and JSX a marker is also the comment of an expression container, `{/* */}`, the one comment JSX children hold.
 
 - (n) In a file of a tested grammar other than Markdown, a line that opens like a marker inside a string, a heredoc or a YAML block scalar fails `check`, named by its line, since the grammar reads it as text and it pins nothing.
+
+- (o) `code` and `docs` are lists of patterns read as `notes` is.
+
+- (p) Under `test-markers="error"`, the default, a marker in test code fails `check`, named with the attribute. Under `warn` it pays the code duty with a warning, and under `allow` without one.
 
 A marker in a YAML `source: |` block carried a digest nothing verified, and `check` passed.
 

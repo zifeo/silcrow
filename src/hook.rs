@@ -11,12 +11,12 @@ use crate::workspace::Workspace;
 
 /// Hooks belong to the workspace: each event runs on every project that is not external.
 pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
-    // § smn8drkh4.b@2wqm7
+    // § anabq1wt3.b@9a848
     match event {
         "pre-commit" => pre_commit(ws),
-        "post-merge" => post_merge(ws),
+        "post-merge" => post_merge(ws, args),
         "post-rewrite" => post_rewrite(ws, args),
-        // § one hqv22s05t.g@pw8jg
+        // § one nvvzsjhp1.f@q9r5r
         "commit-msg" => {
             eprintln!(
                 "silcrow: `commit-msg` is no hook of this release, and a script an older one wrote runs it: run `silcrow install`, which deletes that script."
@@ -32,13 +32,13 @@ pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
 /// Checks a merge as the index holds it before git commits it: a failing merge into a shared
 /// branch is refused, and one into a branch that is not shared warned on, as `pre-commit` does.
 fn pre_merge_commit(ws: &Workspace) -> Result<()> {
-    // § kehczgymw.a@mvsc6
+    // § kehczgymw.a@xd2ky
     let index = IndexTree::export(&ws.root)?;
     let outcome = check_index(ws, &index);
     index.remove()?;
     // Git read the copy as the worktree of this index, so its stat data names the copy:
     // `git merge --abort` refuses a stale index.
-    crate::workspace::git(&ws.root)
+    crate::git::git(&ws.root)
         .args(["update-index", "-q", "--refresh"])
         .status()?;
     match outcome? {
@@ -57,15 +57,16 @@ fn pre_merge_commit(ws: &Workspace) -> Result<()> {
 
 /// The check of the index, as `pre-commit` reads it, with nothing fixed.
 fn check_index(ws: &Workspace, index: &IndexTree) -> Result<Outcome> {
-    let copy = index_workspace(ws, index)?;
-    let mut report = check::validate(&copy, &copy.local(), true)?;
-    report.harness = staged_harness(ws, &copy)?;
+    // The merge is judged as the index holds it, its harness and its default branch included,
+    // so no unstaged edit of the worktree reaches it.
+    let copy = index_workspace(ws, &index.dir)?;
+    let mut report = validate_copy(ws, &copy)?;
     report.errors.extend(stray_markers(&copy)?);
     if report.is_closed() {
         check::print_report(&report, false, None, false, &check::Owned::Off);
         return Ok(Outcome::Passed);
     }
-    let (outcome, _) = failed(ws)?;
+    let (outcome, _) = failed(&copy)?;
     let warned = matches!(outcome, Outcome::Warned(_));
     check::print_report(&report, false, None, warned, &check::Owned::Off);
     Ok(outcome)
@@ -75,9 +76,7 @@ fn check_index(ws: &Workspace, index: &IndexTree) -> Result<Outcome> {
 /// holds that branch or it is the default branch, and refuses the push when one fails. Git
 /// writes one line per ref on stdin: local ref, local object, remote ref, remote object.
 fn pre_push(ws: &Workspace) -> Result<()> {
-    // § kehczgymw.b@hq4me
-    let dirs: Vec<&Path> = ws.local().iter().map(|p| p.dir.as_path()).collect();
-    let default = format!("refs/heads/{}", crate::published::branch(&dirs)?);
+    // § kehczgymw.b@dhjyz
     let mut input = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
     let absent = |sha: &str| sha.bytes().all(|b| b == b'0');
@@ -87,11 +86,23 @@ fn pre_push(ws: &Workspace) -> Result<()> {
         let [_, local, remote_ref, remote] = line.split_whitespace().collect::<Vec<_>>()[..] else {
             bail!("pre-push: git wrote a line that is not `<local ref> <local object> <remote ref> <remote object>`: {line:?}");
         };
-        let held = !absent(remote) || remote_ref == default;
-        if absent(local) || !remote_ref.starts_with("refs/heads/") || !held {
+        if absent(local) || !remote_ref.starts_with("refs/heads/") || checked.contains(local) {
             continue;
         }
-        if checked.insert(local.to_string()) && !commit_passes(ws, local)? {
+        // A checkout of the pushed commit, where `HEAD` names it: its own block names the
+        // default branch, and no edit of the worktree or branch checked out reaches the check.
+        let tree = crate::side::Tree::at(&ws.root, local)?;
+        let dirs: Vec<&Path> = tree.ws.local().iter().map(|p| p.dir.as_path()).collect();
+        // A commit that holds no project has nothing to check.
+        if dirs.is_empty() {
+            continue;
+        }
+        let default = crate::published::held_branch(&tree.ws.root, &dirs)?.name;
+        if absent(remote) && remote_ref != format!("refs/heads/{default}") {
+            continue;
+        }
+        checked.insert(local.to_string());
+        if !commit_passes(ws, &tree, local)? {
             refused.push(remote_ref.trim_start_matches("refs/heads/").to_string());
         }
     }
@@ -106,25 +117,30 @@ fn pre_push(ws: &Workspace) -> Result<()> {
     Ok(())
 }
 
-/// Whether the tree `rev` commits passes `check`, read from a copy outside the repository, and
-/// its report printed when it does not.
-fn commit_passes(ws: &Workspace, rev: &str) -> Result<bool> {
-    let dir = std::env::temp_dir().join(format!(
-        "silcrow-push-{}-{}",
-        std::process::id(),
-        crate::published::short(rev)
-    ));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let report = crate::published::write_tree(&ws.root, rev, &dir).and_then(|()| {
-        let copy = Workspace::at(dir.clone())?;
-        let mut report = check::validate(&copy, &copy.local(), true)?;
+/// The check of the tree `rev` commits, read from a copy written out as the index is, so no
+/// edit, untracked file or move in the worktree reaches it.
+fn commit_report(ws: &Workspace, rev: &str) -> Result<check::CheckReport> {
+    tree_report(ws, IndexTree::commit(&ws.root, rev)?)
+}
+
+fn tree_report(ws: &Workspace, tree: IndexTree) -> Result<check::CheckReport> {
+    let report = index_workspace(ws, &tree.dir).and_then(|copy| {
+        let mut report = validate_copy(ws, &copy)?;
         report.errors.extend(stray_markers(&copy)?);
         Ok(report)
     });
-    std::fs::remove_dir_all(&dir)?;
-    let report = report?;
+    tree.remove()?;
+    report
+}
+
+/// Whether the commit `rev`, checked out at `tree`, passes `check`, and its report printed when
+/// it does not.
+fn commit_passes(ws: &Workspace, tree: &crate::side::Tree, rev: &str) -> Result<bool> {
+    let report = index_workspace(ws, &tree.ws.root).and_then(|copy| {
+        let mut report = validate_copy(ws, &copy)?;
+        report.errors.extend(stray_markers(&copy)?);
+        Ok(report)
+    })?;
     if report.is_closed() {
         return Ok(true);
     }
@@ -134,7 +150,7 @@ fn commit_passes(ws: &Workspace, rev: &str) -> Result<bool> {
 }
 
 fn pre_commit(ws: &Workspace) -> Result<()> {
-    // § gyhzk1qye.c@126v5
+    // § gyhzk1qye.c@16xkj
     let staged = staged_paths(&ws.root)?;
     let index = IndexTree::export(&ws.root)?;
     let outcome = fix_and_check_index(ws, &index, &staged);
@@ -155,7 +171,7 @@ fn pre_commit(ws: &Workspace) -> Result<()> {
 /// Says why a commit whose check failed goes through on `branch`, which is not shared, `hook`
 /// being the hook that let it.
 fn let_through(hook: &str, branch: &str) {
-    // § pga7yfvm9.e@47f7p
+    // § pga7yfvm9.e@grc8j
     println!(
         "\nThe branch `{branch}` is not shared: it is not the default branch and no remote-tracking ref bears its name. So `{hook}` reported each error as a warning and let the commit through, writing nothing `fix` rewrote. Once the branch is pushed, they block a commit, and `pre-push` refuses to update a shared branch with them."
     );
@@ -172,7 +188,7 @@ enum Outcome {
 /// The outcome of a failed check: a warning on a branch that is not shared, else a refusal,
 /// with the tag its error lines print.
 fn failed(ws: &Workspace) -> Result<(Outcome, &'static str)> {
-    // § pga7yfvm9.e@m3spw
+    // § pga7yfvm9.e@hysrm
     let dirs: Vec<&Path> = ws.local().iter().map(|p| p.dir.as_path()).collect();
     Ok(match crate::published::unshared(&ws.root, &dirs)? {
         Some(branch) => (Outcome::Warned(branch), "WRN"),
@@ -183,8 +199,8 @@ fn failed(ws: &Workspace) -> Result<(Outcome, &'static str)> {
 /// Fixes the index copy, carries each rewrite into the index and the worktree, then checks
 /// the copy: the tree the commit records.
 fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Outcome> {
-    // § gyhzk1qye.d@81ddh
-    let copy = index_workspace(ws, index)?;
+    // § gyhzk1qye.d@mwdjx
+    let copy = index_workspace(ws, &index.dir)?;
     let unstaged = unstaged_projects(ws, &copy);
     if !unstaged.is_empty() {
         let (outcome, tag) = failed(ws)?;
@@ -194,56 +210,29 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
         );
         return Ok(outcome);
     }
-    let mut rewritten = Vec::new();
-    // § ave4h4m3g.c@dpsvj
-    let projects: Vec<(&crate::workspace::ProjectRef, Option<Vec<PathBuf>>)> = copy
-        .local()
-        .into_iter()
-        .map(|project| {
-            // § j3m715h92.f@xrasx
-            let rel = project.dir.strip_prefix(&index.dir).unwrap_or(&project.dir);
-            let mine: Vec<PathBuf> = staged
-                .iter()
-                .filter_map(|path| path.strip_prefix(rel).ok().map(Path::to_path_buf))
-                .collect();
-            (project, Some(mine))
-        })
-        .collect();
-    let mut fixed = |project: &crate::workspace::ProjectRef, paths: Option<Vec<PathBuf>>| {
-        let rel = project.dir.strip_prefix(&index.dir).unwrap_or(&project.dir);
-        rewritten.extend(paths.into_iter().flatten().map(|path| rel.join(path)));
-    };
-    // Projects that rewrite no decision note read nothing another writes: they run beside
-    // each other, and each prints in project order what it would have printed alone.
-    match (projects.len() > 1).then(|| resolve::independent_plans(&copy, &projects)) {
-        Some(Some(plans)) => {
-            let runs = crate::par::map(
-                projects.iter().zip(plans).collect(),
-                |_| 1,
-                |((project, mine), plan)| {
-                    let mine = mine.as_deref().unwrap_or_default();
-                    crate::out::held(|| resolve::resolve_planned(&copy, project, mine, false, plan))
-                },
-            );
-            for ((project, _), (paths, written)) in projects.iter().zip(runs) {
+    let (fixed, written) = crate::out::held(|| fix_index(&copy, index, staged));
+    let mut rewritten = match fixed {
+        Ok(rewritten) => {
+            crate::out::release(&written);
+            rewritten
+        }
+        Err(e) => {
+            // § pga7yfvm9.e@aed71
+            let (outcome, _) = failed(ws)?;
+            let Outcome::Warned(_) = outcome else {
                 crate::out::release(&written);
-                fixed(project, paths?);
-            }
+                return Err(e);
+            };
+            let report = staged_report(ws)?;
+            println!("  WRN {e:#}");
+            check::print_report(&report, false, None, true, &check::Owned::Off);
+            return Ok(outcome);
+            // § end pga7yfvm9.e
         }
-        _ => {
-            for (project, mine) in &projects {
-                let mine = mine.as_deref().unwrap_or_default();
-                fixed(
-                    project,
-                    resolve::resolve_staged(&copy, project, mine, false)?,
-                );
-            }
-        }
-    }
-    // § end ave4h4m3g.c
+    };
     rewritten.sort();
     rewritten.dedup();
-    // § pga7yfvm9.b@37217
+    // § pga7yfvm9.b@cd5jg
     let partial: Vec<String> = rewritten
         .iter()
         .filter(|rel| differs_from_index(&ws.root, rel))
@@ -258,21 +247,21 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
         return Ok(outcome);
     }
     // § end pga7yfvm9.b
-    let mut report = check::validate(&copy, &copy.local(), true)?;
+    let mut report = validate_copy(ws, &copy)?;
     report.harness = staged_harness(ws, &copy)?;
     report.errors.extend(stray_markers(&copy)?);
     if !report.is_closed() {
-        // § pga7yfvm9.a@9ynav
+        // § pga7yfvm9.a@h2zsz
         // A failed check writes nothing back: an id minted for a `+name` that a file left
         // out of the index also names would leave that file a pointer `fix` cannot resolve.
         let (outcome, _) = failed(ws)?;
-        check::print_report(
-            &report,
-            false,
-            None,
-            matches!(outcome, Outcome::Warned(_)),
-            &check::Owned::Off,
-        );
+        let warned = matches!(outcome, Outcome::Warned(_));
+        // A commit let through records the index as staged, not as `fix` left the copy.
+        let report = match warned {
+            true => staged_report(ws)?,
+            false => report,
+        };
+        check::print_report(&report, false, None, warned, &check::Owned::Off);
         return Ok(outcome);
     }
     check::print_report(&report, false, None, false, &check::Owned::Off);
@@ -284,11 +273,74 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
     Ok(Outcome::Passed)
 }
 
+/// The check of the index as staged, exported again: `fix` may have rewritten the copy it ran on.
+fn staged_report(ws: &Workspace) -> Result<check::CheckReport> {
+    let index = IndexTree::export(&ws.root)?;
+    let copy = index_workspace(ws, &index.dir)?;
+    let mut report = validate_copy(ws, &copy)?;
+    report.harness = staged_harness(ws, &copy)?;
+    report.errors.extend(stray_markers(&copy)?);
+    Ok(report)
+}
+
+/// Runs `fix` on the staged paths of each project of the index copy, and returns each path it
+/// rewrote, relative to the copy.
+fn fix_index(copy: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut rewritten = Vec::new();
+    // § gyhzk1qye.f@twwv9
+    let projects: Vec<(&crate::workspace::ProjectRef, Option<Vec<PathBuf>>)> = copy
+        .local()
+        .into_iter()
+        .map(|project| {
+            // § j3m715h92.f@7agbh
+            let rel = project.dir.strip_prefix(&index.dir).unwrap_or(&project.dir);
+            let mine: Vec<PathBuf> = staged
+                .iter()
+                .filter_map(|path| path.strip_prefix(rel).ok().map(Path::to_path_buf))
+                .collect();
+            (project, Some(mine))
+        })
+        .collect();
+    let mut fixed = |project: &crate::workspace::ProjectRef, paths: Option<Vec<PathBuf>>| {
+        let rel = project.dir.strip_prefix(&index.dir).unwrap_or(&project.dir);
+        rewritten.extend(paths.into_iter().flatten().map(|path| rel.join(path)));
+    };
+    // Projects that rewrite no decision note read nothing another writes: they run beside
+    // each other, and each prints in project order what it would have printed alone.
+    match (projects.len() > 1).then(|| resolve::independent_plans(copy, &projects)) {
+        Some(Some(plans)) => {
+            let runs = crate::par::map(
+                projects.iter().zip(plans).collect(),
+                |_| 1,
+                |((project, mine), plan)| {
+                    let mine = mine.as_deref().unwrap_or_default();
+                    crate::out::held(|| resolve::resolve_planned(copy, project, mine, false, plan))
+                },
+            );
+            for ((project, _), (paths, written)) in projects.iter().zip(runs) {
+                crate::out::release(&written);
+                fixed(project, paths?);
+            }
+        }
+        _ => {
+            for (project, mine) in &projects {
+                let mine = mine.as_deref().unwrap_or_default();
+                fixed(
+                    project,
+                    resolve::resolve_staged(copy, project, mine, false)?,
+                );
+            }
+        }
+    }
+    // § end gyhzk1qye.f
+    Ok(rewritten)
+}
+
 /// The workspace the index holds. The index keeps a nested repository as a gitlink or not at
 /// all, so each external project is read from the worktree.
-fn index_workspace(ws: &Workspace, index: &IndexTree) -> Result<Workspace> {
-    // § gyhzk1qye.d@ctdmj
-    let mut copy = Workspace::discover(&index.dir)?;
+fn index_workspace(ws: &Workspace, dir: &Path) -> Result<Workspace> {
+    // § gyhzk1qye.d@hx4fj
+    let mut copy = Workspace::discover(dir)?;
     for project in ws.projects.iter().filter(|project| project.external) {
         if copy.get(&project.key).is_none() {
             copy.projects.push(project.clone());
@@ -298,9 +350,35 @@ fn index_workspace(ws: &Workspace, index: &IndexTree) -> Result<Workspace> {
     Ok(copy)
 }
 
+/// The check of a copy of the tree, each drifted pin's project named by its directory in the
+/// worktree: the copy is gone once the hook returns, and its one `accept` call must run.
+fn validate_copy(ws: &Workspace, copy: &Workspace) -> Result<check::CheckReport> {
+    let mut report = check::validate(copy, &copy.local(), true)?;
+    for pin in report.pins.values_mut() {
+        if let Ok(rel) = pin.dir.strip_prefix(&copy.root) {
+            // `join` of an empty path would end the root with a separator.
+            if !rel.as_os_str().is_empty() {
+                pin.dir = ws.root.join(rel);
+            } else {
+                pin.dir = ws.root.clone();
+            }
+        }
+    }
+    // A harness finding names its file by its path, which reads as `check` prints it in the
+    // worktree rather than as the copy's.
+    let (copy_root, root) = (
+        copy.root.display().to_string(),
+        ws.root.display().to_string(),
+    );
+    for text in report.harness.iter_mut().chain(report.warnings.iter_mut()) {
+        *text = text.replace(&copy_root, &root);
+    }
+    Ok(report)
+}
+
 /// The `AGENTS.md` of each project of the worktree that the index does not hold as a project.
 fn unstaged_projects(ws: &Workspace, copy: &Workspace) -> Vec<String> {
-    // § pga7yfvm9.c@7s2aq
+    // § pga7yfvm9.c@v15va
     ws.local()
         .into_iter()
         .filter(|project| copy.get(&project.key).is_none_or(|staged| staged.external))
@@ -315,7 +393,7 @@ fn unstaged_projects(ws: &Workspace, copy: &Workspace) -> Vec<String> {
 /// The versioned harness of the index that differs from what this binary writes, each named by
 /// its path in the workspace: unstaged when the worktree holds it as this binary writes it.
 fn staged_harness(ws: &Workspace, copy: &Workspace) -> Result<Vec<String>> {
-    // § gyhzk1qye.d@9m5hv
+    // § gyhzk1qye.d@r81v9
     let versioned =
         |root: &Path, projects: Vec<&crate::workspace::ProjectRef>| -> Result<Vec<PathBuf>> {
             let mut out = Vec::new();
@@ -343,7 +421,7 @@ fn staged_harness(ws: &Workspace, copy: &Workspace) -> Result<Vec<String>> {
                     "{} is not staged as `silcrow install` wrote it. Stage it, with `git add -f` when git ignores it.",
                     rel.display()
                 )
-            } else if copy.root.join(&rel).exists() {
+            } else if crate::side::exists(copy.root.join(&rel)) {
                 format!(
                     "{} differs from this binary. Run `silcrow install`, then stage it.",
                     rel.display()
@@ -361,14 +439,14 @@ fn staged_harness(ws: &Workspace, copy: &Workspace) -> Result<Vec<String>> {
 /// Each marker or end in a file outside every project, which no project checks. A workspace
 /// with no project has Silcrow installed nowhere, so it has none.
 pub fn stray_markers(ws: &Workspace) -> Result<Vec<String>> {
-    // § r4dndth75.e@bxwhx
+    // § r4dndth75.e@0zma5
     let mut out = Vec::new();
     if ws.projects.is_empty() {
         return Ok(out);
     }
     for path in crate::walk::files_outside_projects(&ws.root)? {
-        let text =
-            std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        let text = crate::side::read_to_string(&path)
+            .with_context(|| format!("read {}", path.display()))?;
         if !text.contains('§') {
             continue;
         }
@@ -393,15 +471,16 @@ pub fn stray_markers(ws: &Workspace) -> Result<Vec<String>> {
 
 /// Whether the worktree holds `rel` with content the index does not: a partially staged file.
 fn differs_from_index(root: &Path, rel: &Path) -> bool {
-    !crate::workspace::git(root)
+    !crate::git::git(root)
         .args(["diff", "--quiet", "--"])
         .arg(rel)
         .status()
         .is_ok_and(|status| status.success())
 }
 
-/// The index written out as a tree beside the repository, read through the same git
-/// directory so the default branch resolves as from the worktree.
+/// The index, or the tree of a commit, written out beside the repository and read through the
+/// same git directory, so the default branch resolves as from the worktree and every file of it
+/// reads as tracked.
 struct IndexTree {
     dir: PathBuf,
 }
@@ -412,7 +491,7 @@ impl IndexTree {
         let dir = PathBuf::from(&git_dir).join("silcrow-index");
         write_index(root, &dir, true)?;
         crate::walk::forget();
-        // § faq86xmas.f@e6c0w
+        // § faq86xmas.f@hgjg9
         if std::env::var_os("SILCROW_CACHE_VERIFY").is_some() {
             let full = PathBuf::from(&git_dir).join("silcrow-index-full");
             write_index(root, &full, false)?;
@@ -430,6 +509,20 @@ impl IndexTree {
         Ok(Self { dir })
     }
 
+    /// The tree `rev` commits, written out as the index is.
+    fn commit(root: &Path, rev: &str) -> Result<Self> {
+        let git_dir = git_line(root, &["rev-parse", "--absolute-git-dir"])?;
+        let dir = PathBuf::from(&git_dir)
+            .join(format!("silcrow-commit-{}", crate::published::short(rev)));
+        if crate::side::exists(&dir) {
+            remove_tree(&dir)?;
+        }
+        crate::published::write_tree(root, rev, &dir)?;
+        crate::walk::forget();
+        std::fs::write(dir.join(".git"), format!("gitdir: {git_dir}\n"))?;
+        Ok(Self { dir })
+    }
+
     fn remove(&self) -> Result<()> {
         crate::walk::forget();
         remove_tree(&self.dir)
@@ -439,11 +532,11 @@ impl IndexTree {
 /// Writes the index as a tree at `dir`. With `from_worktree`, a staged file the worktree holds
 /// as staged is copied from it, and git writes the rest.
 fn write_index(root: &Path, dir: &Path, from_worktree: bool) -> Result<()> {
-    if dir.exists() {
+    if crate::side::exists(dir) {
         remove_tree(dir)?;
     }
     std::fs::create_dir_all(dir)?;
-    let mut checkout = crate::workspace::git(root);
+    let mut checkout = crate::git::git(root);
     checkout
         .args(["checkout-index", "--force"])
         .arg(format!("--prefix={}/", dir.display()));
@@ -481,7 +574,7 @@ fn remove_tree(dir: &Path) -> Result<()> {
     let mut dirs = vec![dir.to_path_buf()];
     let mut at = 0;
     while at < dirs.len() {
-        for item in std::fs::read_dir(&dirs[at])? {
+        for item in crate::side::read_dir(&dirs[at])? {
             let item = item?;
             match item.file_type()?.is_dir() {
                 true => dirs.push(item.path()),
@@ -504,7 +597,7 @@ fn tree_of(dir: &Path) -> Result<std::collections::BTreeMap<PathBuf, (Vec<u8>, b
     let mut out = std::collections::BTreeMap::new();
     let mut dirs = vec![dir.to_path_buf()];
     while let Some(at) = dirs.pop() {
-        for item in std::fs::read_dir(&at)? {
+        for item in crate::side::read_dir(&at)? {
             let path = item?.path();
             let meta = std::fs::symlink_metadata(&path)?;
             let rel = path.strip_prefix(dir).unwrap_or(&path).to_path_buf();
@@ -514,7 +607,7 @@ fn tree_of(dir: &Path) -> Result<std::collections::BTreeMap<PathBuf, (Vec<u8>, b
                 let target = std::fs::read_link(&path)?;
                 out.insert(rel, (target.to_string_lossy().as_bytes().to_vec(), false));
             } else {
-                out.insert(rel, (std::fs::read(&path)?, runs(&meta)));
+                out.insert(rel, (crate::side::read(&path)?, runs(&meta)));
             }
         }
     }
@@ -526,13 +619,13 @@ fn tree_of(dir: &Path) -> Result<std::collections::BTreeMap<PathBuf, (Vec<u8>, b
 /// when the index cannot be read this way, which a full export then covers: a conflict, a
 /// sparse checkout, or a repository whose objects are not named by SHA-1.
 fn cloned_from_worktree(root: &Path, dir: &Path) -> Option<Vec<String>> {
-    // § pga7yfvm9@zsq1m
+    // § pga7yfvm9@2bpbj
     let format = git_line(root, &["rev-parse", "--show-object-format"]).ok()?;
     let sparse = git_line(root, &["config", "--bool", "core.sparseCheckout"]).ok();
     if format != "sha1" || sparse.as_deref() == Some("true") {
         return None;
     }
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["ls-files", "--stage", "-z"])
         .output()
         .ok()
@@ -568,8 +661,8 @@ fn copy_if_staged(from: &Path, to: &Path, blob: &str, executable: bool) -> bool 
     if !copied {
         return false;
     }
-    let held = std::fs::read(to).is_ok_and(|bytes| crate::workspace::blob_id(&bytes) == blob);
-    let mode = std::fs::metadata(to).is_ok_and(|m| runs(&m) == executable);
+    let held = crate::side::read(to).is_ok_and(|bytes| crate::workspace::blob_id(&bytes) == blob);
+    let mode = crate::side::metadata(to).is_ok_and(|m| runs(&m) == executable);
     if held && mode {
         return true;
     }
@@ -589,7 +682,7 @@ fn runs(_: &std::fs::Metadata) -> bool {
 }
 
 fn git_line(root: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::workspace::git(root).args(args).output()?;
+    let out = crate::git::git(root).args(args).output()?;
     if !out.status.success() {
         bail!(
             "git {}: {}",
@@ -601,7 +694,7 @@ fn git_line(root: &Path, args: &[&str]) -> Result<String> {
 }
 
 fn staged_paths(root: &Path) -> Result<Vec<PathBuf>> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["diff", "--cached", "--name-only"])
         .output()?;
     if !out.status.success() {
@@ -619,9 +712,7 @@ fn restage(root: &Path, paths: &[PathBuf]) -> Result<()> {
         let Some(path) = rel.to_str() else {
             continue;
         };
-        let status = crate::workspace::git(root)
-            .args(["add", "--", path])
-            .status()?;
+        let status = crate::git::git(root).args(["add", "--", path]).status()?;
         if !status.success() {
             bail!("git add failed for {}", rel.display());
         }
@@ -629,16 +720,27 @@ fn restage(root: &Path, paths: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-fn post_merge(ws: &Workspace) -> Result<()> {
+fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
     eprintln!("silcrow: post-merge semantic collision check");
-    let mut report = check::validate(ws, &ws.local(), true)?;
-    report.errors.extend(stray_markers(ws)?);
-    // § dveb6b5vj@et8mm
+    // A squash merge records no commit: what it merged is the index the next commit records.
+    let squash = args.first().is_some_and(|flag| flag == "1");
+    let mut report = match squash {
+        true => {
+            let report = tree_report(ws, IndexTree::export(&ws.root)?)?;
+            // As in `pre_merge_commit`: the export left the index's stat data naming the copy.
+            crate::git::git(&ws.root)
+                .args(["update-index", "-q", "--refresh"])
+                .status()?;
+            report
+        }
+        false => commit_report(ws, "HEAD")?,
+    };
+    // § dveb6b5vj@hj9mg
     let merge_report = crate::merge::parent_conflicts(ws)?;
     report.errors.extend(merge_report.errors);
     report.warnings.extend(merge_report.warnings);
     // § end dveb6b5vj
-    // § gyhzk1qye.e@2adk2
+    // § gyhzk1qye.e@yyqw1
     if !check::print_report(&report, false, None, false, &check::Owned::Off) {
         crate::cache::flush();
         std::process::exit(1);
@@ -648,21 +750,20 @@ fn post_merge(ws: &Workspace) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@na3cq
+    // § rwvvdms6f@w772e
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
         &mut std::io::stdin().lock(),
     )?;
-    let mut report = check::validate(ws, &ws.local(), true)?;
-    report.errors.extend(stray_markers(ws)?);
+    let mut report = commit_report(ws, "HEAD")?;
     for project in ws.local() {
         let (genealogy_errors, genealogy_warnings) =
             verify_rewrite_genealogy(&project.dir, before.as_deref())?;
         report.errors.extend(genealogy_errors);
         report.warnings.extend(genealogy_warnings);
     }
-    // § gyhzk1qye.e@nha2h
+    // § gyhzk1qye.e@503dy
     if !check::print_report(&report, false, None, false, &check::Owned::Off) {
         crate::cache::flush();
         std::process::exit(1);
@@ -678,7 +779,7 @@ fn rewritten_commit(
     kind: Option<&str>,
     stdin: &mut dyn std::io::BufRead,
 ) -> Result<Option<String>> {
-    // § rwvvdms6f@f88xj
+    // § rwvvdms6f@q6rq3
     if kind == Some("amend") {
         let mut line = String::new();
         stdin.read_line(&mut line)?;
@@ -687,7 +788,7 @@ fn rewritten_commit(
         };
         return Ok(Some(old.to_string()));
     }
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["rev-parse", "--verify", "-q", "ORIG_HEAD"])
         .output()?;
     Ok(out
@@ -727,7 +828,7 @@ fn verify_rewrite_genealogy(
 }
 
 fn rewrite_changed_paths(root: &Path, before: &str) -> Result<BTreeSet<PathBuf>> {
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["diff", "--relative", "--name-only", before, "HEAD"])
         .output()?;
     if !out.status.success() {
@@ -742,8 +843,8 @@ fn rewrite_changed_paths(root: &Path, before: &str) -> Result<BTreeSet<PathBuf>>
 
 fn pre_rewrite_law_ids(root: &Path, before: &str) -> Result<BTreeSet<String>> {
     let mut ids = BTreeSet::new();
-    let project = crate::walk::Project::at(root)?;
-    let out = crate::workspace::git(root)
+    let project = crate::walk::Project::at_rev(root, before)?;
+    let out = crate::git::git(root)
         .args(["ls-tree", "-r", "--name-only", before, "--"])
         .args(
             project
@@ -775,10 +876,7 @@ fn pre_rewrite_law_ids(root: &Path, before: &str) -> Result<BTreeSet<String>> {
 
 fn scan_at_rev(root: &Path, rev: &str, rel: &Path) -> parse::Scan {
     let spec = format!("{}:./{}", rev, rel.to_string_lossy());
-    let out = crate::workspace::git(root)
-        .args(["show", &spec])
-        .output()
-        .ok();
+    let out = crate::git::git(root).args(["show", &spec]).output().ok();
     let Some(out) = out else {
         return parse::Scan::default();
     };
@@ -818,11 +916,11 @@ fn select_genealogy_ids(
 }
 
 pub fn script(root: &Path, event: &str) -> String {
-    // § gyhzk1qye.c@v6yd6
+    // § gyhzk1qye.c@dzjtd
     // Git runs a hook from the root of the worktree that commits, so the script names no
     // path and every linked worktree shares it.
     if is_silcrow_repo(root) {
-        // § vz45j4qce@3a4ef
+        // § vz45j4qce@rar4w
         format!("#!/bin/sh\nset -e\nexec cargo run -q -- hook {event} \"$@\"\n")
     } else {
         format!("#!/bin/sh\nset -e\nexec silcrow hook {} \"$@\"\n", event)
@@ -833,14 +931,14 @@ pub fn script(root: &Path, event: &str) -> String {
 /// is the index tree a hook writes inside the git directory. A linked worktree's `.git` is a
 /// file, and its hooks are those of the common git directory.
 pub fn hooks_dir(root: &Path) -> Result<Option<PathBuf>> {
-    // § gyhzk1qye.a@46j8d
+    // § gyhzk1qye.a@5a8fe
     let dot_git = root.join(".git");
-    if !dot_git.exists() {
+    if !crate::side::exists(&dot_git) {
         return Ok(None);
     }
-    if dot_git.is_file() {
-        let link = std::fs::read_to_string(&dot_git)?;
-        // § gyhzk1qye.b@39thf
+    if crate::side::is_file(&dot_git) {
+        let link = crate::side::read_to_string(&dot_git)?;
+        // § gyhzk1qye.b@063w3
         let Some(git_dir) = link.trim().strip_prefix("gitdir: ") else {
             bail!(
                 "{} is a file that names no `gitdir:`, so its hooks cannot be found",
@@ -858,7 +956,7 @@ pub fn hooks_dir(root: &Path) -> Result<Option<PathBuf>> {
             root.join(path)
         }));
     }
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["config", "--get", "core.hooksPath"])
         .output()?;
     let configured = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -886,7 +984,7 @@ const RETIRED: [&str; 1] = ["commit-msg"];
 
 /// Each hook of a retired event whose script an older release of Silcrow wrote.
 fn retired_ours(dir: &Path) -> Vec<PathBuf> {
-    // § hqv22s05t.g@svnb2
+    // § nvvzsjhp1.f@8p9x2
     RETIRED
         .iter()
         .map(|event| dir.join(event))
@@ -895,7 +993,7 @@ fn retired_ours(dir: &Path) -> Vec<PathBuf> {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or_default();
-            std::fs::read_to_string(path).is_ok_and(|text| is_ours(&text, event))
+            crate::side::read_to_string(path).is_ok_and(|text| is_ours(&text, event))
         })
         .collect()
 }
@@ -911,12 +1009,12 @@ pub fn is_retired(path: &Path) -> bool {
 /// a `hook.*` git config entry, or a file of the hooks directory that a hook manager wrote and
 /// that is not the copy of the git template. Silcrow then writes no hook of its own.
 pub fn hook_manager(root: &Path) -> Result<Option<String>> {
-    // § hqv22s05t.fa@jx21y
+    // § nvvzsjhp1.e@beyy9
     let path = git_line(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
     if !path.is_empty() {
         return Ok(Some(format!("`core.hooksPath` ({path})")));
     }
-    let out = crate::workspace::git(root)
+    let out = crate::git::git(root)
         .args(["config", "--name-only", "--get-regexp", r"^hook\."])
         .output()?;
     let entry = String::from_utf8_lossy(&out.stdout);
@@ -926,19 +1024,21 @@ pub fn hook_manager(root: &Path) -> Result<Option<String>> {
     let Some(dir) = hooks_dir(root)? else {
         return Ok(None);
     };
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    let Ok(entries) = crate::side::read_dir(&dir) else {
         return Ok(None);
     };
     let mut hooks: Vec<PathBuf> = entries
         .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "sample"))
+        .filter(|path| {
+            crate::side::is_file(path) && path.extension().is_none_or(|ext| ext != "sample")
+        })
         .collect();
     hooks.sort();
     Ok(hooks.into_iter().find_map(|path| {
         if template_copy(root, &path).is_some() {
             return None;
         }
-        let tool = manager_wrote(&std::fs::read(&path).ok()?)?;
+        let tool = manager_wrote(&crate::side::read(&path).ok()?)?;
         let shown = path.strip_prefix(root).unwrap_or(&path);
         Some(format!("{tool} (`{}`)", shown.display()))
     }))
@@ -946,7 +1046,7 @@ pub fn hook_manager(root: &Path) -> Result<Option<String>> {
 
 /// The hook manager that wrote a hook whose text is `text`, among those Silcrow knows.
 fn manager_wrote(text: &[u8]) -> Option<&'static str> {
-    // § hqv22s05t.c@8bjbw
+    // § nvvzsjhp1.c@dq9ck
     let text = String::from_utf8_lossy(text);
     [
         ("\"${HK:-1}\"", "hk"),
@@ -991,7 +1091,7 @@ fn executable(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+        crate::side::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
@@ -1001,8 +1101,8 @@ fn executable(path: &Path) -> bool {
 }
 
 fn hook_state(root: &Path, path: &Path, event: &str) -> HookState {
-    // § hqv22s05t.b@2jqvh
-    match std::fs::read(path) {
+    // § nvvzsjhp1.b@hps6k
+    match crate::side::read(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => HookState::Write(None),
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(old) if old == script(root, event) && executable(path) => HookState::Current,
@@ -1016,7 +1116,7 @@ fn hook_state(root: &Path, path: &Path, event: &str) -> HookState {
 /// Hooks whose script differs from the one this binary writes, each with the line
 /// `silcrow hook <event> "$@"` to add to it when another tool wrote it.
 pub fn drift(root: &Path) -> Result<Vec<(PathBuf, Option<String>)>> {
-    // § gyhzk1qye.a@5tngq
+    // § gyhzk1qye.a@05t8w
     let Some(dir) = hooks_dir(root)? else {
         return Ok(Vec::new());
     };
@@ -1043,7 +1143,9 @@ pub fn installed(root: &Path) -> Result<Vec<PathBuf>> {
     let mut out: Vec<PathBuf> = EVENTS
         .iter()
         .map(|event| (dir.join(event), script(root, event)))
-        .filter(|(path, body)| std::fs::read_to_string(path).ok().as_deref() == Some(body.as_str()))
+        .filter(|(path, body)| {
+            crate::side::read_to_string(path).ok().as_deref() == Some(body.as_str())
+        })
         .map(|(path, _)| path)
         .collect();
     out.extend(retired_ours(&dir));
@@ -1054,7 +1156,7 @@ pub fn installed(root: &Path) -> Result<Vec<PathBuf>> {
 /// template `git init` made, which a person may delete. The file of a hook manager names that
 /// manager through `hook_manager`.
 pub fn foreign_origin(root: &Path, path: &Path) -> Option<String> {
-    // § hqv22s05t.c@xx2am
+    // § nvvzsjhp1.c@p76x0
     let template = template_copy(root, path)?;
     Some(format!(
         "it is the copy of `{}` that `git init` made from your git template, not a hook of this repository: delete it and run `silcrow install` again to write Silcrow's, or add the line to keep both",
@@ -1064,9 +1166,9 @@ pub fn foreign_origin(root: &Path, path: &Path) -> Option<String> {
 
 /// The hook of the git template that the file at `path` is the copy of, byte for byte.
 fn template_copy(root: &Path, path: &Path) -> Option<PathBuf> {
-    let text = std::fs::read(path).ok()?;
+    let text = crate::side::read(path).ok()?;
     let template = template_dir(root)?.join("hooks").join(path.file_name()?);
-    (std::fs::read(&template).ok()? == text).then_some(template)
+    (crate::side::read(&template).ok()? == text).then_some(template)
 }
 
 /// The template directory `git init` copies hooks from: `GIT_TEMPLATE_DIR`, else
@@ -1086,7 +1188,7 @@ fn template_dir(root: &Path) -> Option<PathBuf> {
 
 /// Fails on each hook another tool wrote, naming the line to add to it.
 fn refuse_foreign(root: &Path) -> Result<()> {
-    // § hqv22s05t.b@phtv9
+    // § nvvzsjhp1.b@11dfw
     let foreign: Vec<String> = drift(root)?
         .into_iter()
         .filter_map(|(path, line)| {
@@ -1109,8 +1211,8 @@ fn refuse_foreign(root: &Path) -> Result<()> {
 /// The main checkout of the repository when `root` is a linked worktree, whose git directory is
 /// not the common one every worktree shares.
 pub fn main_checkout(root: &Path) -> Result<Option<PathBuf>> {
-    // § hqv22s05t.e@j0wvm
-    if !root.join(".git").is_file() {
+    // § nvvzsjhp1.d@xkkx3
+    if !crate::side::is_file(root.join(".git")) {
         return Ok(None);
     }
     let dirs = git_line(
@@ -1148,11 +1250,11 @@ pub fn main_checkout(root: &Path) -> Result<Option<PathBuf>> {
 /// Writes each hook that is missing or Silcrow's own, then fails on each hook another tool
 /// wrote. A linked worktree leaves the hooks it shares to the main checkout.
 pub fn install(root: &Path, dry_run: bool) -> Result<()> {
-    // § gyhzk1qye.c@dp310
+    // § gyhzk1qye.c@xhn7z
     let Some(dir) = hooks_dir(root)? else {
         return Ok(());
     };
-    // § hqv22s05t.e@kngep
+    // § nvvzsjhp1.d@nmdv9
     if let Some(main) = main_checkout(root)? {
         eprintln!(
             "install writes no git hook here: this is a linked worktree, which runs the hooks of the main checkout {}. Run `silcrow install` there to write them.",
@@ -1160,17 +1262,19 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
         );
         return Ok(());
     }
-    // § end hqv22s05t.e
-    // § hqv22s05t.g@7kjb2
+    // § end nvvzsjhp1.d
+    // § nvvzsjhp1.f@nza4s
     for path in retired_ours(&dir) {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+        eprintln!(
+            "  {} {}",
+            crate::out::step(dry_run, "DELETE"),
+            path.display()
+        );
         crate::write::remove(&[rel], root, dry_run)?;
-        if !dry_run {
-            eprintln!("deleted {}", path.display());
-        }
     }
-    // § end hqv22s05t.g
-    // § hqv22s05t.f@06hf0
+    // § end nvvzsjhp1.f
+    // § nvvzsjhp1.e@hfzpw
     if let Some(manager) = hook_manager(root)? {
         let lines: Vec<String> = EVENTS
             .iter()
@@ -1190,9 +1294,9 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
             lines.join("\n")
         );
     }
-    // § end hqv22s05t.f
+    // § end nvvzsjhp1.e
     for event in EVENTS {
-        // § hqv22s05t.a@8rem3
+        // § nvvzsjhp1.a@x22ws
         let path = dir.join(event);
         let HookState::Write(old) = hook_state(root, &path, event) else {
             continue;
@@ -1218,8 +1322,8 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
 
 /// The Silcrow repository: a workspace whose root `Cargo.toml` names the package `silcrow`.
 pub fn is_silcrow_repo(root: &Path) -> bool {
-    // § vz45j4qce.a@y0rmj
-    std::fs::read_to_string(root.join("Cargo.toml"))
+    // § vz45j4qce.a@nw8aw
+    crate::side::read_to_string(root.join("Cargo.toml"))
         .is_ok_and(|t| t.lines().any(|line| line.trim() == "name = \"silcrow\""))
 }
 

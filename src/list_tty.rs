@@ -1,3 +1,6 @@
+//! The terminal: its size, the pager and delta, which it starts as programs of their own.
+#![allow(clippy::disallowed_methods)]
+
 use anyhow::Result;
 use crossterm::terminal;
 use std::io::{self, IsTerminal, Write};
@@ -31,7 +34,7 @@ fn usable_cols(reported: Option<usize>) -> usize {
 }
 
 pub fn page(text: &str) -> Result<()> {
-    // § kf718b2g7.a@s2tf1
+    // § kf718b2g7.a@ehar2
     if !should_page(text) {
         print!("{text}");
         return Ok(());
@@ -93,7 +96,7 @@ fn pages(text: &str, tty: bool, pager: Option<&str>, rows: usize) -> bool {
 }
 
 pub fn compact_string(groups: &[(std::path::PathBuf, Vec<&Law>)], width: usize) -> Result<String> {
-    // § kf718b2g7@z6jst
+    // § kf718b2g7@yxh0m
     let mut buf = Vec::new();
     for line in &layout(groups, width) {
         writeln!(buf, "{}", line_plain(line))?;
@@ -174,6 +177,57 @@ fn truncate(s: &str, cols: usize) -> String {
     }
     out.push('…');
     out
+}
+
+fn delta_available() -> bool {
+    Command::new("delta")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+pub fn emit_diff_stream(diff: &str) -> Result<()> {
+    // § t0jfkh0n1@q9qg6
+    if diff.is_empty() {
+        return Ok(());
+    }
+    if is_tty_stdout() && delta_available() {
+        return emit_delta(diff);
+    }
+    if is_tty_stdout() {
+        return page(diff);
+    }
+    print!("{diff}");
+    Ok(())
+}
+
+fn emit_delta(diff: &str) -> Result<()> {
+    // § t0jfkh0n1@ef9n4
+    match Command::new("delta")
+        .arg("--side-by-side")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
+        Ok(mut child) => {
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(diff.as_bytes())?;
+            }
+            let status = child.wait()?;
+            if !status.success() {
+                print!("{diff}");
+            }
+            Ok(())
+        }
+        Err(_) => {
+            print!("{diff}");
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]

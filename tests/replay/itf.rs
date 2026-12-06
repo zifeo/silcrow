@@ -26,6 +26,11 @@ pub struct Step {
     pub kind: String,
     pub branch: String,
     pub law: i64,
+    pub letter: String,
+    /// The sentence `declare` wrote.
+    pub ver: i64,
+    /// For `declare` and `addClause`, the new clause has a body.
+    pub flag: bool,
     pub done: bool,
     pub why: String,
     pub errs: Vec<String>,
@@ -118,6 +123,9 @@ pub fn states(trace: &Value) -> Vec<State> {
                     kind: string(&l["kind"]),
                     branch: string(&l["branch"]),
                     law: int(&l["law"]),
+                    letter: string(&l["letter"]),
+                    ver: int(&l["ver"]),
+                    flag: boolean(&l["flag"]),
                     done: boolean(&l["done"]),
                     why: string(&l["why"]),
                     errs,

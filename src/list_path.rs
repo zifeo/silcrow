@@ -64,7 +64,7 @@ pub fn run(
     paths: &[String],
     json: bool,
 ) -> Result<()> {
-    // § k40z0sght@5at5f
+    // § k40z0sght@fwrr0
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -81,7 +81,7 @@ pub fn run(
     };
     let laws = group(&scan, &others, hits)?;
     let drafts = note_drafts(&scan, &others, &laws);
-    // § v0nc7pmm7@y2s1q
+    // § v0nc7pmm7@y22kb
     if json {
         println!("{}", serde_json::to_string(&to_json(&laws, &drafts))?);
     } else {
@@ -93,7 +93,7 @@ pub fn run(
 
 /// Reads `<file>[:<line>]`, the file relative to `cwd`, as a range of a code file of the project.
 fn target(root: &Path, cwd: &Path, arg: &str, code: &[CodeFile]) -> Result<Target> {
-    // § k40z0sght.b@0e0tf
+    // § k40z0sght.b@6keba
     let (path, line) = match arg.rsplit_once(':') {
         Some((path, line)) if !path.is_empty() && line.bytes().all(|b| b.is_ascii_digit()) => {
             let line: usize = line
@@ -162,7 +162,7 @@ fn meets(start: usize, end: usize, holes: &[(usize, usize)], range: (usize, usiz
 /// Every marker of the project whose pin reads a target, once per marker by the closest way,
 /// with every target it reads by any way.
 fn hits(code: &[CodeFile], follow: &FollowIndex, targets: &[Target]) -> Vec<Hit> {
-    // § k40z0sght.a@6djex
+    // § k40z0sght.a@w3fc0
     let met = |rel: &Path, start: usize, end: usize, holes: &[(usize, usize)]| {
         targets
             .iter()
@@ -217,7 +217,7 @@ fn hits(code: &[CodeFile], follow: &FollowIndex, targets: &[Target]) -> Vec<Hit>
             else {
                 continue;
             };
-            // § k40z0sght.e@n4yxg
+            // § k40z0sght.e@4jhn8
             let read: BTreeSet<usize> = ways.into_iter().flat_map(|(_, hit)| hit).collect();
             // § end k40z0sght.e
             let mut addr = m.addr.clone();
@@ -309,7 +309,7 @@ fn note_drafts<'a>(
     others: &'a BTreeMap<String, Scan>,
     laws: &[Governing<'a>],
 ) -> Vec<(Option<String>, Draft<'a>)> {
-    // § k40z0sght.d@wakp0
+    // § k40z0sght.d@680rb
     let mut notes: Vec<(&Option<String>, &Path)> = Vec::new();
     for g in laws {
         let note = (&g.project, g.law.loc.path.as_path());
@@ -419,7 +419,7 @@ fn to_text(
             out.push_str(&format!("  ({letter}){} {text}\n", mark(draft)));
         }
         for hit in &g.hits {
-            // § one k40z0sght.e@nsj70
+            // § one k40z0sght.e@6gse4
             let read = match several {
                 true => format!("  for {}", hit.targets.join(", ")),
                 false => String::new(),

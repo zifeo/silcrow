@@ -6,19 +6,21 @@ Silcrow keeps no store beside the tree, so git is where its guarantees are enfor
 
 A harness that drifts from the binary gives an agent stale instructions, or a hook that no longer runs what this binary checks. A command that repaired it on its own would rewrite files nobody asked it to touch. So every command that reads a tree compares and reports, and one verb writes. A missing hook printed by every verb that only reads was noise an agent learned to filter, hundreds of times a session, so a hook is named where a person acts on it: by the `check` the hooks would run and by `install`, which writes them. A project that sits in a folder of a larger repository shares that repository's hooks, which its owners keep, so `check` reads hooks only where the git root is itself a project.
 
-**§ <a id="fgbh1bkcj">fgbh1bkcj</a> The commands that read a tree compare the `AGENTS.md` block and the skill pointer with what this binary writes, and `check` and `install` the git hooks too, while only `install` writes them and only `eject` deletes them.**
+**§ <a id="xhnqr18y4">xhnqr18y4</a><a id="fgbh1bkcj"></a> The commands that read a tree compare the `AGENTS.md` block with what this binary writes and name each skill file an older release wrote, and `check` and `install` compare the git hooks too, while only `install` writes the block and the hooks and only `eject` deletes them.**
 
 - (a) The comparison reads alone, and it prints only what differs.
 
-- (b) A differing `AGENTS.md` block or skill pointer fails `check`, since git versions them, and warns under `CI`, whose binary may be another release than the one that wrote them. A differing git hook warns, since hooks are local to one clone.
+- (b) A differing `AGENTS.md` block or a skill file an older release wrote fails `check`, since git versions them, and warns under `CI`, whose binary may be another release than the one that wrote them. A differing git hook warns, since hooks are local to one clone.
 
-- (c) Every other command reports a differing `AGENTS.md` block or skill pointer on stderr and keeps its exit code, and leaves a git hook to `check` and `install`. `install` and `eject`, which write what the comparison reads, report none, and a hook reports through the `check` it runs.
+- (c) Every other command reports a differing `AGENTS.md` block or a skill file an older release wrote on stderr and keeps its exit code, and leaves a git hook to `check` and `install`. `install` and `eject`, which write what the comparison reads, report none, and a hook reports through the `check` it runs.
 
 - (d) In a CI job, with `CI` set to a value that is not false, only `install` reads a git hook, since the checkout has none.
 
 - (e) A git hook another tool wrote is named only by `install`, since no change of the user's clears the report.
 
 - (f) `check` reads the git hooks of a workspace whose git root is a project, since a git root that holds none keeps hooks for code Silcrow does not own.
+
+Asked by the owner on 2026-09-02 and 2026-09-20: commands check silently that the workspace and its skill are current.
 
 ## Conflicts
 
@@ -55,6 +57,10 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 - (d) A hook that runs before a commit reads the change, the harness included, from the index and not the worktree, so it judges what the commit records. A project behind a nested `.git` is read from the worktree, since the index holds it at most as a gitlink.
 
 - (e) A hook that runs after git acted, `post-merge` or `post-rewrite`, reports and exits non-zero on failure, and never undoes what git did.
+
+- (f) Every hook event acts on every project of the workspace that is not external, as `--all` does.
+
+Asked by the owner on 2026-09-02 and 2026-09-06: hooks as thin technical commands, one per git event. Its (f) follows from P6 in the [theory](theory.md): a hook checks the whole change, whichever projects it touches.
 
 A repository whose hooks a manager runs, through `core.hooksPath` or its own configuration, had Silcrow's scripts written beside the manager's, where git never ran them or where they replaced what the manager wrote. The manager owns the hooks there, and the person adds Silcrow's line to it.
 
@@ -116,6 +122,10 @@ A block that records no scheme is where every project an older release pinned st
 
 - (e) A command reads the scheme of a revision from the blocks its tree holds.
 
+- (f) `fix` without `--remint`, `accept` and `compress` refuse a project whose worktree block records no scheme, with the error `check` gives it, and pin nothing.
+
+- (g) A block that records a part of the scheme above this binary's was written by a newer release: `check` names `silcrow upgrade` in place of the steps, and `fix --remint` fails naming it, so no older binary moves a project back.
+
 A binary of another scheme reads every pin of the parts it bumped as drifted at once. A person who meets hundreds of drifts with no word of why accepts them all unread, or one by one for days, and a remint mixed into a change hides the drift that change caused. The block already records which scheme the project was pinned with, so the binary can name the order that keeps the remint a commit of its own and leaves every real drift to be read.
 
 **§ <a id="k2xswz12t">k2xswz12t</a> ~~`commit-msg` records the hashing scheme in a trailer and marks a commit that only reminted.~~**
@@ -128,7 +138,23 @@ A binary of another scheme reads every pin of the parts it bumped as drifted at 
 
 - (d) The trailer writes the version most parts of the scheme share, then `<part>=<version>` for each part at another. A part it omits reads at that first version, so the single number of an older release reads as every part at that number.
 
-**§ <a id="jc61m72fb">jc61m72fb</a><a id="dfkjbzska"></a> When the hashing scheme the block of a project records differs from this binary's, `check` prints once, before its findings, the steps that move the project to this binary's scheme.**
+**§ <a id="jc61m72fb">jc61m72fb</a><a id="dfkjbzska"></a> ~~When the hashing scheme the block of a project records differs from this binary's, `check` prints once, before its findings, the steps that move the project to this binary's scheme.~~**
+
+- (a) The steps are `silcrow fix --remint`, with `--all` when the workspace holds several projects, a commit of that remint alone, then each drift left read with `silcrow diff --law <address>` and accepted with `silcrow accept <address>...`, or with `silcrow accept --drifted` once every drift is read.
+
+- (b) The steps hide, reorder and reword no finding, and change no count and no exit status. With `--json` they go to stderr, so stdout holds the object alone.
+
+- (c) `silcrow upgrade`, run inside a project, prints the same steps after it replaced the binary when the new binary's scheme differs from one a block records, and names `fix --remint` for a block that records none. When the project cannot be read, it says so on stderr, naming `silcrow check`, and keeps the exit status of the upgrade.
+
+- (d) `silcrow --version` names the hashing scheme of the binary beside its version, written as a block records it.
+
+- (e) The steps name the `AGENTS.md` of each project whose block records another scheme, with the scheme it records.
+
+- (f) The steps name each part of the scheme that moved, with its version in the history and in this binary.
+
+Asked by the owner on 2026-12-05: an older binary never moves a project back. A block a newer release wrote asks for `silcrow upgrade`, and the remint that would rewrite its scheme downward is refused.
+
+**§ <a id="a4wspz4b2">a4wspz4b2</a> When the hashing scheme the block of a project records is older than this binary's in some part and newer in none, `check` prints once, before its findings, the steps that move the project to this binary's scheme.**
 
 - (a) The steps are `silcrow fix --remint`, with `--all` when the workspace holds several projects, a commit of that remint alone, then each drift left read with `silcrow diff --law <address>` and accepted with `silcrow accept <address>...`, or with `silcrow accept --drifted` once every drift is read.
 

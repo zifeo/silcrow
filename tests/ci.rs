@@ -167,6 +167,23 @@ fn ci_with_no_merge_target_checks_coherence_and_says_it_compared_nothing() {
 }
 
 #[test]
+fn a_merge_base_held_without_the_default_branch_fails_and_names_the_fetch() {
+    let (dir, main) = repinned();
+    let root = dir.path();
+    git(root, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    git(root, &["branch", "-q", "-D", "main"]);
+    check(
+        root,
+        &[("CI", "true"), ("CI_MERGE_REQUEST_DIFF_BASE_SHA", main.as_str())],
+        &[],
+    )
+    .failure()
+    .stderr(predicate::str::contains(
+        "a comparing check reads what the default branch `main` held by the comparison point, and this clone holds neither `main` nor `origin/main`. Fetch it, `git fetch origin main`",
+    ));
+}
+
+#[test]
 fn a_merge_target_the_clone_does_not_hold_fails_and_names_the_fetch() {
     let (dir, _) = repinned();
     let root = dir.path();

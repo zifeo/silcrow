@@ -22,6 +22,8 @@ An editor, a bot or an agent reads the findings of `check` as data, and a line m
 
 - (c) Each field keeps its name and its meaning in every later release, and new fields may join them.
 
+Asked by the owner on 2026-11-30: a `check --json` output, where findings were read with grep.
+
 In a repository of hundreds of laws, an agent that edited one file needs the findings it can act on, and a person on one team those of its project, which `silcrow -C <dir> check` checks alone. A filter that passed a broken graph without saying so would make a green run a claim nobody can check, and CI runs `check` unfiltered, so a filtered run speaks for what it kept. An edit of a followed body drifts pins in other files, so a filter that kept only the lines naming the edited file would pass while the drift it caused waits elsewhere, and a path that names nothing a project reads would pass on nothing.
 
 **§ <a id="awnw08yp4">awnw08yp4</a> `check --path <file>` keeps the findings in that file, and a filtered `check` fails only on a finding it keeps.**
@@ -31,6 +33,8 @@ In a repository of hundreds of laws, an agent that edited one file needs the fin
 - (b) A finding outside the filter is neither printed nor counted, and the summary line names the filter.
 
 - (c) A finding is in a file when it names that file, or when it is a drifted pin that reads the file, as [kv22y3ap6.k](../contract.md#kv22y3ap6) defines the files a pin reads.
+
+Asked by the owner on 2026-11-30: a `--path` filter on `check`; extended to fail only on a finding it keeps, as approved on 2026-12-03.
 
 ## Own findings first
 
@@ -47,6 +51,10 @@ A large repository adopts its laws over months, and its default branch carries e
 - (d) The grouping changes no finding, no count and no exit status, and a comparing check prints its findings in one list.
 
 - (e) When the change adds, deletes or renames a file or edits a block, a drifted pin that held at the fork point is of the change too, and `check --path` of one of those files keeps it: a new homonym, a removed body or a new test glob moved it.
+
+- (f) A finding that names a law the change declares otherwise than the fork point, by its head, its body, a clause or a strike, is of the change too, wherever it stands.
+
+- (g) An `AGENTS.md` whose only change since the fork point is a change of `default-branch` that has not applied, as [f46qcnawn.d](../compare.md#f46qcnawn) says, counts as unchanged for (a) and (e).
 
 ## Wide pins
 

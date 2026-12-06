@@ -12,6 +12,8 @@ Crockford base32 normalises on read, so a person who copies an id into a comment
 
 - (b) `check` warns on a token not written in canonical form, and `fix` writes it lowercase with the digits.
 
+A law id opens with a letter because some renderers read it as an HTML anchor id, which must open with one, and an id must not read as a number. Asked by the owner on 2026-09-02 and 2026-09-03: nine-character tokens in Crockford base32, with no character that reads as another; the opening letter approved by the owner on 2026-12-03.
+
 ## The law id
 
 The id hashes the carrying sentence alone, so a law keeps its name while its clauses grow and its head moves. Two branches that write the same sentence mint the same id, which lets a law be minted offline with no coordination and still merge as one law.
@@ -76,19 +78,27 @@ A refactor in a large repository can drift dozens of pins across several project
 
 - (c) `accept` is for form: the decision stays and its words change. A change of sense is a new clause, or a strike and a successor.
 
-- (d) `accept` re-pins in the current project alone, but `--drifted --all`, which re-pins in every project as (h) says: on a law every pin of it, its clause markers included, naming each, and on a clause the pins of that clause. It never remints the law of another project, and no other verb re-pins a drifted pin.
+- (d) ~~`accept` re-pins in the current project alone, but `--drifted --all`, which re-pins in every project as (h) says: on a law every pin of it, its clause markers included, naming each, and on a clause the pins of that clause. It never remints the law of another project, and no other verb re-pins a drifted pin.~~
 
-- (e) A remint, by `accept` or `fix --remint`, re-pins each pin that held under the sentence `HEAD` declares and whose only moved input is the reminted address or a cite of the old id, in every project whose pointers it rewrites. Every other drifted pin stays drifted, but those (d) re-pins.
+- (e) A remint, by `accept` or `fix --remint`, re-pins each pin that held under the sentence `HEAD` declares and whose only moved input is the reminted address or a cite of the old id, in every project whose pointers it rewrites. Every other drifted pin stays drifted, but the pins of the address, which `accept` re-pins as (l) says.
 
 - (f) When a pin of the address still drifts, `accept` writes what it can, names each drifting marker, and fails.
 
-- (g) `accept` takes several addresses and re-pins them in one reading of the tree, an address given twice counting once. When one of them fails, or would remint or remove a law, which is accepted alone, it names that address and writes nothing for any.
+- (g) ~~`accept` takes several addresses and re-pins them in one reading of the tree, an address given twice counting once. When one of them fails, or would remint or remove a law, which is accepted alone, it names that address and writes nothing for any.~~
 
-- (h) `accept --drifted` takes every address with a drifted pin in the project, or with `--all` in every project that is not external, names each pin it re-pins with its address, and writes nothing for any project when one address fails, as several addresses do. A bare marker that drifted since `HEAD`, as [jed5hb8sa.b](cli.md#jed5hb8sa) reads one, is a drifted pin.
+- (h) `accept --drifted` takes every address with a drifted pin in the project, or with `--all` in every project that is not external, names each pin it re-pins with its address, and writes nothing for any project when one address fails, as several addresses do. A bare marker that drifted, as [jed5hb8sa.d](cli.md#jed5hb8sa) reads one, is a drifted pin.
 
 - (i) `accept --drifted --path <file>`, repeatable and refused as `check --path` refuses a path, re-pins only the drifted pins that read one of those files, as [kv22y3ap6.k](contract.md#kv22y3ap6) defines the files a pin reads, no other pin of their addresses, and writes nothing when one address fails, as (h) does.
 
 - (j) `accept --drifted` plans the re-pins of every project before it writes a file. A write the disk refuses stops it and fails: each file written before it holds its new pins, every other file is as it was, and `check` names the drift left.
+
+- (k) `accept` takes several addresses in one reading of the tree and one write, an address given twice counting once: it re-pins each active one and removes the markers of each struck one. When one of them fails, or would remint a law, which is accepted alone, it names that address and writes nothing for any.
+
+- (l) `accept <address>` acts in the project the address names, whatever directory or spelling named it, and re-pins the pins of the address in every other project that is not external, where they sit; an address of an external project acts in the current project, where nothing is written. Addresses of several projects write nothing for any when one fails.
+
+- (m) `accept --drifted` acts in the current project, or with `--all` in every project as (h) says. On a law `accept` re-pins every pin of it in the project it acts in, its clause markers included, naming each, and on a clause the pins of that clause. No other verb re-pins a drifted pin.
+
+Settled on 2026-12-05 by the owner's principle that the model of context states ([d0ta3jafx](model/context.md#d0ta3jafx)): `svc:x` from the root and `x` under `-C svc` name one law, so `accept` gives them one fate wherever the pins of that law sit, and the struck (d) gave way.
 
 ## Aliases
 
@@ -102,9 +112,11 @@ A published id is already in other branches, other projects and links nobody con
 
 - (c) A remint never rewrites the carrying sentence of another law: a cite of the old id there stays as written and is named.
 
-- (d) A remint back to an id the law keeps as an alias drops that alias.
+- (d) ~~A remint back to an id the law keeps as an alias drops that alias.~~
 
 - (e) A law of the default branch is matched by its id or one of its aliases, never by its carrying sentence.
+
+The states an id takes across remints, squashes and removals are [n78k6apjw](model.md#n78k6apjw), and a remint back to an alias anchor is [n78k6apjw.e](model.md#n78k6apjw).
 
 ## Genealogy
 

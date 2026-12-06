@@ -217,35 +217,63 @@ fn install_fails_on_a_block_with_unknown_attributes_and_writes_nothing() {
         .args(["install", "--write"])
         .assert()
         .success();
-    assert!(fs::read_to_string(dir.path().join("AGENTS.md"))
+    assert!(!fs::read_to_string(dir.path().join("AGENTS.md"))
         .unwrap()
         .contains("default-branch=\""));
 }
 
+/// The skill pointer an older release wrote is named by `check` until `install` deletes it,
+/// recognised by its content; a skill at that path Silcrow did not write is never touched.
 #[test]
-fn a_dry_run_of_install_names_a_stale_skill_pointer_and_never_writes() {
+fn install_deletes_the_skill_pointer_an_older_release_wrote_and_leaves_any_other() {
     let dir = installed();
-    com()
-        .current_dir(dir.path())
-        .args(["install", "--dry-run"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("---").not());
+    assert!(!dir.path().join(".agents").exists());
     let skill = dir.path().join(".agents/skills/silcrow/SKILL.md");
-    fs::write(&skill, "---\nname: silcrow\n---\nold\n").unwrap();
+    let old = "---\nname: silcrow\ndescription: Runs `silcrow agent` immediately.\n---\n\nRun `silcrow agent` immediately.\n";
+    fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    fs::write(&skill, old).unwrap();
+    com()
+        .current_dir(dir.path())
+        .args(["check"])
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "is a skill pointer an older release of Silcrow wrote. Run `silcrow install`.",
+        ));
     com()
         .current_dir(dir.path())
         .args(["install", "--dry-run"])
         .assert()
         .success()
+        .stderr(predicate::str::contains("would DELETE"))
+        .stderr(predicate::str::contains(".agents/skills/silcrow/SKILL.md"))
+        // z50y8eyxx.a: a file it would delete shows against an empty result.
         .stdout(predicate::str::contains(
             "--- a/.agents/skills/silcrow/SKILL.md",
         ))
-        .stdout(predicate::str::contains("-old"));
-    assert_eq!(
-        fs::read_to_string(&skill).unwrap(),
-        "---\nname: silcrow\n---\nold\n"
-    );
+        .stdout(predicate::str::contains(
+            "-Run `silcrow agent` immediately.",
+        ));
+    assert_eq!(fs::read_to_string(&skill).unwrap(), old);
+    com()
+        .current_dir(dir.path())
+        .args(["install", "--write"])
+        .assert()
+        .success();
+    assert!(!dir.path().join(".agents").exists());
+    fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    fs::write(&skill, "# mine\n").unwrap();
+    com()
+        .current_dir(dir.path())
+        .args(["install", "--write"])
+        .assert()
+        .success();
+    assert_eq!(fs::read_to_string(&skill).unwrap(), "# mine\n");
+    com()
+        .current_dir(dir.path())
+        .args(["check"])
+        .assert()
+        .success();
 }
 
 #[test]
@@ -265,38 +293,76 @@ fn a_dry_run_of_install_names_a_missing_hook_and_a_hook_of_another_tool() {
 }
 
 #[test]
-fn a_dry_run_of_install_names_a_home_skill_that_shadows_the_pointer_and_never_writes() {
+fn install_leaves_a_home_skill_alone() {
     let dir = installed();
     let home = tempfile::tempdir().unwrap();
-    com()
-        .current_dir(dir.path())
-        .env("HOME", home.path())
-        .args(["install", "--dry-run"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("home skill").not());
     let shadow = home.path().join(".claude/skills/silcrow");
     fs::create_dir_all(&shadow).unwrap();
     fs::write(shadow.join("SKILL.md"), "---\nname: silcrow\n---\nmine\n").unwrap();
-    com()
-        .current_dir(dir.path())
-        .env("HOME", home.path())
-        .args(["install", "--dry-run"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains(format!(
-            "{} is a home skill named silcrow",
-            shadow.display()
-        )));
-    com()
-        .current_dir(dir.path())
-        .env("HOME", home.path())
-        .args(["install", "--write"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("home skill").not());
+    for flag in ["--dry-run", "--write"] {
+        com()
+            .current_dir(dir.path())
+            .env("HOME", home.path())
+            .args(["install", flag])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("home skill").not());
+    }
     assert_eq!(
         fs::read_to_string(shadow.join("SKILL.md")).unwrap(),
         "---\nname: silcrow\n---\nmine\n"
     );
+}
+
+#[test]
+fn install_on_a_detached_head_with_no_remote_default_writes_nothing() {
+    // § qmvyyezgg.a@6kksf
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "--template="]);
+    fs::write(root.join("README.md"), "# R\n").unwrap();
+    git(root, &["add", "."]);
+    git(
+        root,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e",
+            "commit",
+            "-q",
+            "--no-verify",
+            "-m",
+            "init",
+        ],
+    );
+    git(root, &["checkout", "-q", "--detach"]);
+    com()
+        .current_dir(root)
+        .args(["install", "--write"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cannot name the default branch"));
+    assert!(!root.join(".agents").exists());
+    assert!(!root.join("AGENTS.md").exists());
+}
+
+/// qmvyyezgg.e: a writer that changes the `notes` list leaves the block current, as for any
+/// other attribute: its text names the list without writing it.
+#[test]
+fn a_changed_notes_list_leaves_the_block_current() {
+    let dir = installed();
+    let path = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        text.replacen("<silcrow ", "<silcrow notes=\"docs/decisions/*.md\" ", 1),
+    )
+    .unwrap();
+    com()
+        .current_dir(dir.path())
+        .args(["check"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("differs from this binary").not());
 }

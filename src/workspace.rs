@@ -33,31 +33,24 @@ pub struct LawScans {
     pub scans: BTreeMap<String, Scan>,
 }
 
-/// The variables `git rev-parse --local-env-vars` names: each binds a command to one
-/// repository, which a hook sets for its own.
-const LOCAL_GIT_ENV: [&str; 15] = [
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_CONFIG",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_IMPLICIT_WORK_TREE",
-    "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE",
-    "GIT_NO_REPLACE_OBJECTS",
-    "GIT_REPLACE_REF_BASE",
-    "GIT_PREFIX",
-    "GIT_SHALLOW_FILE",
-    "GIT_COMMON_DIR",
-];
-
-/// The repository the process runs in, which the git variables it inherits are for.
-static OWN_REPO: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
-    let cwd = std::env::current_dir().ok()?;
-    std::fs::canonicalize(root_of(&cwd)).ok()
-});
+impl LawScans {
+    /// These scans without the drafts of every other project: only a marker of its own project
+    /// implements a draft, so a marker of this one never pins it.
+    pub fn without_drafts(&self) -> LawScans {
+        // § tavfa9ps9.e@j2wv4
+        let mut scans = self.scans.clone();
+        for (_, scan) in scans.iter_mut().filter(|(key, _)| **key != self.own) {
+            scan.laws.retain(|law| !law.draft);
+            for law in &mut scan.laws {
+                law.clauses.retain(|clause| !clause.draft);
+            }
+        }
+        LawScans {
+            own: self.own.clone(),
+            scans,
+        }
+    }
+}
 
 /// The id git names a blob of `bytes` by in a repository whose objects are named by SHA-1.
 pub fn blob_id(bytes: &[u8]) -> String {
@@ -67,41 +60,26 @@ pub fn blob_id(bytes: &[u8]) -> String {
     sha.digest().to_string()
 }
 
-/// A `git` command run in `dir`. In another repository than the process's own, a submodule or
-/// a nested clone, it drops the variables that bind git to one repository, as git does for a
-/// submodule: a hook's `GIT_INDEX_FILE` names the index of its own repository.
-pub fn git(dir: &Path) -> std::process::Command {
-    // § gyhzk1qye.d@ffaxs
-    let mut cmd = std::process::Command::new("git");
-    cmd.current_dir(dir);
-    let repo = std::fs::canonicalize(root_of(dir)).ok();
-    if repo.is_none() || repo != *OWN_REPO {
-        for var in LOCAL_GIT_ENV {
-            cmd.env_remove(var);
-        }
-    }
-    cmd
-}
-
 /// The workspace root above `start`: the git toplevel, or `start` outside git.
 pub fn root_of(start: &Path) -> PathBuf {
     start
         .ancestors()
-        .find(|dir| dir.join(".git").exists())
+        .find(|dir| crate::side::exists(dir.join(".git")))
         .unwrap_or(start)
         .to_path_buf()
 }
 
 impl Workspace {
     pub fn discover(start: &Path) -> Result<Self> {
-        // § r4dndth75.a@zsf9j
+        // § r4dndth75.a@m0yc5
         Self::at(root_of(start))
     }
 
     /// The workspace whose root is `root`, whether or not git holds it.
     pub fn at(root: PathBuf) -> Result<Self> {
         let mut projects = Vec::new();
-        collect_projects(&root, &root, false, &mut projects)?;
+        let listed = walk::listed_dirs(&root)?;
+        collect_projects(&root, &root, false, listed.as_ref(), false, &mut projects)?;
         projects.sort_by(|a, b| a.key.cmp(&b.key));
         Ok(Self { root, projects })
     }
@@ -119,7 +97,7 @@ impl Workspace {
 
     /// The project a verb acts on from `dir`.
     pub fn require(&self, dir: &Path) -> Result<&ProjectRef> {
-        // § egfcsmhyg.a@4mhrc
+        // § egfcsmhyg.e@bfdn4
         let Some(project) = self.enclosing(dir) else {
             bail!(
                 "{} is in no Silcrow project. Projects: {}. Run from a project, or pass `--all` where the verb takes it.",
@@ -138,17 +116,33 @@ impl Workspace {
 
     /// Every project a verb may check or write.
     pub fn local(&self) -> Vec<&ProjectRef> {
-        // § r4dndth75.d@6q4t8
+        // § r4dndth75.d@qs4p6
         self.projects
             .iter()
             .filter(|project| !project.external)
             .collect()
     }
 
-    /// The published base, held to the branch the local projects name in `default-branch`.
-    pub fn base_ref(&self, on_integration: &str) -> Result<Option<String>> {
+    /// `HEAD` is the default branch of the workspace.
+    pub fn on_default_branch(&self) -> Result<bool> {
         let dirs: Vec<&Path> = self.local().iter().map(|p| p.dir.as_path()).collect();
-        crate::published::base_ref(&self.root, &dirs, on_integration)
+        crate::published::on_default_branch(&self.root, &dirs)
+    }
+
+    /// Refuses `verb` on the default branch unless the person asked for it there.
+    pub fn require_branch(&self, verb: &str, on_default_branch: bool) -> Result<()> {
+        if !on_default_branch && self.on_default_branch()? {
+            anyhow::bail!(
+                "`{verb}` writes on a branch, where its change is reviewed before the merge. To run it on the default branch, pass `--on-default-branch`."
+            );
+        }
+        Ok(())
+    }
+
+    /// The newest commit of the first-parent history of the default branch that `base` holds.
+    pub fn held_point(&self, base: &str) -> Result<String> {
+        let dirs: Vec<&Path> = self.local().iter().map(|p| p.dir.as_path()).collect();
+        crate::published::held_point(&self.root, &dirs, base)
     }
 
     /// The ids of `ids` that a removed law of the project at `dir` carried.
@@ -210,28 +204,33 @@ pub fn in_workspace(key: &str, rel: &Path) -> PathBuf {
 fn scan_laws(dir: &Path) -> Result<Scan> {
     let mut notes = Vec::new();
     for path in walk::decision_files(dir)? {
-        let text =
-            std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        let text = crate::side::read_to_string(&path)
+            .with_context(|| format!("read {}", path.display()))?;
         notes.push((PathBuf::from(parse::display_path(&path, dir)), text));
     }
     Ok(parse::scan_notes(&notes))
 }
 
+/// Every project at or below `dir`. In git, `listed` holds each directory that holds a file git
+/// tracks or does not ignore. Below a directory it lacks, `ignored`, only a nested checkout
+/// holds a project.
 fn collect_projects(
     root: &Path,
     dir: &Path,
     external: bool,
+    listed: Option<&std::collections::HashSet<PathBuf>>,
+    ignored: bool,
     out: &mut Vec<ProjectRef>,
 ) -> Result<()> {
-    if walk::is_project(dir) {
+    if !ignored && walk::is_project(dir) {
         out.push(ProjectRef {
             key: project_key(root, dir)?,
             dir: dir.to_path_buf(),
             external,
         });
     }
-    for entry in std::fs::read_dir(dir)? {
-        // § r4dndth75.g@q94k5
+    for entry in crate::side::read_dir(dir)? {
+        // § r4dndth75.g@f81c6
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
             continue;
@@ -240,17 +239,25 @@ fn collect_projects(
         if walk::skips_dir(&path)? {
             continue;
         }
-        let nested_repo = path.join(".git").exists();
+        let nested_repo = crate::side::exists(path.join(".git"));
         if nested_repo && !PROJECTPATH_RE.is_match(&relative_key(root, &path)?) {
             continue;
         }
-        collect_projects(root, &path, external || nested_repo, out)?;
+        // A nested repository lists its own files: git lists it from here as one entry.
+        if nested_repo {
+            collect_projects(root, &path, true, None, false, out)?;
+            continue;
+        }
+        // § r4dndth75.c@edn3d
+        let unlisted = ignored || listed.is_some_and(|listed| !listed.contains(&path));
+        // § end r4dndth75.c
+        collect_projects(root, &path, external, listed, unlisted, out)?;
     }
     Ok(())
 }
 
 fn project_key(root: &Path, dir: &Path) -> Result<String> {
-    // § as48vtffh.a@yteyj
+    // § as48vtffh.a@eb5rm
     let key = relative_key(root, dir)?;
     if !PROJECTPATH_RE.is_match(&key) {
         bail!(

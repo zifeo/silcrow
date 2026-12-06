@@ -14,7 +14,7 @@ pub fn run(
     json: bool,
     id: Option<String>,
 ) -> Result<()> {
-    // § v0nc7pmm7@dmatx
+    // § v0nc7pmm7@gz1t3
     let mut registers = Vec::new();
     for project in projects {
         let scan = parse::scan_root(&project.dir)?;
@@ -30,7 +30,7 @@ pub fn run(
         registers.push((*project, scan));
     }
     if let Some(id) = id {
-        // § n71fgy5xw.a@wkcm8
+        // § n71fgy5xw.a@9rxnd
         let id = crate::hash::normalise_id(&id);
         let (project, scan) = &registers[0];
         return print_one(&project.dir, scan, &retired_ids(scan), &id, json);
@@ -44,7 +44,7 @@ pub fn run(
                     .iter()
                     .flat_map(|(_, laws)| laws.iter().map(|law| law.id.as_str()))
                     .collect();
-                meta::for_ids(&project.dir, scan, &ids)
+                meta::for_ids(&project.dir, &project.dir, scan, &ids)
             } else {
                 BTreeMap::new()
             };
@@ -76,14 +76,14 @@ fn print_one(
     id: &str,
     json: bool,
 ) -> Result<()> {
-    // § kf718b2g7@wvavv
+    // § kf718b2g7@d3nqk
     if retired.contains(id) {
         anyhow::bail!("`{id}` is retired");
     }
     let Some(law) = scan.laws.iter().find(|law| law.id == id) else {
         anyhow::bail!("no live law `{id}`");
     };
-    let meta = meta::for_id(root, scan, id, true);
+    let meta = meta::for_id(root, root, scan, id, true);
     if json {
         println!("{}", law_object(law, Some(&meta), true));
         return Ok(());
@@ -103,7 +103,7 @@ type Register<'a> = (
 );
 
 fn print_json(registers: &[Register<'_>], all: bool) {
-    // § v0nc7pmm7@x0xke
+    // § v0nc7pmm7@j4p61
     let groups: Vec<_> = registers
         .iter()
         .flat_map(|(project, groups, metas)| groups.iter().map(move |g| (*project, g, metas)))
@@ -130,7 +130,7 @@ fn print_json(registers: &[Register<'_>], all: bool) {
 }
 
 fn law_object(law: &parse::Law, meta: Option<&LawMeta>, full: bool) -> String {
-    // § kf718b2g7@dae9s
+    // § kf718b2g7@yrkth
     let mut s = format!(
         "        {{\"id\": {}, \"name\": {}, \"draft\": {}, \"public\": {}",
         json_str(&law.id),
@@ -189,7 +189,7 @@ fn json_str(value: &str) -> String {
 /// The clauses of `law` that bind, by letter, each with whether it is a draft: a struck clause
 /// or a tombstone binds nothing.
 pub fn live_clauses(law: &parse::Law) -> Vec<(&str, &str, bool)> {
-    // § kf718b2g7@d6zht
+    // § kf718b2g7@q4rx0
     let mut clauses: Vec<_> = law
         .clauses
         .iter()
@@ -249,7 +249,7 @@ pub fn drafts<'a>(laws: impl IntoIterator<Item = &'a parse::Law>) -> Vec<Draft<'
 /// The sign a head opens with, `§!` for a public promise and `§?` for a draft, as the note
 /// writes it.
 pub fn sign(law: &parse::Law) -> &'static str {
-    // § pxmeee9ra.e@2vn9d
+    // § pxmeee9ra.e@7c68h
     match (law.public, law.draft) {
         (true, true) => "§!?",
         (true, false) => "§!",
@@ -260,7 +260,7 @@ pub fn sign(law: &parse::Law) -> &'static str {
 
 /// The `?` a draft clause carries after its letter, as the note writes it.
 pub fn mark(draft: bool) -> &'static str {
-    // § pxmeee9ra.e@s5sh6
+    // § pxmeee9ra.e@p2wh7
     if draft {
         "?"
     } else {
@@ -290,7 +290,7 @@ fn dump_string(
     groups: &[(PathBuf, Vec<&parse::Law>)],
     metas: &BTreeMap<String, LawMeta>,
 ) -> String {
-    // § kf718b2g7@fqfwj
+    // § kf718b2g7@9wrr5
     let mut out = String::from("\nLaws:\n");
     for (path, laws) in groups {
         out.push_str(&format!("  {}\n", path.display()));
@@ -317,7 +317,7 @@ fn dump_string(
 }
 
 fn report_duplicate_ids(scan: &parse::Scan) {
-    // § cmx8g7zp2.a@v4dv8
+    // § cmx8g7zp2.a@pwmnj
     let mut seen: HashMap<&str, &crate::model::Location> = HashMap::new();
     for law in &scan.laws {
         if let Some(first) = seen.get(law.id.as_str()) {
@@ -336,7 +336,7 @@ fn report_duplicate_ids(scan: &parse::Scan) {
 }
 
 fn retired_ids(scan: &parse::Scan) -> HashSet<String> {
-    // § zrj8yeg6g.b@540zc
+    // § sh08cg85f.f@7029m
     let mut ids: HashSet<String> = HashSet::new();
     for law in &scan.laws {
         if law.struck {

@@ -42,6 +42,10 @@ fn list_shows_law() {
 #[test]
 fn list_long_shows_lettered_clauses() {
     let dir = project_tree();
+    // The counts `--long` prints read history, which needs a commit (d0ta3jafx.j).
+    git(dir.path(), &["init", "-q", "-b", "main", "--template="]);
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "-q", "--no-verify", "-m", "init"]);
     com()
         .current_dir(dir.path())
         .args(["list", "--long", "--json"])
@@ -103,6 +107,16 @@ fn git(dir: &std::path::Path, args: &[&str]) {
         .status()
         .unwrap();
     assert!(status.success(), "git {args:?}");
+}
+
+fn git_stdout(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}");
+    String::from_utf8(out.stdout).unwrap()
 }
 
 /// A tree whose graph is closed, committed on `main`: `diff` refuses anything less.
@@ -181,12 +195,12 @@ fn diff_names_the_errors_of_a_broken_graph_first_and_still_reviews() {
         ))
         .stderr(predicates::str::contains("  ERR docs/decisions/graph.md"))
         .stdout(predicates::str::contains(format!("## § {id}")));
+    // j38jtk0t2: log judges the graph `HEAD` commits, which a worktree edit alone leaves closed.
     com()
         .current_dir(dir.path())
         .args(["log", &id])
         .assert()
-        .failure()
-        .stderr(predicates::str::contains("the graph is broken"));
+        .success();
 }
 
 #[test]
@@ -214,12 +228,12 @@ fn diff_reads_a_drifted_pin() {
         .stdout(predicates::str::contains("\"kind\": \"drift\""))
         .stdout(predicates::str::contains("retry();\\n    retry();"))
         .stdout(predicates::str::contains("\"new\": \"Retry for 30s.\""));
+    // j38jtk0t2: log judges the graph `HEAD` commits, which a worktree edit alone leaves closed.
     com()
         .current_dir(dir.path())
         .args(["log", &id])
         .assert()
-        .failure()
-        .stderr(predicates::str::contains("the graph is broken"));
+        .success();
 }
 
 #[test]
@@ -244,7 +258,12 @@ fn check_is_quiet_unless_verbose() {
         .stdout(predicates::str::contains("ABS").not())
         .stdout(predicates::str::contains("WRN").not())
         .stdout(predicates::str::contains("optional").not());
-    edit(dir.path(), "AGENTS.md", " docs=\"\"", " docs=\"README.md\"");
+    edit(
+        dir.path(),
+        "AGENTS.md",
+        "<silcrow ",
+        "<silcrow docs=\"README.md\" ",
+    );
     run(dir.path(), &["check"]).success();
     edit(dir.path(), "docs/decisions/graph.md", "**§ <a", "**§! <a");
     run(dir.path(), &["check"])
@@ -485,6 +504,41 @@ fn monorepo() -> tempfile::TempDir {
     dir
 }
 
+/// z50y8eyxx.e, d0ta3jafx.e: the dry run of `fix --all` shows a later project the tree as an
+/// earlier one would write it, so it shows the pin `--write` writes there.
+#[test]
+fn a_dry_run_across_projects_shows_what_the_write_writes_in_each() {
+    let dir = monorepo();
+    let root = dir.path();
+    write(
+        root,
+        "docs/decisions/draft.md",
+        "# Draft\n\n**§? +later A law whose code comes later.**\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    let id = law_id(root, "docs/decisions/draft.md");
+    write(
+        root,
+        "src/later.rs",
+        &format!("pub fn later() {{\n    // § {id}\n    go();\n}}\n\nfn go() {{}}\n"),
+    );
+    write(
+        root,
+        "packages/billing/src/later.rs",
+        &format!("pub fn later() {{\n    // § .:{id}\n    go();\n}}\n\nfn go() {{}}\n"),
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "draft"]);
+    let dry = stdout_of(&run(root, &["fix", "--all"]).success());
+    assert!(dry.contains("would IMPLEMENT"), "{dry}");
+    let billing = dry.split("[packages/billing]").nth(1).unwrap();
+    assert!(billing.contains("would PIN src/later.rs"), "{dry}");
+    let wrote = stdout_of(&run(root, &["fix", "--all", "--write"]).success());
+    let billing = wrote.split("[packages/billing]").nth(1).unwrap();
+    assert!(billing.contains("PIN src/later.rs"), "{wrote}");
+    assert!(read(root, "packages/billing/src/later.rs").contains(&format!(".:{id}@")));
+}
+
 #[test]
 fn a_check_reads_the_notes_of_another_project_only_when_a_reference_needs_them() {
     let dir = monorepo();
@@ -690,10 +744,66 @@ fn a_drift_a_new_homonym_a_deleted_callee_or_a_block_edit_causes_is_the_changes_
     write(
         root,
         "AGENTS.md",
-        &block.replace("tests=\"conventions\"", "tests=\"src/rule.rs\""),
+        &block.replace("<silcrow ", "<silcrow tests=\"src/rule.rs\" "),
     );
     assert!(own("src/lib.rs"));
     assert!(!own("src/old.rs"));
+}
+
+/// A change of `default-branch` the branch it leaves does not hold yet is in force nowhere, so a
+/// finding that names the `AGENTS.md` it alone edited stays as old as it was (f46qcnawn.d).
+#[test]
+fn an_unlanded_default_branch_edit_leaves_a_block_finding_old() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    run(root, &["install", "--write"]).success();
+    write(
+        root,
+        "docs/decisions/keep.md",
+        "# Keep\n\n**§ +keep A record is kept while its rule holds.**\n",
+    );
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn keep() {\n    // § +keep\n    let x = 1;\n}\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    let block = read(root, "AGENTS.md");
+    write(
+        root,
+        "AGENTS.md",
+        &block.replace("<silcrow ", "<silcrow notes=\"docs/none/**/*.md\" "),
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "init"]);
+    git(root, &["checkout", "-q", "-b", "feat"]);
+    let own = |root: &std::path::Path| {
+        let out = run(root, &["check", "--json"]).failure();
+        let json: serde_json::Value = serde_json::from_str(&stdout_of(&out)).unwrap();
+        json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["path"] == "AGENTS.md" && f["kind"] == "error")
+            .map(|f| f["own"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(own(root), [serde_json::Value::Bool(false)]);
+    let block = read(root, "AGENTS.md");
+    write(
+        root,
+        "AGENTS.md",
+        &block.replace("<silcrow ", "<silcrow default-branch=\"trunk\" "),
+    );
+    assert_eq!(own(root), [serde_json::Value::Bool(false)]);
+    // Any other edit of the block is the change's own.
+    write(
+        root,
+        "AGENTS.md",
+        &block.replace("<silcrow ", "<silcrow note-words=\"9000\" "),
+    );
+    assert_eq!(own(root), [serde_json::Value::Bool(true)]);
 }
 
 #[test]
@@ -765,6 +875,24 @@ fn check_prints_the_findings_of_the_change_before_those_already_there_at_the_for
         "pub fn old() {\n    // § abcdefgh9\n    let x = 3;\n}\n",
     );
     let text = stdout_of(&run(root, &["check"]).failure());
+    assert!(!text.contains("Already there"), "{text}");
+}
+
+/// j7vy53sbp: a finding about a law the change strikes is the change's, even in a file it left
+/// as it was.
+#[test]
+fn a_finding_about_a_law_the_change_struck_is_the_changes() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feat"]);
+    let note = read(root, "docs/decisions/graph.md");
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &note.replace("Retry for 30s.", "~~Retry for 30s.~~"),
+    );
+    let text = stdout_of(&run(root, &["check"]).failure());
+    assert!(text.contains(&format!("{id}.a")), "{text}");
     assert!(!text.contains("Already there"), "{text}");
 }
 
@@ -906,7 +1034,7 @@ fn check_path_keeps_the_drift_of_a_pin_that_reads_that_file() {
 }
 
 #[test]
-fn fix_all_fixes_every_other_project_when_one_fails() {
+fn fix_all_writes_nothing_when_one_project_fails() {
     let dir = monorepo();
     let root = dir.path();
     let billing = read(root, "packages/billing/src/lib.rs");
@@ -925,11 +1053,11 @@ fn fix_all_fixes_every_other_project_when_one_fails() {
     let out = run(root, &["fix", "--all", "--write"]).failure();
     let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
     assert!(
-        stderr.contains("fix failed in 1 project(s), and fixed every other:\n[packages/billing] "),
+        stderr.contains("fix failed in 1 project(s), and wrote nothing:\n[packages/billing] "),
         "{stderr}"
     );
     assert!(stderr.contains("cannot be hashed"), "{stderr}");
-    assert!(!read(root, async_note).contains("+later"));
+    assert!(read(root, async_note).contains("+later"));
 }
 
 #[test]
@@ -1095,8 +1223,661 @@ fn an_adoption_owes_a_marker_and_an_origin_edit_fails_its_pin() {
     run(&billing, &["check"]).success();
 }
 
+/// A strike the published tree holds keeps its text: editing it fails a comparing check, and no
+/// verb remints the law to a new id.
 #[test]
-fn adopting_a_missing_or_struck_clause_fails() {
+fn a_published_strike_keeps_its_text_and_its_id() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let note = read_note(root);
+    let struck = note
+        .replace("The workload fails open.", "~~The workload fails open.~~")
+        .replace("- (a) Retry for 30s.", "- (a) ~~Retry for 30s.~~");
+    write(root, "docs/decisions/graph.md", &struck);
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn run() {\n    retry();\n}\n\npub fn halt() {\n    retry();\n}\n\nfn retry() {}\n",
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "struck"]);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    run(root, &["check", "--base", "main"]).success();
+    let edited = struck
+        .replace(
+            "~~The workload fails open.~~",
+            "~~The workload fails open, always.~~",
+        )
+        .replace("~~Retry for 30s.~~", "~~Retry for 90s.~~");
+    write(root, "docs/decisions/graph.md", &edited);
+    run(root, &["check", "--base", "main"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+            "§ {id}, which main holds struck, reads otherwise between its tildes"
+        )))
+        .stdout(predicates::str::contains(format!(
+            "§ {id}.a, which main holds struck or retired, reads otherwise"
+        )))
+        .stdout(predicates::str::contains(
+            "A struck law keeps the text it was minted for: restore the struck text",
+        ));
+    run(root, &["fix", "--remint", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!(
+            "§ {id}, which the base holds struck, reads otherwise between its tildes"
+        )));
+    let revived = struck.replace(
+        "~~The workload fails open.~~",
+        "The workload fails open, always.",
+    );
+    write(root, "docs/decisions/graph.md", &revived);
+    run(root, &["accept", &id, "--write"])
+        .failure()
+        .stderr(predicates::str::contains("a published strike is terminal"));
+    assert_eq!(read_note(root), revived);
+    write(root, "docs/decisions/graph.md", &struck);
+    run(root, &["fix", "--remint", "--write"]).success();
+    assert_eq!(read_note(root), struck);
+}
+
+/// `fix --remint` refuses an id a removed law carried, as `fix` and `accept` do.
+#[test]
+fn a_scheme_remint_refuses_an_id_a_removed_law_carried() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    write(
+        root,
+        "docs/decisions/graph.md",
+        "## Runtime\n\nNothing binds here yet.\n",
+    );
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn run() {\n    retry();\n}\n\nfn retry() {}\n",
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "removed"]);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    write(
+        root,
+        "docs/decisions/graph.md",
+        "## Runtime\n\n**§ <a id=\"abcdefgh1\">abcdefgh1</a> The workload fails open.**\n",
+    );
+    run(root, &["fix", "--remint", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!(
+            "§ abcdefgh1 mints {id}: a removed law carried that id in the published history"
+        )));
+}
+
+/// Two laws on a branch `work` whose rewording gives the first the sentence, so the id, the
+/// second carries: published on `main` when `published`, else born on `work`. The ids are such
+/// that the first law's old id sorts before its new one, the order a remint read in turn broke.
+fn swap_tree(published: bool) -> tempfile::TempDir {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let note = "## Rules\n\n**§ +one Rule one holds at version zero.**\n\n- (a) One.\n\n**§ +two Every rule holds alike.**\n\n- (a) Two.\n";
+    let code = "pub fn one() {\n    // § +one.a\n    retry();\n}\n\npub fn two() {\n    // § +two.a\n    retry();\n}\n\nfn retry() {}\n";
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    run(root, &["install", "--write"]).success();
+    if !published {
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "--no-verify", "-m", "install"]);
+        git(root, &["checkout", "-q", "-b", "work"]);
+    }
+    write(root, "docs/decisions/graph.md", note);
+    write(root, "src/lib.rs", code);
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "laws"]);
+    if published {
+        git(root, &["checkout", "-q", "-b", "work"]);
+    }
+    let note = read_note(root)
+        .replace("Every rule holds alike.", "Rule two holds at version zero.")
+        .replace("Rule one holds at version zero.", "Every rule holds alike.");
+    write(root, "docs/decisions/graph.md", &note);
+    dir
+}
+
+/// A remint that gives a law the id another law leaves in the same run moves both at once,
+/// whatever order their ids sort in (tavfa9ps9.g).
+#[test]
+fn a_scheme_remint_gives_a_law_the_id_another_leaves_in_the_same_run() {
+    let dir = swap_tree(false);
+    let root = dir.path();
+    run(root, &["fix", "--remint", "--write"]).success();
+    let note = read_note(root);
+    let ids: Vec<&str> = note
+        .split("<a id=\"")
+        .skip(1)
+        .map(|rest| &rest[..9])
+        .collect();
+    assert_eq!(ids.len(), 2, "{note}");
+    assert_ne!(ids[0], ids[1], "{note}");
+    let code = fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    for id in ids {
+        assert_eq!(code.matches(&format!("§ {id}.a@")).count(), 1, "{code}");
+    }
+}
+
+/// A remint refuses to give a law the id another law reminted in the same run keeps as its alias
+/// anchor, and writes nothing (cmx8g7zp2.d).
+#[test]
+fn a_scheme_remint_refuses_an_id_another_reminted_law_keeps_as_an_alias() {
+    let dir = swap_tree(true);
+    let root = dir.path();
+    let before = read_note(root);
+    run(root, &["fix", "--remint", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(
+            "keeps as an alias anchor once reminted: an alias anchor is a taken id",
+        ));
+    assert_eq!(read_note(root), before);
+}
+
+/// A letter `squash` erased on a branch was never published, so no gap warning asks to write it
+/// back, while a letter the default branch held still warns when the tree skips it.
+#[test]
+fn a_letter_gap_warns_only_for_a_letter_the_default_branch_held() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    let note = read_note(root);
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &note.replace(
+            "- (b) Never fail closed.",
+            "- (b) Never fail closed.\n\n- (d) Log each retry.",
+        ),
+    );
+    let out = run(root, &["check"]).get_output().stdout.clone();
+    assert!(
+        !String::from_utf8_lossy(&out).contains("and not (c)"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &note.replace("- (b) Never fail closed.\n", "- (c) Log each retry.\n"),
+    );
+    run(root, &["check"]).stdout(predicates::str::contains("writes (c) and not (b)"));
+}
+
+/// p3d0xmb3t.a, g4vqb5q5m.a: a letter the default branch held only struck may go, so after
+/// `squash` a branch and the default branch read the same tree with no gap warning.
+#[test]
+fn a_letter_merged_only_struck_warns_on_no_branch_once_squashed() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "b1"]);
+    let note = read_note(root);
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &note.replace(
+            "- (b) Never fail closed.\n",
+            "- (b) Never fail closed.\n\n- (c) ~~Log each retry.~~\n\n- (d) Count each retry.\n",
+        ),
+    );
+    let code = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &code.replace(
+            "pub fn extra() {\n",
+            &format!("pub fn extra() {{\n    // § {id}.d\n"),
+        ),
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "b1"]);
+    git(root, &["checkout", "-q", "main"]);
+    git(
+        root,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "--no-verify",
+            "-m",
+            "merge b1",
+            "b1",
+        ],
+    );
+    git(root, &["checkout", "-q", "-b", "feat"]);
+    run(root, &["squash", "--write"]).success();
+    assert!(!read_note(root).contains("(c)"), "{}", read_note(root));
+    let out = stdout_of(&run(root, &["check"]).success());
+    assert!(!out.contains("a retired letter stays"), "{out}");
+}
+
+/// egfcsmhyg, t4mm4dk9z: `fix --all` closes the graph in one call when a project implements a
+/// draft that a project fixed before it marks.
+#[test]
+fn fix_all_pins_a_marker_of_a_draft_a_later_project_implements() {
+    let dir = monorepo();
+    let root = dir.path();
+    let note = "packages/billing/docs/decisions/later.md";
+    write(
+        root,
+        note,
+        "# Later\n\n**§? +later A refund waits a day.**\n",
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    let id = law_id(root, note);
+    write(
+        root,
+        "packages/billing/src/later.rs",
+        &format!("pub fn wait() {{\n    // § {id}\n    day();\n}}\n\nfn day() {{}}\n"),
+    );
+    write(
+        root,
+        "src/later.rs",
+        &format!(
+            "pub fn refund() {{\n    // § packages/billing:{id}\n    day();\n}}\n\nfn day() {{}}\n"
+        ),
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "marks"]);
+    let dry = stdout_of(&run(root, &["fix", "--all"]).success());
+    let root_part = dry.rsplit("[.]").next().unwrap();
+    assert!(root_part.contains("would PIN src/later.rs"), "{dry}");
+    run(root, &["fix", "--all", "--write"]).success();
+    run(root, &["check", "--all"]).success();
+}
+
+/// fxas3vhge.b, fxas3vhge.c, fxas3vhge.e, z0xqn70bp: a provisional name qualified with the
+/// project that declares it fails `check` and is minted there by `fix --all`, and a `+name` no
+/// note of its project declares names no `fix` that cannot mint it.
+#[test]
+fn a_qualified_provisional_name_is_minted_in_the_project_it_names() {
+    let dir = monorepo();
+    let root = dir.path();
+    write(
+        root,
+        "packages/billing/docs/decisions/cap.md",
+        "# Cap\n\n**§ +cap A fee never exceeds 50.**\n",
+    );
+    write(
+        root,
+        "packages/billing/src/cap.rs",
+        "pub fn cap() {\n    // § +cap\n    limit();\n}\n\nfn limit() {}\n",
+    );
+    write(
+        root,
+        "src/cap.rs",
+        "pub fn capped() {\n    // § packages/billing:+cap\n    limit();\n}\n\nfn limit() {}\n",
+    );
+    let out = stdout_of(&run(root, &["check", "--all"]).failure());
+    assert!(
+        out.contains("[.] src/cap.rs:2: provisional marker § +cap must be resolved before integration. Run `silcrow fix --all`"),
+        "{out}"
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    run(root, &["check", "--all"]).success();
+    let id = law_id(root, "packages/billing/docs/decisions/cap.md");
+    assert!(read(root, "src/cap.rs").contains(&format!("// § packages/billing:{id}@")));
+    let code = read(root, "packages/billing/src/cap.rs");
+    write(
+        root,
+        "packages/billing/src/cap.rs",
+        &format!("{code}\npub fn again() {{\n    // § +cap\n    limit();\n}}\n"),
+    );
+    let out = stdout_of(&run(&root.join("packages/billing"), &["check"]).failure());
+    assert!(
+        out.contains("No note of this project declares § +cap") && !out.contains("to mint it"),
+        "{out}"
+    );
+    let code = read(root, "src/cap.rs");
+    write(
+        root,
+        "src/cap.rs",
+        &format!("{code}\npub fn twice() {{\n    // § packages/billing:+cap\n    limit();\n}}\n"),
+    );
+    let out = stdout_of(&run(&root.join("src"), &["check", "--all"]).failure());
+    assert!(
+        out.contains("No note of `packages/billing` declares § +cap")
+            && out.contains("as `packages/billing:<id>`")
+            && !out.contains("to mint it"),
+        "{out}"
+    );
+}
+
+/// fcknw57x1.c, z0xqn70bp, g4vqb5q5m.v: a digest-only conflict in a nested project is named
+/// from the root with the `fix` that resolves it, and its `accept` is spelled from the project
+/// the run stands in.
+#[test]
+fn a_digest_conflict_in_a_nested_project_names_its_repair_from_where_it_stands() {
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    let lets: String = (1..=8).map(|n| format!("    let v{n} = {n};\n")).collect();
+    let body = format!("pub fn fee() -> i32 {{\n    // § {invoice}\n{lets}    v1 + v8\n}}\n");
+    write(root, "packages/billing/src/fee.rs", &body);
+    run(root, &["fix", "--all", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "fee"]);
+    let fee = "packages/billing/src/fee.rs";
+    for (branch, from, to) in [
+        ("a", "let v5 = 5", "let v5 = 50"),
+        ("b", "let v8 = 8", "let v8 = 80"),
+    ] {
+        git(root, &["checkout", "-q", "-b", branch, "main"]);
+        write(root, fee, &read(root, fee).replace(from, to));
+        run(
+            root,
+            &["-C", "packages/billing", "accept", &invoice, "--write"],
+        )
+        .success();
+        git(root, &["commit", "-q", "--no-verify", "-am", branch]);
+    }
+    let merged = std::process::Command::new("git")
+        .args(["-c", "core.hooksPath=/dev/null", "merge", "-q", "a"])
+        .current_dir(root)
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .output()
+        .unwrap();
+    assert!(!merged.status.success());
+    let out = run(root, &["fix", "--write"]).failure();
+    let err = String::from_utf8_lossy(&out.get_output().stderr).to_string();
+    assert!(
+        err.contains("Run `silcrow fix --all --write` first"),
+        "{err}"
+    );
+    // The dry run resolves the blocks, and fails on the file git still holds unmerged.
+    let named = |dir: &std::path::Path, args: &[&str]| {
+        let out = stdout_of(&run(dir, args).failure());
+        out.lines()
+            .find(|line| line.contains("accept them in one call"))
+            .unwrap_or_else(|| panic!("{out}"))
+            .to_string()
+    };
+    let billing = root.join("packages/billing");
+    assert!(named(root, &["fix", "--all"])
+        .ends_with(&format!("`silcrow accept packages/billing:{invoice}`.")));
+    assert_eq!(
+        named(&root.join("src"), &["fix", "--all"]),
+        named(root, &["fix", "--all"])
+    );
+    assert!(named(&billing, &["fix"]).ends_with(&format!("`silcrow accept {invoice}`.")));
+    assert_eq!(
+        named(&billing.join("src"), &["fix"]),
+        named(&billing, &["fix"])
+    );
+}
+
+/// z0xqn70bp.b, g4vqb5q5m.v: `check --all` names one `accept` per declaring project, spelled
+/// from the project the run stands in, so a law marked in two projects is accepted once and a
+/// subdirectory prints what its project prints.
+#[test]
+fn check_all_names_one_accept_per_declaring_project_from_where_it_stands() {
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    write(
+        root,
+        "src/invoice.rs",
+        &format!("pub fn bill() {{\n    // § packages/billing:{invoice}\n    send();\n}}\n\nfn send() {{}}\n"),
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "bill"]);
+    let note = "packages/billing/docs/decisions/invoice.md";
+    write(
+        root,
+        note,
+        &read(root, note).replace("final once sent", "final once it is sent"),
+    );
+    let accepts = |dir: &std::path::Path| {
+        let out = stdout_of(&run(dir, &["check", "--all"]).failure());
+        out.lines()
+            .filter(|line| line.contains("accept them in one call"))
+            .map(|line| line.rsplit_once(": ").unwrap().1.to_string())
+            .collect::<Vec<_>>()
+    };
+    let qualified = format!("packages/billing:{invoice}");
+    assert_eq!(accepts(root), [format!("`silcrow accept {qualified}`.")]);
+    assert_eq!(accepts(&root.join("src")), accepts(root));
+    run(&root.join("src"), &["accept", &qualified, "--write"]).success();
+    run(root, &["check", "--all"]).success();
+    let code = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &code.replacen("    delete();\n", "    delete();\n    delete();\n", 1),
+    );
+    let lib = "packages/billing/src/lib.rs";
+    write(
+        root,
+        lib,
+        &read(root, lib).replace("    mark();\n", "    mark();\n    mark();\n"),
+    );
+    // Each printed `accept` runs where it is printed, a subdirectory of another project too.
+    let billing = root.join("packages/billing");
+    for dir in [root.join("src"), billing.join("src")] {
+        let named = accepts(&dir);
+        assert_eq!(named.len(), 1, "{named:?}");
+        let call = named[0]
+            .trim_start_matches("`silcrow ")
+            .trim_end_matches("`.");
+        let mut args: Vec<&str> = call.split(' ').collect();
+        args.push("--dry-run");
+        run(&dir, &args).success();
+    }
+    let named = accepts(&billing);
+    assert!(
+        named[0].starts_with("`silcrow accept .:") && !named[0].contains(" packages/billing:"),
+        "{named:?}"
+    );
+    assert_eq!(accepts(&billing.join("src")), named);
+    let call = named[0]
+        .trim_start_matches("`silcrow ")
+        .trim_end_matches("`.");
+    let mut args: Vec<&str> = call.split(' ').collect();
+    args.push("--write");
+    run(&billing.join("src"), &args).success();
+    run(root, &["check", "--all"]).success();
+}
+
+/// bx4hdwv3s, g4vqb5q5m.b, g4vqb5q5m.t: `stats --history` and `diff A..B` read a range
+/// relative to `HEAD` as the commits it names, and a project the worktree moved as the one the
+/// commits hold where it was.
+#[test]
+fn history_verbs_read_head_relative_ranges_and_moved_projects_alike() {
+    let dir = monorepo();
+    let root = dir.path();
+    let billing = root.join("packages/billing");
+    let code = read(root, "packages/billing/src/lib.rs");
+    write(
+        root,
+        "packages/billing/src/lib.rs",
+        &code.replace("fn mark() {}", "fn mark() {\n    let _ = 1;\n}"),
+    );
+    git(root, &["commit", "-q", "--no-verify", "-am", "two"]);
+    write(root, "notes.txt", "three\n");
+    git(root, &["add", "notes.txt"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "three"]);
+    let sha = |rev: &str| {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", rev])
+            .current_dir(root)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let stats = |dir: &std::path::Path, range: &str| {
+        let out = stdout_of(&run(dir, &["stats", "--history", "--json", range]).success());
+        let mut json: serde_json::Value = serde_json::from_str(&out).unwrap();
+        json.as_object_mut().unwrap().remove("range");
+        json
+    };
+    let by_sha = format!("{}..{}", sha("HEAD~2"), sha("HEAD~1"));
+    assert_eq!(stats(&billing, "HEAD~2..HEAD~1"), stats(&billing, &by_sha));
+    assert_eq!(stats(&billing, "HEAD~1"), stats(&billing, &sha("HEAD~1")));
+    let range = "HEAD~2..HEAD~1";
+    let diff = |dir: &std::path::Path| stdout_of(&run(dir, &["diff", "--json", range]).success());
+    let (stats_before, diff_before) = (stats(&billing, range), diff(&billing));
+    fs::rename(&billing, root.join("packages/pay")).unwrap();
+    let pay = root.join("packages/pay");
+    assert_eq!(stats(&pay, range), stats_before);
+    assert_eq!(diff(&pay), diff_before);
+}
+
+/// z0xqn70bp: a revision that never held the project a run stands in fails, and the failure
+/// names no directory to run from, since none holds it there.
+#[test]
+fn a_revision_without_the_project_fails_naming_no_directory() {
+    let dir = monorepo();
+    let root = dir.path();
+    write(root, "notes.txt", "two\n");
+    git(root, &["add", "notes.txt"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "two"]);
+    let block = read(root, "packages/billing/AGENTS.md");
+    write(root, "packages/fresh/AGENTS.md", &block);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "fresh"]);
+    let fresh = root.join("packages/fresh");
+    for args in [
+        &["stats", "--history", "HEAD~1"][..],
+        &["diff", "HEAD~2..HEAD~1"],
+    ] {
+        let out = run(&fresh, args).failure();
+        let text = String::from_utf8_lossy(&out.get_output().stderr).to_string();
+        assert!(
+            text.contains("does not hold the project `packages/fresh`")
+                && text.contains("Name a revision that holds it.")
+                && !text.contains("Run from"),
+            "{text}"
+        );
+    }
+}
+
+/// z0xqn70bp: a commit that moved a project wrote none of its pins, so a drift a later commit
+/// left is never said to hold since the move.
+#[test]
+fn a_drift_never_names_the_move_of_its_project_as_the_commit_that_wrote_its_digest() {
+    let dir = monorepo();
+    let root = dir.path();
+    git(root, &["mv", "packages/billing", "packages/pay"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "move"]);
+    let moved = String::from_utf8(
+        std::process::Command::new("git")
+            .args(["rev-parse", "--short=9", "HEAD"])
+            .current_dir(root)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let code = read(root, "packages/pay/src/lib.rs");
+    write(
+        root,
+        "packages/pay/src/lib.rs",
+        &code.replace("fn mark() {}", "fn mark() {\n    let _ = 1;\n}"),
+    );
+    git(root, &["commit", "-q", "--no-verify", "-am", "edit"]);
+    let out = run(&root.join("packages/pay"), &["check"]).failure();
+    let text = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+    assert!(text.contains("changed since its pin"), "{text}");
+    assert!(!text.contains(moved.trim()), "{text}");
+}
+
+/// egfcsmhyg.h, g4vqb5q5m: `log`, `diff A..B` and `stats --history A..B` read their projects
+/// from the commit, so a worktree whose `AGENTS.md` is gone changes none of them, while a verb
+/// that reads the worktree says Silcrow is not installed.
+#[test]
+fn verbs_that_read_commits_ignore_a_worktree_with_no_block() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let note = read_note(root);
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &note.replace("Retry for 30s.", "Retry for 40s."),
+    );
+    run(root, &["accept", &format!("{id}.a"), "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "forty"]);
+    let verbs: [&[&str]; 3] = [
+        &["log", &id],
+        &["diff", "HEAD~1..HEAD"],
+        &["stats", "--history", "HEAD~1..HEAD"],
+    ];
+    let outs = || {
+        verbs
+            .iter()
+            .map(|args| {
+                // An age reads the clock, which the model hides from every fate.
+                stdout_of(&run(root, args).success())
+                    .lines()
+                    .filter(|line| !line.ends_with(" ago)"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = outs();
+    fs::rename(root.join("AGENTS.md"), root.join("AGENTS.md.bak")).unwrap();
+    assert_eq!(outs(), before);
+    run(root, &["check"])
+        .failure()
+        .stderr(predicates::str::contains("Silcrow is not installed here"));
+}
+
+fn read_note(root: &std::path::Path) -> String {
+    fs::read_to_string(root.join("docs/decisions/graph.md")).unwrap()
+}
+
+/// `squash` reads every project of the workspace: a qualified pointer of another project to a
+/// law it would erase refuses it, as an own pointer does.
+#[test]
+fn squash_refuses_while_another_project_names_what_it_would_erase() {
+    let dir = monorepo();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    let queue_dir = root.join("packages/billing/async");
+    write(
+        &queue_dir,
+        "docs/decisions/queue.md",
+        "# Queue\n\n**§ +drain A job drains on shutdown.**\n",
+    );
+    write(
+        &queue_dir,
+        "src/lib.rs",
+        "pub fn run() {\n    once();\n}\n\nfn once() {}\n",
+    );
+    run(&queue_dir, &["fix", "--write"]).success();
+    let drain = law_id(&queue_dir, "docs/decisions/queue.md");
+    let billing = root.join("packages/billing");
+    let note = fs::read_to_string(billing.join("docs/decisions/invoice.md")).unwrap();
+    write(
+        &billing,
+        "docs/decisions/invoice.md",
+        &format!("{note}\nSee [packages/billing/async:{drain}](async/docs/decisions/queue.md#{drain}).\n"),
+    );
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "drain"]);
+    let text = fs::read_to_string(queue_dir.join("docs/decisions/queue.md")).unwrap();
+    write(
+        &queue_dir,
+        "docs/decisions/queue.md",
+        &text.replace("A job drains on shutdown.", "~~A job drains on shutdown.~~"),
+    );
+    run(&queue_dir, &["squash", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!(
+            "[packages/billing] docs/decisions/invoice.md:5: § {drain}"
+        )));
+}
+
+#[test]
+fn adopting_a_missing_or_struck_address_fails_and_names_accept() {
     let dir = monorepo();
     let billing = dir.path().join("packages/billing");
     let queue = law_id(&billing, "async/docs/decisions/queue.md");
@@ -1112,7 +1893,7 @@ fn adopting_a_missing_or_struck_clause_fails() {
     write(
         &billing,
         "docs/decisions/invoice.md",
-        &format!("{note}\n**§ packages/billing/async:{queue}**\n"),
+        &format!("{note}\n**§ packages/billing/async:{queue}**\n\n- Kept for the retry budget.\n"),
     );
     let origin = billing.join("async/docs/decisions/queue.md");
     let text = fs::read_to_string(&origin).unwrap();
@@ -1121,9 +1902,48 @@ fn adopting_a_missing_or_struck_clause_fails() {
         text.replace("A job runs at most once.", "~~A job runs at most once.~~"),
     )
     .unwrap();
+    let adoption = format!("packages/billing/async:{queue}");
     run(&billing, &["check"])
         .failure()
-        .stdout(predicates::str::contains("adopts a struck clause"));
+        .stdout(predicates::str::contains(format!(
+        "§ {adoption} adopts a struck law. Run `silcrow accept {adoption}` to remove the adoption."
+    )));
+    run(&billing, &["accept", &adoption])
+        .success()
+        .stdout(predicates::str::contains(format!(
+            "silcrow accept {adoption} --write"
+        )));
+    run(&billing, &["accept", &adoption, "--write"]).success();
+    let adopter = fs::read_to_string(billing.join("docs/decisions/invoice.md")).unwrap();
+    assert!(!adopter.contains(&adoption), "{adopter}");
+    assert!(!adopter.contains("retry budget"), "{adopter}");
+
+    let root = dir.path();
+    let retention = law_id(root, "docs/decisions/retention.md");
+    let clause = format!(".:{retention}.a");
+    write(
+        &billing,
+        "docs/decisions/invoice.md",
+        &format!("{adopter}\n**§ {clause}**\n"),
+    );
+    let origin = root.join("docs/decisions/retention.md");
+    let text = fs::read_to_string(&origin).unwrap();
+    fs::write(
+        &origin,
+        text.replace(
+            "- (a) Delete after seven years.",
+            "- (a) ~~Delete after seven years.~~",
+        ),
+    )
+    .unwrap();
+    run(&billing, &["check"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+        "§ {clause} adopts a struck clause. Run `silcrow accept {clause}` to remove the adoption."
+    )));
+    run(&billing, &["accept", &clause, "--write"]).success();
+    let adopter = fs::read_to_string(billing.join("docs/decisions/invoice.md")).unwrap();
+    assert!(!adopter.contains(&clause), "{adopter}");
 }
 
 fn files_under(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -1152,7 +1972,12 @@ fn eject_leaves_plain_prose_and_no_harness() {
         "docs/decisions/retention.md",
         &format!("{origin}\n- (c) ~~Notify the owner.~~\n\n  | Who | When |\n  | - | - |\n"),
     );
-    edit(root, "AGENTS.md", " docs=\"\"", " docs=\"docs/guide.md\"");
+    edit(
+        root,
+        "AGENTS.md",
+        " scheme=\"",
+        " docs=\"docs/guide.md\" scheme=\"",
+    );
     write(
         root,
         "docs/guide.md",
@@ -1177,7 +2002,7 @@ fn eject_leaves_plain_prose_and_no_harness() {
     git(root, &["add", "."]);
     git(root, &["commit", "--no-verify", "-m", "graph"]);
     assert!(root.join(".git/hooks/pre-commit").is_file());
-    assert!(root.join(".agents/skills/silcrow/SKILL.md").is_file());
+    assert!(!root.join(".agents").exists());
 
     run(root, &["eject", "--write"])
         .failure()
@@ -1204,7 +2029,7 @@ fn eject_leaves_plain_prose_and_no_harness() {
     }
     assert_eq!(
         fs::read_to_string(root.join("docs/decisions/retention.md")).unwrap(),
-        "# Retention\n\n**Records are kept for seven years.**\n\n- (a) Delete after seven years.\n\n- (b) Log every deletion.\n"
+        "# Retention\n\n**Records are kept for seven years.**\n\n- (a) Delete after seven years.\n\n- (b) Log every deletion.\n\n- (c) ~~Notify the owner.~~\n\n  | Who | When |\n  | - | - |\n"
     );
     assert_eq!(
         fs::read_to_string(billing.join("docs/decisions/invoice.md")).unwrap(),
@@ -1212,14 +2037,17 @@ fn eject_leaves_plain_prose_and_no_harness() {
     );
 
     // With the root block back, one project walks the whole ejected tree: no law, marker, or cite.
-    // The clause items the ejected laws kept attach to no head, and only they fail.
+    // The clause items the ejected laws kept, struck or not, attach to no head, and only they fail.
     run(root, &["install", "--write"]).success();
     git(root, &["add", "."]);
     git(root, &["commit", "--no-verify", "-m", "ejected"]);
     run(root, &["check", "--all"])
         .failure()
         .stdout(predicates::str::contains(
-            "Graph is broken. 0 reference(s) resolved, 2 error(s)",
+            "Graph is broken. 0 reference(s) resolved, 3 error(s)",
+        ))
+        .stdout(predicates::str::contains(
+            "docs/decisions/retention.md:9: a struck clause or a tombstone that no law holds",
         ))
         .stdout(predicates::str::contains(
             "docs/decisions/retention.md:5: a clause item that attaches to no law",
@@ -1336,7 +2164,7 @@ fn fix_leaves_a_drifted_bare_marker_to_accept_and_a_comparing_check_names_it() {
             "src/lib.rs:2: § {id}.a carried @"
         )))
         .stderr(predicates::str::contains(
-            "2 bare marker(s) drifted since HEAD",
+            "2 bare marker(s) drifted since the last commit that pinned them",
         ));
     let lib = read(dir.path(), "src/lib.rs");
     assert!(lib.contains(&format!("§ {id}.a\n")), "{lib}");
@@ -1434,7 +2262,7 @@ fn fix_leaves_a_drifted_bare_marker_bare_in_a_file_git_reads_as_renamed() {
             "src/moved.rs:2: § {id}.a carried @"
         )))
         .stderr(predicates::str::contains(
-            "bare marker(s) drifted since HEAD",
+            "bare marker(s) drifted since the last commit that pinned them",
         ));
     let moved = read(dir.path(), "src/moved.rs");
     assert!(moved.contains(&format!("§ {id}.a\n")), "{moved}");
@@ -1450,6 +2278,63 @@ fn fix_leaves_a_drifted_bare_marker_bare_in_a_file_git_reads_as_renamed() {
     run(dir.path(), &["fix", "--write"]).success();
     assert!(read(dir.path(), "src/moved.rs").contains(&format!("§ {id}.a@")));
     run(dir.path(), &["check"]).success();
+}
+
+/// jed5hb8sa.d, t01d8tt8q.c: a bare marker committed over a drifted span stays bare, read
+/// against the last commit that pinned it, which the error names, though the file keeps another
+/// pin of the same address.
+#[test]
+fn a_committed_bare_marker_beside_a_pin_of_its_address_is_read_against_its_last_pin() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    write(
+        root,
+        "src/lib.rs",
+        &read(root, "src/lib.rs").replace(
+            "pub fn extra() {\n",
+            &format!("pub fn extra() {{\n    // § {id}.a\n"),
+        ),
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["commit", "-qam", "two markers", "--no-verify"]);
+    let pinned = git_stdout(root, &["rev-parse", "HEAD"]);
+    drift_run(root);
+    let lib = read(root, "src/lib.rs");
+    let first = lib
+        .lines()
+        .find(|l| l.contains(&format!("§ {id}.a@")))
+        .unwrap()
+        .to_string();
+    let bare = first.split_once('@').unwrap().0.to_string();
+    write(root, "src/lib.rs", &lib.replacen(&first, &bare, 1));
+    git(root, &["commit", "-qam", "bare", "--no-verify"]);
+    run(root, &["fix", "--write"]).failure();
+    run(root, &["check"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+            "src/lib.rs:2: § {id}.a is bare, and {} pinned it here as @",
+            &pinned.trim()[..9]
+        )));
+}
+
+/// jed5hb8sa.d: a bare marker committed over a drifted span in the commit that renames its
+/// file is read at the path the last pin was written at.
+#[test]
+fn a_committed_bare_marker_in_a_renamed_file_is_read_at_its_old_path() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let pinned = git_stdout(root, &["rev-parse", "HEAD"]);
+    drift_run(root);
+    write(root, "src/lib.rs", &strip_digests(root, &id));
+    git(root, &["mv", "src/lib.rs", "src/moved.rs"]);
+    git(root, &["commit", "-qam", "bare and moved", "--no-verify"]);
+    run(root, &["fix", "--write"]).failure();
+    run(root, &["check"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+            "src/moved.rs:2: § {id}.a is bare, and {} pinned it here as @",
+            &pinned.trim()[..9]
+        )));
 }
 
 #[test]
@@ -1498,6 +2383,11 @@ fn accept_of_several_addresses_repins_each_once_and_lists_it() {
             "Nothing was written: run `silcrow accept {a} {b} --write` to write it."
         )),
         "{preview}"
+    );
+    // d0ta3jafx.c: the order of the addresses is hidden, the command a dry run names included.
+    assert_eq!(
+        preview,
+        stdout_of(&run(dir.path(), &["accept", &b, &a]).success())
     );
     let out = stdout_of(&run(dir.path(), &["accept", &a, &b, &a, "--write"]).success());
     for addr in [&a, &b] {
@@ -1606,7 +2496,7 @@ fn accept_drifted_path_takes_only_the_drifted_pins_that_read_those_files() {
         &["accept", "--drifted", "--path", "src/rule.rs", "--write"],
     )
     .failure()
-    .stderr(predicates::str::contains("would remint or remove a law"));
+    .stderr(predicates::str::contains("would remint a law"));
     assert_eq!(read(root, "src/lib.rs"), lib);
     write(root, "docs/decisions/keep.md", &note);
     let out = stdout_of(
@@ -1699,7 +2589,7 @@ fn accept_drifted_all_writes_no_project_when_one_fails() {
     let lib = read(root, "src/lib.rs");
     run(root, &["accept", "--drifted", "--all", "--write"])
         .failure()
-        .stderr(predicates::str::contains("would remint or remove a law"));
+        .stderr(predicates::str::contains("would remint a law"));
     assert_eq!(read(root, "src/lib.rs"), lib);
     write(root, note, &text);
     let out = stdout_of(&run(root, &["accept", "--drifted", "--all", "--write"]).success());
@@ -1747,7 +2637,7 @@ fn a_failing_address_among_several_writes_nothing_and_is_named() {
     run(dir.path(), &["accept", &a, &id, "--write"])
         .failure()
         .stderr(predicates::str::contains(format!(
-            "§ {id} would remint or remove a law, which is accepted alone"
+            "§ {id} would remint a law, which is accepted alone"
         )));
     assert_eq!(read(dir.path(), "src/lib.rs"), lib);
     assert_eq!(law_id(dir.path(), "docs/decisions/graph.md"), id);
@@ -2243,6 +3133,17 @@ fn a_block_that_records_no_scheme_fails_check_and_remint_records_it() {
     );
     assert!(!out.contains("records hashing scheme"), "{out}");
     assert!(out.contains("1 error(s)"), "{out}");
+    run(root, &["fix", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(
+            "AGENTS.md: the Silcrow block records no hashing scheme",
+        ));
+    run(root, &["fix", "--all", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(
+            "fix failed in 1 project(s), and wrote nothing:\n[.] AGENTS.md: the Silcrow block records no hashing scheme",
+        ));
+    assert_eq!(read(root, "src/lib.rs"), old);
     let pinned = read(root, "src/lib.rs");
     let drifted = pinned.replacen("    retry();\n}", "    retry(); log();\n}", 1);
     write(root, "src/lib.rs", &drifted);
@@ -2444,6 +3345,8 @@ fn a_mixed_history_reads_the_scheme_the_block_records_now() {
     assert!(out.contains("REMINT-DIGEST ci/deploy.yaml"), "{out}");
     assert_eq!(read(root, "src/lib.rs"), rust);
     run(root, &["check"]).success();
+    // j38jtk0t2: log judges the graph `HEAD` commits, so the remint is committed first.
+    git(root, &["commit", "--no-verify", "-qam", "remint yaml"]);
     run(root, &["log", &id]).success();
     run(root, &["stats", "--history"]).success();
 }
@@ -3045,9 +3948,10 @@ fn a_mention_in_a_documentation_file_is_a_cite_check_resolves() {
     write(
         dir.path(),
         "AGENTS.md",
-        &agents.replacen("<silcrow ", "<silcrow docs=\"README.md\" ", 1),
+        &agents.replacen("<silcrow ", "<silcrow docs=\"README.md guide/*.ts\" ", 1),
     );
     run(dir.path(), &["install", "--write"]).success();
+    write(dir.path(), "guide/code.ts", &format!("// see § {id}.c\n"));
     let note = read(dir.path(), "docs/decisions/graph.md");
     write(
         dir.path(),
@@ -3058,16 +3962,20 @@ fn a_mention_in_a_documentation_file_is_a_cite_check_resolves() {
         dir.path(),
         "README.md",
         &format!(
-            "# Guide\n\nRetry holds, § {id}.a. The old duty § {id}.c is gone.\n\nEscaped: `§ hhhhhhhh7`.\n\n```\n§ hhhhhhhh7\n```\n\n<!-- § {id}.a -->\n"
+            "# Guide\n\nRetry holds, § {id}.a. The old duty § {id}.c is gone.\n\nEscaped: `§ hhhhhhhh7`.\n\n```\n§ hhhhhhhh7\n```\n\nOnce: ~~§ {id}.c~~.\n\n<!-- § {id}.a -->\n"
         ),
     );
     run(dir.path(), &["fix", "--write"]).success();
     run(dir.path(), &["check"])
         .success()
         .stdout(predicates::str::contains(format!(
-            "README.md:3: `§ {id}.c` names a retired or struck clause."
+            "README.md:3: `§ {id}.c` names a retired law or clause. Strike the mention, `~~§ {id}.c~~`, to keep it as history, or point it at the successor if it means the rule in force."
         )))
-        .stdout(predicates::str::contains("hhhhhhhh7").not());
+        .stdout(predicates::str::contains(format!(
+            "guide/code.ts:1: `§ {id}.c` names a retired law or clause. Delete the mention, since a strike reads only in Markdown and MDX, or point it at the successor"
+        )))
+        .stdout(predicates::str::contains("README.md:11").not())
+        .stdout(predicates::str::contains("hhhhhhhh").not());
     write(
         dir.path(),
         "README.md",
@@ -3081,6 +3989,20 @@ fn a_mention_in_a_documentation_file_is_a_cite_check_resolves() {
         .stdout(predicates::str::contains(
             "README.md:3: `hhhhhhhh7` points to a target that was never declared.",
         ));
+    write(
+        dir.path(),
+        "README.md",
+        &format!("# Guide\n\nOnce: ~~§ {id}.c~~, ~~§ {id}.q~~ and ~~§ hhhhhhhh8~~.\n"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+            "README.md:3: `~~§ {id}.q~~` is struck as history"
+        )))
+        .stdout(predicates::str::contains(
+            "README.md:3: `~~§ hhhhhhhh8~~` is struck as history",
+        ))
+        .stdout(predicates::str::contains(format!("`~~§ {id}.c~~`")).not());
 }
 
 #[test]
@@ -3093,10 +4015,7 @@ fn moving_the_decisions_folder_keeps_a_published_id_as_an_alias_anchor() {
     let agents = fs::read_to_string(root.join("AGENTS.md")).unwrap();
     fs::write(
         root.join("AGENTS.md"),
-        agents.replace(
-            "notes=\"docs/decisions/**/*.md\"",
-            "notes=\"notes/decisions/**/*.md\"",
-        ),
+        agents.replace("<silcrow ", "<silcrow notes=\"notes/decisions/**/*.md\" "),
     )
     .unwrap();
     edit(
@@ -3193,27 +4112,10 @@ fn a_fresh_clone_on_a_detached_head_is_held_to_origin_of_the_default_branch() {
         .success()
         .stderr(predicates::str::contains("pre-commit").not())
         .stderr(predicates::str::contains("drift").not());
-    let agents = read(clone.path(), "AGENTS.md");
-    write(
-        clone.path(),
-        "AGENTS.md",
-        &agents.replace(" default-branch=\"main\"", ""),
-    );
-    run(clone.path(), &["check"])
-        .failure()
-        .stdout(predicates::str::contains(
-            "AGENTS.md: the Silcrow block omits `default-branch`",
-        ))
-        .stdout(predicates::str::contains("Run `silcrow install`"));
-    run(clone.path(), &["diff", "--json"]).stderr(predicates::str::contains("the graph is broken"));
+    assert!(!read(clone.path(), "AGENTS.md").contains("default-branch="));
     run(clone.path(), &["install", "--write"])
         .success()
-        .stderr(predicates::str::contains("wrote"))
-        .stderr(predicates::str::contains("pre-commit"));
-    assert!(read(clone.path(), "AGENTS.md").contains("default-branch=\"main\""));
-    run(clone.path(), &["install", "--write"])
-        .success()
-        .stderr(predicates::str::contains("wrote").not());
+        .stderr(predicates::str::contains("AGENTS.md").not());
     run(clone.path(), &["check"]).success();
 }
 
@@ -3462,10 +4364,10 @@ fn fix_qualifies_an_id_that_only_another_project_declares() {
     run(root, &["check", "--all"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "Project `.` declares it: run `silcrow fix` to write `.:{retention}.a`."
+            "Project `.` declares it: run `silcrow fix --all` to write `.:{retention}.a`."
         )))
         .stdout(predicates::str::contains(format!(
-            "Project `packages/billing` declares it: run `silcrow fix` to write `packages/billing:{invoice}`."
+            "Project `packages/billing` declares it: run `silcrow fix --all` to write `packages/billing:{invoice}`."
         )));
     run(root, &["fix", "--all", "--write"]).success();
     let keep = read(root, "packages/billing/src/keep.rs");
@@ -3522,6 +4424,7 @@ fn fix_leaves_an_id_that_several_other_projects_declare() {
 fn a_drifted_harness_fails_check_but_never_blocks_diff_or_log() {
     let (dir, id) = closed_tree();
     let skill = dir.path().join(".agents/skills/silcrow/SKILL.md");
+    fs::create_dir_all(skill.parent().unwrap()).unwrap();
     fs::write(&skill, "---\nname: silcrow\n---\nold\n").unwrap();
     edit(
         dir.path(),
@@ -3532,21 +4435,23 @@ fn a_drifted_harness_fails_check_but_never_blocks_diff_or_log() {
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicates::str::contains(
-            "SKILL.md differs from this binary",
+            "SKILL.md is a skill pointer an older release of Silcrow wrote. Run `silcrow install`.",
         ))
         .stdout(predicates::str::contains(
             "AGENTS.md differs from this binary",
         ));
-    for args in [vec!["log", id.as_str()], vec!["diff", "--json"]] {
-        run(dir.path(), &args)
-            .success()
-            .stderr(predicates::str::contains(
-                "SKILL.md differs from this binary",
-            ))
-            .stderr(predicates::str::contains(
-                "AGENTS.md differs from this binary",
-            ));
-    }
+    run(dir.path(), &["diff", "--json"])
+        .success()
+        .stderr(predicates::str::contains(
+            "SKILL.md is a skill pointer an older release of Silcrow wrote",
+        ))
+        .stderr(predicates::str::contains(
+            "AGENTS.md differs from this binary",
+        ));
+    // xhnqr18y4.c: `log` reads commits alone and reports no block of the worktree.
+    run(dir.path(), &["log", &id])
+        .success()
+        .stderr(predicates::str::contains("differs from this binary").not());
 }
 
 #[test]
@@ -3555,16 +4460,9 @@ fn install_dry_run_prints_the_text_it_would_write() {
     git(dir.path(), &["init", "-q", "-b", "main", "--template="]);
     run(dir.path(), &["install", "--dry-run"])
         .success()
-        .stdout(predicates::str::contains(
-            "+++ b/.agents/skills/silcrow/SKILL.md",
-        ))
-        .stdout(predicates::str::contains(
-            "+Run `silcrow agent` immediately.",
-        ))
+        .stdout(predicates::str::contains("SKILL.md").not())
         .stdout(predicates::str::contains("+++ b/AGENTS.md"))
-        .stdout(predicates::str::contains(
-            "+<silcrow notes=\"docs/decisions/**/*.md\" default-branch=\"main\"",
-        ))
+        .stdout(predicates::str::contains("+<silcrow scheme=\""))
         .stdout(predicates::str::contains("+++ b/.git/hooks/pre-commit"))
         .stdout(predicates::str::contains("+exec silcrow hook pre-commit"));
     assert!(!dir.path().join(".agents").exists());
@@ -3572,21 +4470,7 @@ fn install_dry_run_prints_the_text_it_would_write() {
     assert!(!dir.path().join(".git/hooks/pre-commit").exists());
 
     run(dir.path(), &["install", "--write"]).success();
-    edit(
-        dir.path(),
-        ".agents/skills/silcrow/SKILL.md",
-        "Follow that output strictly.",
-        "Follow it.",
-    );
-    run(dir.path(), &["install", "--dry-run"])
-        .success()
-        .stdout(predicates::str::contains(
-            "-Run `silcrow agent` immediately. Follow it.",
-        ))
-        .stdout(predicates::str::contains(
-            "+Run `silcrow agent` immediately. Follow that output strictly.",
-        ))
-        .stdout(predicates::str::contains("+++ b/AGENTS.md").not());
+    assert!(!dir.path().join(".agents").exists());
 }
 
 #[test]
@@ -3814,7 +4698,7 @@ fn every_verb_that_reads_the_published_tree_holds_the_workspace_to_one_branch() 
     write(
         &billing,
         "AGENTS.md",
-        &agents.replace("default-branch=\"main\"", "default-branch=\"other\""),
+        &agents.replace("<silcrow ", "<silcrow default-branch=\"other\" "),
     );
     for args in [&["diff", "--json"][..], &["squash"][..]] {
         run(root, args)
@@ -3988,10 +4872,10 @@ fn a_comparing_check_names_a_published_law_grafted_as_an_alias_of_another() {
         )));
 }
 
-/// A law struck at the published tree comes back as it was published, or the revival is a text
-/// change a comparing check names and `diff` shows against that text.
+/// A strike the published tree holds is terminal: a comparing check fails the law revived, as it
+/// was published or reworded, and `diff` shows the revival against the published text.
 #[test]
-fn a_comparing_check_names_a_revived_law_whose_clause_reads_otherwise() {
+fn a_comparing_check_fails_a_law_the_published_tree_holds_struck() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     write(
@@ -4023,7 +4907,11 @@ fn a_comparing_check_names_a_revived_law_whose_clause_reads_otherwise() {
     git(root, &["checkout", "-q", "-b", "work"]);
     write(root, "docs/decisions/graph.md", &active);
     write(root, "src/lib.rs", &marked);
-    run(root, &["check", "--base", "main"]).success();
+    let revived =
+        format!("§ {id} is active, and main holds it struck: a published strike is terminal.");
+    run(root, &["check", "--base", "main"])
+        .failure()
+        .stdout(predicates::str::contains(revived.clone()));
     write(
         root,
         "docs/decisions/graph.md",
@@ -4032,13 +4920,8 @@ fn a_comparing_check_names_a_revived_law_whose_clause_reads_otherwise() {
     run(root, &["accept", &format!("{id}.a"), "--write"]).success();
     run(root, &["check"]).success();
     run(root, &["check", "--base", "main"])
-        .success()
-        .stdout(predicates::str::contains(format!(
-            "§ {id} was published struck at "
-        )))
-        .stdout(predicates::str::contains(
-            ", and the tree revives it with text it did not publish, (a) reads otherwise",
-        ));
+        .failure()
+        .stdout(predicates::str::contains(revived));
     let json = diff_json(root, &["diff", "--json"]);
     let clauses = &law(&json, &id)["clauses"];
     assert_eq!(clauses[0]["status"], "text-changed", "{clauses}");
@@ -4102,7 +4985,12 @@ fn fix_never_gives_a_new_clause_a_letter_the_published_tree_held() {
 fn fix_refuses_to_letter_a_new_clause_outside_git() {
     let dir = tempdir().unwrap();
     let root = dir.path();
-    write(root, "AGENTS.md", BLOCK);
+    let block = BLOCK.replacen(
+        "<silcrow ",
+        &format!("<silcrow scheme=\"{}\" ", binary_scheme()),
+        1,
+    );
+    write(root, "AGENTS.md", &block);
     write(
         root,
         "docs/decisions/retry.md",
@@ -4387,7 +5275,8 @@ fn a_commit_through_the_installed_hooks_passes_in_a_workspace_with_a_nested_proj
 }
 
 /// `closed_tree` with clause (b) retired on `main` by `retire`, its marker dropped, then a
-/// `work` branch that writes (b) again as an active clause pinned over `extra`.
+/// `work` branch that writes (b) again as an active clause marked over `extra`, which `fix`
+/// refuses as it refuses a taken id.
 fn reuse_retired_letter(retire: &str) -> (tempfile::TempDir, String) {
     let (dir, id) = closed_tree();
     let root = dir.path();
@@ -4415,8 +5304,10 @@ fn reuse_retired_letter(retire: &str) -> (tempfile::TempDir, String) {
         "pub fn extra() {\n",
         &format!("pub fn extra() {{\n    // § {id}.b\n"),
     );
-    run(root, &["fix", "--write"]).success();
-    run(root, &["check"]).success();
+    run(root, &["fix", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!("§ {id}.b")))
+        .stderr(predicates::str::contains("never takes another meaning"));
     (dir, id)
 }
 
@@ -4426,8 +5317,20 @@ fn a_comparing_check_fails_a_clause_on_a_letter_published_as_a_tombstone() {
     run(dir.path(), &["check", "--base", "main"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "§ {id}.b is an active clause on a letter that "
-        )));
+            "§ {id}.b revives a clause main holds struck or as a tombstone"
+        )))
+        .stdout(predicates::str::contains(format!("§ {id}.b is a clause main did not hold")).not());
+}
+
+/// A `--base` the clone does not hold fails before any read and names the fetch.
+#[test]
+fn a_comparing_check_names_the_fetch_of_a_base_it_lacks() {
+    let (dir, _) = closed_tree();
+    run(dir.path(), &["check", "--base", "nosuch"])
+        .failure()
+        .stderr(predicates::str::contains(
+            "`--base nosuch` names no commit this clone holds. Fetch it, `git fetch origin nosuch`",
+        ));
 }
 
 #[test]
@@ -4436,9 +5339,8 @@ fn a_comparing_check_fails_a_clause_on_a_letter_the_published_history_wrote() {
     run(dir.path(), &["check", "--base", "main"])
         .failure()
         .stdout(predicates::str::contains(format!(
-            "§ {id}.b is an active clause on a letter that "
-        )))
-        .stdout(predicates::str::contains("or that its history wrote"));
+            "§ {id}.b is an active clause on a letter the history of main wrote"
+        )));
 }
 
 #[test]
@@ -4463,12 +5365,6 @@ fn a_remint_dry_run_prints_the_digests_the_write_writes() {
 fn a_removal_dry_run_prints_the_outer_re_pin() {
     let (dir, id) = closed_tree();
     let root = dir.path();
-    edit(
-        root,
-        "docs/decisions/graph.md",
-        "- (b) Never fail closed.",
-        "- (b) ~~Never fail closed.~~",
-    );
     write(
         root,
         "src/lib.rs",
@@ -4476,7 +5372,14 @@ fn a_removal_dry_run_prints_the_outer_re_pin() {
     );
     git(root, &["add", "."]);
     git(root, &["commit", "--no-verify", "-m", "bare layout"]);
-    run(root, &["fix", "--write"]).success();
+    // The layout moved both spans since they were pinned, so only `accept` pins them again.
+    run(root, &["accept", "--drifted", "--write"]).success();
+    edit(
+        root,
+        "docs/decisions/graph.md",
+        "- (b) Never fail closed.",
+        "- (b) ~~Never fail closed.~~",
+    );
     let before = read(root, "src/lib.rs");
     let dry = run(root, &["accept", &format!("{id}.b")]).success();
     let dry = String::from_utf8_lossy(&dry.get_output().stdout).into_owned();
@@ -4848,7 +5751,7 @@ fn a_drift_line_names_what_moved_or_every_input_its_digest_reads() {
     run(dir.path(), &["check"])
         .failure()
         .stdout(predicates::str::contains(
-            ": its span, a followed callee, its law or clause text or its project path reads otherwise.",
+            ": one of what it reads moved: its span, the code before it, a followed callee, an import line, its law or clause text, its project path or a part of the scheme.",
         ));
 }
 
@@ -5001,11 +5904,9 @@ fn a_reworded_carrying_sentence_names_accept_for_a_change_of_form() {
 #[test]
 fn a_drifted_block_or_skill_pointer_line_of_check_names_install() {
     let (dir, _) = closed_tree();
-    fs::write(
-        dir.path().join(".agents/skills/silcrow/SKILL.md"),
-        "---\nname: silcrow\n---\nold\n",
-    )
-    .unwrap();
+    let skill = dir.path().join(".agents/skills/silcrow/SKILL.md");
+    fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    fs::write(&skill, "---\nname: silcrow\n---\nold\n").unwrap();
     edit(
         dir.path(),
         "AGENTS.md",
@@ -5018,7 +5919,7 @@ fn a_drifted_block_or_skill_pointer_line_of_check_names_install() {
             "AGENTS.md differs from this binary. Run `silcrow install`.",
         ))
         .stdout(predicates::str::contains(
-            "SKILL.md differs from this binary. Run `silcrow install`.",
+            "SKILL.md is a skill pointer an older release of Silcrow wrote. Run `silcrow install`.",
         ));
     common::silcrow()
         .env("CI", "true")
@@ -5076,7 +5977,12 @@ fn list_and_log_read_an_id_without_case_and_log_fails_on_an_unknown_id() {
 fn an_mdx_page_takes_its_doc_marker_in_an_mdx_comment() {
     let (dir, id) = closed_tree();
     let root = dir.path();
-    edit(root, "AGENTS.md", " docs=\"\"", " docs=\"site/**/*.mdx\"");
+    edit(
+        root,
+        "AGENTS.md",
+        "<silcrow ",
+        "<silcrow docs=\"site/**/*.mdx\" ",
+    );
     edit(root, "docs/decisions/graph.md", "**§ <a", "**§! <a");
     run(root, &["check"])
         .failure()
@@ -5127,8 +6033,8 @@ fn a_marker_after_a_byte_order_mark_and_a_markdown_file_by_any_extension_count()
     edit(
         root,
         "AGENTS.md",
-        " docs=\"\"",
-        " docs=\"GUIDE.MD guide.markdown page.mdx\"",
+        "<silcrow ",
+        "<silcrow docs=\"GUIDE.MD guide.markdown page.mdx\" ",
     );
     for name in ["GUIDE.MD", "guide.markdown", "page.mdx"] {
         write(
@@ -5340,7 +6246,11 @@ fn squash_on_the_published_branch_reads_the_first_parent_of_head_as_its_base() {
         ],
     );
     assert!(read(root, note).contains("born on the branch"));
-    run(root, &["squash", "--write"]).success();
+    run(root, &["squash", "--write"])
+        .failure()
+        .stderr(predicates::str::contains("pass `--on-default-branch`"));
+    assert!(read(root, note).contains("born on the branch"));
+    run(root, &["squash", "--on-default-branch", "--write"]).success();
     let squashed = read(root, note);
     assert!(!squashed.contains("born on the branch"), "{squashed}");
     run(root, &["check"]).success();
@@ -5506,6 +6416,8 @@ fn a_marker_in_another_project_pays_no_duty_of_the_project_that_declares_its_law
     );
     git(root, &["add", "."]);
     git(root, &["commit", "--no-verify", "-m", "bare layout"]);
+    // The span of `.b` moved since init pinned it, so only `accept` pins it again.
+    run(root, &["accept", &format!("{retention}.b"), "--write"]).success();
     run(root, &["fix", "--all", "--write"]).success();
     run(&root.join("packages/billing"), &["check"]).success();
     run(root, &["check", "--all"])
@@ -5632,7 +6544,8 @@ fn an_accept_dry_run_names_what_it_would_repin_and_shows_only_the_changed_hunks(
 #[test]
 fn an_eject_dry_run_shows_a_file_it_deletes_against_an_empty_result() {
     let (dir, _) = closed_tree();
-    let skill = read(dir.path(), ".agents/skills/silcrow/SKILL.md");
+    let skill = "---\nname: silcrow\n---\nold\n".to_string();
+    write(dir.path(), ".agents/skills/silcrow/SKILL.md", &skill);
     let stdout = stdout_of(&run(dir.path(), &["eject"]).success());
     let header = "--- a/.agents/skills/silcrow/SKILL.md\n+++ b/.agents/skills/silcrow/SKILL.md\n";
     let at = stdout.find(header).unwrap_or_else(|| panic!("{stdout}")) + header.len();
@@ -5739,4 +6652,1290 @@ fn log_reads_a_patch_that_holds_the_record_byte() {
         .args(["log", &id])
         .assert()
         .success();
+}
+
+#[test]
+fn a_bare_marker_on_a_clause_never_authored_fails_once_and_names_no_fix() {
+    let (dir, id) = closed_tree();
+    write(
+        dir.path(),
+        "src/extra.rs",
+        &format!(
+            "pub fn more() {{\n    // § {id}.q\n    more_work();\n}}\n\nfn more_work() {{}}\n"
+        ),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicates::str::contains(format!(
+            "src/extra.rs:2: `{id}.q` points at clause (q), which § {id} never authored."
+        )))
+        .stdout(predicates::str::contains("is not pinned").not());
+}
+
+#[test]
+fn squash_refuses_on_a_live_mention_and_deletes_a_struck_one() {
+    // § mstqr8xqs.g@67pbt
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let note = "docs/decisions/graph.md";
+    git(root, &["checkout", "-q", "-b", "work"]);
+    edit(
+        root,
+        "AGENTS.md",
+        " scheme=\"",
+        " docs=\"README.md\" scheme=\"",
+    );
+    let text = read(root, note);
+    write(root, note, &format!("{text}\n- (+) Log each retry.\n"));
+    run(root, &["fix", "--write"]).success();
+    edit(root, note, "Log each retry.", "~~Log each retry.~~");
+    write(root, "README.md", &format!("# Guide\n\nOnce § {id}.c.\n"));
+    run(root, &["squash", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!("README.md:3: § {id}.c")));
+    assert!(read(root, note).contains("Log each retry."));
+    // tavfa9ps9.n: a struck mention names what is erased already, and goes with it.
+    write(
+        root,
+        "README.md",
+        &format!("# Guide\n\nOnce ~~§ {id}.c~~, then.\n\n- ~~§ {id}.c~~\n"),
+    );
+    run(root, &["squash", "--write"]).success();
+    assert!(!read(root, note).contains("Log each retry."));
+    assert_eq!(read(root, "README.md"), "# Guide\n\nOnce, then.\n\n");
+}
+
+#[test]
+fn a_detached_head_at_the_default_branch_tip_writes_only_with_the_flag() {
+    // § m2gcm2ckr.b@6x824
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "--detach"]);
+    for args in [&["squash", "--write"][..], &["compress", &id, "--write"]] {
+        run(root, args)
+            .failure()
+            .stderr(predicates::str::contains("pass `--on-default-branch`"));
+    }
+    run(root, &["squash", "--on-default-branch", "--write"]).success();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    run(root, &["squash", "--write"]).success();
+}
+
+#[test]
+fn fix_remint_refuses_an_id_another_law_keeps() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let note = read(root, "docs/decisions/graph.md");
+    write(
+        root,
+        "docs/decisions/graph.md",
+        &format!("{note}\n**§ +other The workload always fails open.**\n"),
+    );
+    write(
+        root,
+        "src/other.rs",
+        "pub fn other() {\n    // § +other\n    run();\n}\n\nfn run() {}\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "other"]);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    reword(root);
+    let before = read(root, "docs/decisions/graph.md");
+    run(root, &["fix", "--remint", "--write"])
+        .failure()
+        .stderr(predicates::str::contains("a duplicate id is refused"));
+    assert_eq!(read(root, "docs/decisions/graph.md"), before);
+}
+
+/// `monorepo` with the root adopting the law of `packages/billing` and marking it, committed on
+/// `main`, and a `work` branch checked out: the billing law's id.
+fn adopting_monorepo() -> (tempfile::TempDir, String) {
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    let note = read(root, "docs/decisions/retention.md");
+    write(
+        root,
+        "docs/decisions/retention.md",
+        &format!("{note}\n**§ packages/billing:{invoice}**\n"),
+    );
+    write(
+        root,
+        "src/send.rs",
+        &format!("pub fn send() {{\n    // § packages/billing:{invoice}\n    mark();\n}}\n\nfn mark() {{}}\n"),
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    run(root, &["check", "--all"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "adopt"]);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    let note = "packages/billing/docs/decisions/invoice.md";
+    let text = read(root, note);
+    write(
+        root,
+        note,
+        &text.replace("final once sent.", "final as soon as it is sent."),
+    );
+    (dir, invoice)
+}
+
+#[test]
+fn fix_remint_rewrites_the_qualified_pointers_of_every_project_as_accept_does() {
+    // § tavfa9ps9.g@394ap
+    let mut trees = Vec::new();
+    for verb in [
+        &["fix", "--remint", "--write"][..],
+        &["accept", "", "--write"],
+    ] {
+        let (dir, invoice) = adopting_monorepo();
+        let root = dir.path();
+        let args: Vec<&str> = verb
+            .iter()
+            .map(|a| if a.is_empty() { invoice.as_str() } else { a })
+            .collect();
+        run(&root.join("packages/billing"), &args).success();
+        run(root, &["check", "--all"])
+            .success()
+            .stdout(predicates::str::contains("WRN").not());
+        let new = law_id(root, "packages/billing/docs/decisions/invoice.md");
+        assert_ne!(new, invoice);
+        let adopted = read(root, "docs/decisions/retention.md");
+        assert!(
+            adopted.contains(&format!("**§ packages/billing:{new}**")),
+            "{adopted}"
+        );
+        trees.push((read(root, "src/send.rs"), adopted));
+    }
+    assert_eq!(trees[0], trees[1]);
+}
+
+#[test]
+fn fix_rewrites_a_qualified_pointer_and_an_adoption_of_another_projects_alias() {
+    // § tavfa9ps9.f@ptbch
+    let (dir, invoice) = adopting_monorepo();
+    let root = dir.path();
+    run(
+        &root.join("packages/billing"),
+        &["accept", &invoice, "--write"],
+    )
+    .success();
+    let new = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    // The root as another branch left it, still naming the published id.
+    git(
+        root,
+        &[
+            "checkout",
+            "-q",
+            "main",
+            "--",
+            "src/send.rs",
+            "docs/decisions/retention.md",
+        ],
+    );
+    run(root, &["check"])
+        .stdout(predicates::str::contains(format!(
+            "`packages/billing:{invoice}` names an alias anchor of § {new}"
+        )))
+        .stdout(predicates::str::contains("never declared").not());
+    run(root, &["fix", "--write"]).success();
+    assert!(read(root, "src/send.rs").contains(&format!("§ packages/billing:{new}@")));
+    assert!(read(root, "docs/decisions/retention.md")
+        .contains(&format!("**§ packages/billing:{new}**")));
+    // Its sentence moved, so the root reads the drift before it accepts it.
+    run(
+        root,
+        &["accept", &format!("packages/billing:{new}"), "--write"],
+    )
+    .success();
+    run(root, &["check", "--all"])
+        .success()
+        .stdout(predicates::str::contains("WRN").not());
+}
+
+#[test]
+fn squash_erases_a_branch_born_clause_whatever_the_order_of_the_strikes() {
+    // § pxb8k3rpp.g@nj9n2
+    let note = "docs/decisions/graph.md";
+    let mut ends = Vec::new();
+    for (strike_clause, squash_first) in [(true, true), (true, false), (false, false)] {
+        let (dir, _) = closed_tree();
+        let root = dir.path();
+        git(root, &["checkout", "-q", "-b", "work"]);
+        let text = read(root, note);
+        write(root, note, &format!("{text}\n- (+) Log each retry.\n"));
+        run(root, &["fix", "--write"]).success();
+        if strike_clause {
+            edit(root, note, "Log each retry.", "~~Log each retry.~~");
+        }
+        if squash_first {
+            run(root, &["squash", "--write"]).success();
+        }
+        edit(
+            root,
+            note,
+            "The workload fails open.",
+            "~~The workload fails open.~~",
+        );
+        run(root, &["squash", "--write"]).success();
+        let text = read(root, note);
+        assert!(!text.contains("Log each retry."), "{text}");
+        assert!(text.contains("- (b) Never fail closed."), "{text}");
+        ends.push(text);
+    }
+    assert!(ends.windows(2).all(|w| w[0] == w[1]), "{ends:#?}");
+}
+
+#[test]
+fn an_id_the_default_branch_held_for_one_commit_stays_taken_after_squash() {
+    // § n78k6apjw.f@rz2fd
+    let note = "docs/decisions/graph.md";
+    for squash_before_merge in [true, false] {
+        let (dir, _) = closed_tree();
+        let root = dir.path();
+        git(root, &["checkout", "-q", "-b", "work"]);
+        let text = read(root, note);
+        write(
+            root,
+            note,
+            &format!("{text}\n**§ +drain ~~The workload drains first.~~**\n"),
+        );
+        run(root, &["fix", "--write"]).success();
+        if squash_before_merge {
+            run(root, &["squash", "--write"]).success();
+        }
+        git(root, &["add", "."]);
+        git(
+            root,
+            &[
+                "commit",
+                "--no-verify",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "drain",
+            ],
+        );
+        git(root, &["checkout", "-q", "main"]);
+        git(
+            root,
+            &[
+                "-c",
+                "core.hooksPath=/dev/null",
+                "merge",
+                "-q",
+                "--no-ff",
+                "--no-edit",
+                "work",
+            ],
+        );
+        if !squash_before_merge {
+            run(root, &["squash", "--on-default-branch", "--write"]).success();
+            git(root, &["commit", "--no-verify", "-q", "-am", "squash"]);
+        }
+        assert!(!read(root, note).contains("drains first"));
+        git(root, &["checkout", "-q", "-b", "again"]);
+        let text = read(root, note);
+        write(
+            root,
+            note,
+            &format!("{text}\n**§ +drain The workload drains first.**\n"),
+        );
+        let fix = run(root, &["fix"]);
+        match squash_before_merge {
+            true => fix.success(),
+            false => fix
+                .failure()
+                .stderr(predicates::str::contains("a removed law carried")),
+        };
+    }
+}
+
+#[test]
+fn squash_on_the_default_branch_reads_one_base_attached_or_detached_at_its_tip() {
+    // § m2gcm2ckr.b@qgqj0
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    // The root commit has no first parent, so its base holds nothing.
+    run(root, &["squash", "--on-default-branch"]).success();
+    let note = "docs/decisions/graph.md";
+    let text = read(root, note);
+    write(
+        root,
+        note,
+        &format!("{text}\n**§ +drain ~~The workload drains first.~~**\n"),
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["commit", "--no-verify", "-q", "-am", "drain"]);
+    let attached = run(root, &["squash", "--on-default-branch"]).success();
+    let attached = String::from_utf8(attached.get_output().stdout.clone()).unwrap();
+    assert!(
+        attached.contains("SQUASH docs/decisions/graph.md"),
+        "{attached}"
+    );
+    git(root, &["checkout", "-q", "--detach", "main"]);
+    let detached = run(root, &["squash", "--on-default-branch"]).success();
+    assert_eq!(
+        String::from_utf8(detached.get_output().stdout.clone()).unwrap(),
+        attached
+    );
+}
+
+#[test]
+fn a_law_reworded_as_it_is_struck_is_refused_by_every_verb() {
+    // § sh08cg85f.p@ppk4d
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    edit(
+        root,
+        "docs/decisions/graph.md",
+        "The workload fails open.",
+        "~~The workload always fails open.~~",
+    );
+    let before = read(root, "docs/decisions/graph.md");
+    let restore = "a struck law keeps the text it was minted for";
+    run(root, &["check"])
+        .failure()
+        .stdout(predicates::str::contains(
+            "A struck law keeps the text it was minted for",
+        ));
+    run(root, &["fix"])
+        .stdout(predicates::str::contains(restore))
+        .stdout(predicates::str::contains("use accept").not());
+    run(root, &["fix", "--remint", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(restore));
+    for addr in [id.clone(), format!("{id}.a")] {
+        run(root, &["accept", &addr, "--write"])
+            .failure()
+            .stderr(predicates::str::contains(restore));
+    }
+    assert_eq!(read(root, "docs/decisions/graph.md"), before);
+}
+
+#[test]
+fn a_qualified_marker_naming_a_draft_fails_until_its_project_implements_it() {
+    // § tavfa9ps9.e@a3ja5
+    let dir = monorepo();
+    let root = dir.path();
+    let note = "packages/billing/docs/decisions/invoice.md";
+    let text = read(root, note);
+    write(
+        root,
+        note,
+        &format!("{text}\n**§? +refund A refund cites its invoice.**\n"),
+    );
+    run(&root.join("packages/billing"), &["fix", "--write"]).success();
+    let refund = read(root, note).split("§? <a id=\"").nth(1).unwrap()[..9].to_string();
+    write(
+        root,
+        "src/refund.rs",
+        &format!("pub fn refund() {{\n    // § packages/billing:{refund}\n    cite();\n}}\n\nfn cite() {{}}\n"),
+    );
+    run(root, &["check", "--all"])
+        .failure()
+        .stdout(predicates::str::contains(
+            "Implement the law in `packages/billing` first",
+        ));
+    // Only a marker of the declaring project implements its draft.
+    for args in [&["fix", "--all", "--write"][..], &["fix", "--write"][..]] {
+        run(root, args).success();
+        run(&root.join("packages/billing"), &["fix", "--write"]).success();
+        assert!(read(root, note).contains("§? <a id="));
+        assert!(
+            read(root, "src/refund.rs").contains(&format!("// § packages/billing:{refund}\n")),
+            "a marker of another project to a draft stays bare"
+        );
+    }
+    write(
+        root,
+        "packages/billing/src/refund.rs",
+        &format!("pub fn refund() {{\n    // § {refund}\n    cite();\n}}\n\nfn cite() {{}}\n"),
+    );
+    run(&root.join("packages/billing"), &["fix", "--write"])
+        .success()
+        .stdout(predicates::str::contains(format!("IMPLEMENT {refund}")));
+    run(root, &["fix", "--all", "--write"]).success();
+    run(root, &["check", "--all"]).stdout(predicates::str::contains("names a draft").not());
+}
+
+#[test]
+fn a_struck_mention_reads_the_tree_first_outside_git_and_before_the_first_commit() {
+    // § tavfa9ps9.c@r4666
+    for init in [false, true] {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main", "--template="]);
+        run(root, &["install", "--write"]).success();
+        if !init {
+            fs::remove_dir_all(root.join(".git")).unwrap();
+        }
+        edit(
+            root,
+            "AGENTS.md",
+            "<silcrow ",
+            "<silcrow docs=\"guide/*.md\" ",
+        );
+        write(
+            root,
+            "docs/decisions/a.md",
+            "# A\n\n**§ +export ~~The export drops empty rows.~~**\n",
+        );
+        run(root, &["fix", "--write"]).success();
+        let id = law_id(root, "docs/decisions/a.md");
+        write(root, "guide/g.md", &format!("Old ~~§ {id}~~.\n"));
+        run(root, &["check"]).success();
+        write(root, "guide/g.md", "Old ~~§ abcdefgh2~~.\n");
+        run(root, &["check"])
+            .failure()
+            .stdout(predicates::str::contains("is struck as history"));
+    }
+}
+
+#[test]
+fn a_qualified_struck_mention_resolves_against_the_project_it_names() {
+    // § tavfa9ps9.c@wsmp5
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    edit(
+        root,
+        "AGENTS.md",
+        "<silcrow ",
+        "<silcrow docs=\"guide/*.md\" ",
+    );
+    write(
+        root,
+        "guide/g.md",
+        &format!("Once ~~§ packages/billing:{invoice}~~.\n"),
+    );
+    run(root, &["check"]).success();
+    for (mention, error) in [
+        ("packages/billing:abcdefgh1", "is struck as history"),
+        ("nowhere:abcdefgh1", "names no project"),
+    ] {
+        write(root, "guide/g.md", &format!("Once ~~§ {mention}~~.\n"));
+        run(root, &["check"])
+            .failure()
+            .stdout(predicates::str::contains(error));
+    }
+}
+
+#[test]
+fn eject_refuses_while_a_mention_of_another_project_points_into_it() {
+    // § qeka6zh48.h@c4sgv
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    edit(
+        root,
+        "AGENTS.md",
+        "<silcrow ",
+        "<silcrow docs=\"guide/*.md\" ",
+    );
+    for mention in [
+        format!("§ packages/billing:{invoice}"),
+        format!("~~§ packages/billing:{invoice}~~"),
+    ] {
+        write(root, "guide/g.md", &format!("Once {mention}.\n"));
+        run(&root.join("packages/billing"), &["eject", "--write"])
+            .failure()
+            .stderr(predicates::str::contains("guide/g.md:1"));
+        assert!(read(root, "packages/billing/AGENTS.md").contains("<silcrow"));
+    }
+    write(
+        root,
+        "guide/g.md",
+        &format!("Once § packages/billing:{invoice}.a.\n"),
+    );
+    run(&root.join("packages/billing"), &["eject", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!(
+            "guide/g.md:1: § packages/billing:{invoice}.a"
+        )));
+}
+
+#[test]
+fn accept_of_several_struck_qualified_addresses_ends_as_each_alone() {
+    // § xnsbksxv6.k@7nttr
+    let mut ends = Vec::new();
+    for together in [true, false] {
+        let dir = monorepo();
+        let root = dir.path();
+        let note = "packages/billing/docs/decisions/invoice.md";
+        let text = read(root, note);
+        write(
+            root,
+            note,
+            &format!("{text}\n**§ +refund A refund cites its invoice.**\n"),
+        );
+        let lib = read(root, "packages/billing/src/lib.rs");
+        write(
+            root,
+            "packages/billing/src/lib.rs",
+            &format!("{lib}\npub fn refund() {{\n    // § +refund\n    mark();\n}}\n"),
+        );
+        run(&root.join("packages/billing"), &["fix", "--write"]).success();
+        let ids: Vec<String> = read(root, note)
+            .split("id=\"")
+            .skip(1)
+            .map(|s| s[..9].to_string())
+            .collect();
+        let adopted: String = ids
+            .iter()
+            .map(|id| format!("\n**§ packages/billing:{id}**\n"))
+            .collect();
+        let retention = read(root, "docs/decisions/retention.md");
+        write(
+            root,
+            "docs/decisions/retention.md",
+            &format!("{retention}{adopted}"),
+        );
+        let markers: String = ids
+            .iter()
+            .map(|id| {
+                format!("\npub fn on_{id}() {{\n    // § packages/billing:{id}\n    run();\n}}\n")
+            })
+            .collect();
+        write(root, "src/adopt.rs", &format!("fn run() {{}}\n{markers}"));
+        run(root, &["fix", "--write"]).success();
+        run(root, &["check", "--all"]).success();
+        for sentence in [
+            "An invoice is final once sent.",
+            "A refund cites its invoice.",
+        ] {
+            edit(root, note, sentence, &format!("~~{sentence}~~"));
+        }
+        let addrs: Vec<String> = ids
+            .iter()
+            .map(|id| format!("packages/billing:{id}"))
+            .collect();
+        if together {
+            let mut args = vec!["accept"];
+            args.extend(addrs.iter().map(String::as_str));
+            args.push("--write");
+            run(root, &args).success();
+        } else {
+            for addr in &addrs {
+                run(root, &["accept", addr, "--write"]).success();
+            }
+        }
+        run(root, &["check", "--all"]).success();
+        ends.push(
+            [
+                "src/adopt.rs",
+                "docs/decisions/retention.md",
+                "packages/billing/src/lib.rs",
+            ]
+            .map(|rel| read(root, rel)),
+        );
+    }
+    assert_eq!(ends[0], ends[1]);
+}
+
+#[test]
+fn a_strike_reads_as_history_only_in_markdown() {
+    // § a74wk4ecd.d@tvpfz
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    edit(root, "AGENTS.md", "<silcrow ", "<silcrow docs=\"guide/*\" ");
+    edit(
+        root,
+        "docs/decisions/graph.md",
+        "The workload fails open.",
+        "~~The workload fails open.~~",
+    );
+    run(root, &["accept", &id, "--write"]).success();
+    let retired = format!("`§ {id}` names a retired law or clause");
+    write(root, "guide/g.md", &format!("Once ~~§ {id}~~.\n"));
+    run(root, &["check"])
+        .success()
+        .stdout(predicates::str::contains(&retired).not());
+    fs::remove_file(root.join("guide/g.md")).unwrap();
+    write(root, "guide/g.txt", &format!("Once ~~§ {id}~~.\n"));
+    run(root, &["check"])
+        .success()
+        .stdout(predicates::str::contains(&retired));
+}
+
+#[test]
+fn compress_of_a_struck_clause_keeps_the_active_compound_under_its_tombstone() {
+    // § pxb8k3rpp.i@19xqr
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let note = "docs/decisions/graph.md";
+    edit(
+        root,
+        note,
+        "- (a) Retry for 30s.",
+        "- (a) ~~Retry for 30s.~~\n\n  - (aa) Retry with backoff.",
+    );
+    edit(
+        root,
+        "src/lib.rs",
+        &format!("// § {id}.a@"),
+        &format!("// § {id}.aa@"),
+    );
+    run(root, &["fix", "--write"]).success();
+    run(root, &["accept", &format!("{id}.aa"), "--write"]).success();
+    run(root, &["check"]).success();
+    git(root, &["commit", "--no-verify", "-q", "-am", "strike"]);
+    run(
+        root,
+        &[
+            "compress",
+            &format!("{id}.a"),
+            "--on-default-branch",
+            "--write",
+        ],
+    )
+    .success();
+    let text = read(root, note);
+    assert!(
+        text.contains("- (a) **Retired.**\n\n  - (aa) Retry with backoff."),
+        "{text}"
+    );
+    run(root, &["check"]).success();
+}
+
+/// A workspace whose root is no project, holding the project `svc`, closed and committed on
+/// `main`, and the id of its law.
+fn bare_root() -> (tempfile::TempDir, String) {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "svc/AGENTS.md", BLOCK);
+    write(
+        root,
+        "svc/docs/decisions/svc.md",
+        "# Svc\n\n**§ +svc A name is never empty.**\n",
+    );
+    write(
+        root,
+        "svc/src/lib.rs",
+        "pub fn name(n: &str) -> bool {\n    // § +svc\n    !n.is_empty()\n}\n",
+    );
+    git(root, &["init", "-b", "main", "--template="]);
+    run(&root.join("svc"), &["install", "--write"]).success();
+    run(&root.join("svc"), &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "init"]);
+    let id = law_id(root, "svc/docs/decisions/svc.md");
+    (dir, id)
+}
+
+/// d0ta3jafx.a, xnsbksxv6.l: `list` and `accept` name a law by any spelling of its address,
+/// from a directory in no project, from the root of another project and from its own.
+#[test]
+fn list_and_accept_take_an_address_from_any_directory() {
+    let (dir, id) = bare_root();
+    let root = dir.path();
+    let addr = format!("svc:{id}");
+    run(root, &["list", &addr])
+        .success()
+        .stdout(predicate::str::contains("A name is never empty."));
+    run(&root.join("svc"), &["list", &addr]).success();
+    run(&root.join("svc"), &["list", &id.to_uppercase()]).success();
+    let mono = monorepo();
+    let mono = mono.path();
+    let retention = law_id(mono, "docs/decisions/retention.md");
+    let invoice = law_id(mono, "packages/billing/docs/decisions/invoice.md");
+    run(mono, &["list", &format!(".:{retention}")]).success();
+    run(mono, &["list", &format!("packages/billing:{invoice}")])
+        .success()
+        .stdout(predicate::str::contains("An invoice is final once sent."));
+}
+
+/// xnsbksxv6.l: `accept` of a qualified address acts in its project from a directory in no
+/// project, as `diff --law` and `log` read it there.
+#[test]
+fn accept_of_a_qualified_address_runs_from_a_directory_in_no_project() {
+    let (dir, id) = bare_root();
+    let root = dir.path();
+    let lib = fs::read_to_string(root.join("svc/src/lib.rs")).unwrap();
+    write(
+        root,
+        "svc/src/lib.rs",
+        &lib.replace("!n.is_empty()", "!n.trim().is_empty()"),
+    );
+    run(root, &["accept", &format!("svc:{id}"), "--write"])
+        .success()
+        .stdout(predicate::str::contains(format!("REPIN src/lib.rs § {id}")));
+    run(&root.join("svc"), &["check"]).success();
+}
+
+/// xnsbksxv6.k, d0ta3jafx.d, d0ta3jafx.e: addresses of two projects in one `accept` read as
+/// several, so a remint among them is refused in both, and a dry run fails as the write does,
+/// before either prints a step.
+#[test]
+fn accept_across_projects_refuses_a_remint_and_fails_dry_as_it_writes() {
+    let dir = monorepo();
+    let root = dir.path();
+    let retention = law_id(root, "docs/decisions/retention.md");
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    let note = root.join("packages/billing/docs/decisions/invoice.md");
+    let text = fs::read_to_string(&note).unwrap();
+    fs::write(
+        &note,
+        text.replace("final once sent", "final once it is sent"),
+    )
+    .unwrap();
+    let addrs = [retention.as_str(), &format!("packages/billing:{invoice}")];
+    for mode in ["--dry-run", "--write"] {
+        let mut args = vec!["accept"];
+        args.extend(addrs);
+        args.push(mode);
+        run(root, &args)
+            .failure()
+            .stdout(predicate::str::contains("REPIN").not())
+            .stdout(predicate::str::contains("REMAP").not());
+    }
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        text.replace("final once sent", "final once it is sent")
+    );
+}
+
+/// d0ta3jafx.c: the order of addresses across projects leaves one result.
+#[test]
+fn accept_across_projects_ignores_the_address_order() {
+    let dir = monorepo();
+    let root = dir.path();
+    let retention = law_id(root, "docs/decisions/retention.md");
+    let invoice = format!(
+        "packages/billing:{}",
+        law_id(root, "packages/billing/docs/decisions/invoice.md")
+    );
+    for (rel, from, to) in [
+        (
+            "src/lib.rs",
+            "    delete();\n}",
+            "    delete();\n    delete();\n}",
+        ),
+        (
+            "packages/billing/src/lib.rs",
+            "    mark();",
+            "    mark();\n    mark();",
+        ),
+    ] {
+        let text = fs::read_to_string(root.join(rel)).unwrap();
+        fs::write(root.join(rel), text.replacen(from, to, 1)).unwrap();
+    }
+    let a = format!("{retention}.a");
+    let out = |first: &str, second: &str| {
+        let o = run(root, &["accept", first, second, "--dry-run"]).success();
+        String::from_utf8(o.get_output().stdout.clone()).unwrap()
+    };
+    let forward = out(&a, &invoice);
+    // z50y8eyxx.h: each re-pin step names its project, as every other step of such a run does.
+    assert!(
+        forward.contains("  [.] would REPIN src/lib.rs § ")
+            && forward.contains("  [packages/billing] would REPIN src/lib.rs § "),
+        "{forward}"
+    );
+    assert_eq!(forward, out(&invoice, &a));
+}
+
+/// d0ta3jafx.a: `accept --drifted` and `accept <id>` check the scheme of every project alike.
+#[test]
+fn accept_by_id_and_by_drift_check_the_same_schemes() {
+    let dir = monorepo();
+    let root = dir.path();
+    let retention = law_id(root, "docs/decisions/retention.md");
+    let agents = root.join("packages/billing/AGENTS.md");
+    let block = fs::read_to_string(&agents).unwrap();
+    let start = block.find(" scheme=\"").unwrap();
+    let end = start + block[start + 9..].find('"').unwrap() + 10;
+    fs::write(&agents, format!("{}{}", &block[..start], &block[end..])).unwrap();
+    let lib = fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    write(
+        root,
+        "src/lib.rs",
+        &lib.replacen("delete();\n}", "delete();\n    delete();\n}", 1),
+    );
+    let by_id = run(root, &["accept", &retention]).failure();
+    let by_id = String::from_utf8_lossy(&by_id.get_output().stderr).into_owned();
+    assert!(by_id.contains("records no hashing scheme"), "{by_id}");
+    run(root, &["accept", "--drifted"])
+        .failure()
+        .stderr(predicate::str::contains("records no hashing scheme"));
+}
+
+/// d0ta3jafx.c, z0xqn70bp: `compress` prints its steps in one order whatever the order of its
+/// addresses, and its dry run names the command that writes them, flag included.
+#[test]
+fn compress_steps_ignore_the_address_order_and_its_hint_runs() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let note = root.join("docs/decisions/graph.md");
+    let text = fs::read_to_string(&note).unwrap();
+    fs::write(
+        &note,
+        text.replace("- (a) Retry for 30s.", "- (a) ~~Retry for 30s.~~")
+            .replace("- (b) Never fail closed.", "- (b) ~~Never fail closed.~~"),
+    )
+    .unwrap();
+    run(
+        root,
+        &["accept", &format!("{id}.a"), &format!("{id}.b"), "--write"],
+    )
+    .success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "strike"]);
+    let (a, b) = (format!("{id}.a"), format!("{id}.b"));
+    let one = run(
+        root,
+        &["compress", "--on-default-branch", &a, &b, "--dry-run"],
+    )
+    .success();
+    let two = run(
+        root,
+        &["compress", "--on-default-branch", &b, &a, "--dry-run"],
+    )
+    .success();
+    let one = String::from_utf8_lossy(&one.get_output().stdout).into_owned();
+    let two = String::from_utf8_lossy(&two.get_output().stdout).into_owned();
+    assert_eq!(one, two);
+    assert!(
+        one.contains(&format!(
+            "silcrow compress {a} {b} --on-default-branch --write"
+        )),
+        "{one}"
+    );
+}
+
+/// d0ta3jafx.l: a merge in progress with a conflict fails every verb class.
+#[test]
+fn every_verb_fails_during_a_conflicted_merge() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "side"]);
+    write(root, "note.txt", "side\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "side"]);
+    git(root, &["checkout", "-q", "main"]);
+    write(root, "note.txt", "main\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "main"]);
+    let merged = std::process::Command::new("git")
+        .args(["merge", "side"])
+        .current_dir(root)
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(!merged.status.success());
+    let b = format!("{id}.b");
+    for args in [
+        vec!["log", id.as_str()],
+        vec!["stats"],
+        vec!["stats", "--history"],
+        vec!["squash"],
+        vec!["eject"],
+        vec!["install"],
+        vec!["compress", b.as_str()],
+    ] {
+        run(root, &args)
+            .failure()
+            .stderr(predicate::str::contains("a merge is in progress"));
+    }
+}
+
+/// d0ta3jafx.k, f46qcnawn.e: the history counts of `list` fail in a shallow clone, as `log`
+/// does, and plain `list` still reads the tree.
+#[test]
+fn list_history_counts_fail_in_a_shallow_clone() {
+    let (dir, id) = closed_tree();
+    let clones = tempdir().unwrap();
+    let shallow = clones.path().join("shallow");
+    let url = format!("file://{}", dir.path().display());
+    git(
+        clones.path(),
+        &[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            &url,
+            shallow.to_str().unwrap(),
+        ],
+    );
+    for args in [vec!["list", id.as_str()], vec!["list", "--long"]] {
+        run(&shallow, &args)
+            .failure()
+            .stderr(predicate::str::contains("this clone is shallow"));
+    }
+    run(&shallow, &["list"]).success();
+    let out = run(&shallow, &["check"]);
+    let out = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
+    assert!(!out.contains(".."), "{out}");
+}
+
+/// d0ta3jafx.i: `accept` reads the published side, which fails outside git, and `list` its counts.
+#[test]
+fn accept_and_list_counts_fail_outside_git() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "AGENTS.md",
+        &format!("<silcrow scheme=\"{}\">\n</silcrow>\n", binary_scheme()),
+    );
+    write(
+        root,
+        "docs/decisions/a.md",
+        "# A\n\n**§ +alpha Alpha holds.**\n",
+    );
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn a() -> u32 {\n    // § +alpha\n    1\n}\n",
+    );
+    run(root, &["fix", "--write"]).success();
+    let id = law_id(root, "docs/decisions/a.md");
+    run(root, &["accept", &id, "--write"])
+        .failure()
+        .stderr(predicate::str::contains("in no git repository"));
+    // d0ta3jafx.y, d0ta3jafx.j: the history counts of `list` read revisions, which fail outside
+    // git and before the first commit, and plain `list` reads the tree.
+    for args in [vec!["list", id.as_str()], vec!["list", "--long"]] {
+        run(root, &args)
+            .failure()
+            .stderr(predicate::str::contains("in no git repository"));
+    }
+    run(root, &["list"]).success();
+    git(root, &["init", "-b", "main", "--template="]);
+    run(root, &["list", &id])
+        .failure()
+        .stderr(predicate::str::contains("no commit yet"));
+}
+
+/// n4fbh9vd4.f, z0xqn70bp: a `--law` review reads every project, so it names none unread.
+#[test]
+fn diff_law_names_no_nested_project_unread() {
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    let lib = root.join("packages/billing/src/lib.rs");
+    let text = fs::read_to_string(&lib).unwrap();
+    fs::write(&lib, text.replace("mark();\n}", "mark();\n    mark();\n}")).unwrap();
+    run(
+        root,
+        &["diff", "--law", &format!("packages/billing:{invoice}")],
+    )
+    .stderr(predicate::str::contains("does not read them").not());
+}
+
+/// awnw08yp4.a, d0ta3jafx.a: `--path` names one file whatever spelling reaches it, a link to
+/// the workspace included; a file of a project the run does not read fails, and `list --path`
+/// reads it in its own project.
+#[test]
+fn path_filters_read_a_file_through_any_spelling_and_in_its_own_project() {
+    let (dir, _) = closed_tree();
+    let links = tempdir().unwrap();
+    let link = links.path().join("link");
+    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+    let through = link.join("src/lib.rs");
+    run(dir.path(), &["check", "--path", through.to_str().unwrap()]).success();
+    let mono = monorepo();
+    let root = mono.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    run(root, &["check", "--path", "packages/billing/src/lib.rs"])
+        .failure()
+        .stderr(predicate::str::contains(
+            "names a file of project `packages/billing`",
+        ));
+    run(
+        root,
+        &["check", "--all", "--path", "packages/billing/src/lib.rs"],
+    )
+    .success();
+    run(root, &["list", "--path", "packages/billing/src/lib.rs:3"])
+        .success()
+        .stdout(predicate::str::contains(&invoice));
+}
+
+/// awnw08yp4.b: a run filtered by `--path` prints no review packet of the whole change.
+#[test]
+fn a_filtered_comparing_check_prints_no_review_packet() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "feat"]);
+    let lib = fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    write(
+        root,
+        "src/lib.rs",
+        &lib.replacen("retry();\n}", "retry();\n    retry();\n}", 1),
+    );
+    run(root, &["accept", &format!("{id}.a"), "--write"]).success();
+    git(root, &["commit", "--no-verify", "-qam", "feat"]);
+    run(root, &["check", "--base", "main"])
+        .success()
+        .stdout(predicate::str::contains("Silcrow review against"));
+    run(root, &["check", "--base", "main", "--path", "src/lib.rs"])
+        .success()
+        .stdout(predicate::str::contains("Silcrow review against").not());
+}
+
+/// egfcsmhyg.g, d0ta3jafx.e: `fix --all` that fails in one project shows nothing for any in a
+/// dry run, as its write writes nothing.
+#[test]
+fn fix_all_dry_run_fails_before_showing_any_project() {
+    let dir = monorepo();
+    let root = dir.path();
+    let note = root.join("docs/decisions/retention.md");
+    let text = fs::read_to_string(&note).unwrap();
+    fs::write(&note, format!("{text}\n**§ +fresh A fresh law.**\n")).unwrap();
+    let billing = root.join("packages/billing/docs/decisions/invoice.md");
+    let text = fs::read_to_string(&billing).unwrap();
+    fs::write(
+        &billing,
+        format!("{text}\n**§ +dup One.**\n\n**§ +dup Two.**\n"),
+    )
+    .unwrap();
+    run(root, &["fix", "--all", "--dry-run"])
+        .failure()
+        .stdout(predicate::str::contains("MINT").not())
+        .stderr(predicate::str::contains("and wrote nothing"));
+}
+
+/// The `squash` topic names `compress`, the only verb that retires what the default branch held.
+#[test]
+fn the_agent_names_compress() {
+    let out = com().args(["agent", "squash"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains(" compress <address>"));
+}
+
+/// kv22y3ap6.m: moving a project drifts no pin on its own laws, and a pin another project holds
+/// on them drifts once, its address text naming the new path, until `accept` re-pins it.
+#[test]
+fn moving_a_project_drifts_only_the_pins_others_hold_on_it() {
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    let lib = fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    fs::write(
+        root.join("src/lib.rs"),
+        format!(
+            "{lib}\npub fn bill() {{\n    // § packages/billing:{invoice}\n    delete();\n}}\n"
+        ),
+    )
+    .unwrap();
+    run(root, &["fix", "--all", "--write"]).success();
+    run(root, &["check", "--all"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "pin across"]);
+    git(root, &["mv", "packages/billing", "billing"]);
+    let lib = fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    fs::write(
+        root.join("src/lib.rs"),
+        lib.replace("packages/billing:", "billing:"),
+    )
+    .unwrap();
+    let out = run(root, &["check", "--all", "--json"]);
+    let out = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
+    assert_eq!(out.matches("changed since its pin").count(), 1, "{out}");
+    assert!(out.contains(&format!("billing:{invoice}")), "{out}");
+    run(root, &["accept", &format!("billing:{invoice}"), "--write"]).success();
+    run(root, &["check", "--all"]).success();
+}
+
+/// d0ta3jafx.a, z0xqn70bp: each command a report of several projects names is spelled from
+/// where the run started, so it runs there as printed.
+#[test]
+fn check_all_spells_each_command_from_where_it_runs() {
+    let dir = monorepo();
+    let root = dir.path();
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    let lib = root.join("packages/billing/src/lib.rs");
+    let text = fs::read_to_string(&lib).unwrap();
+    fs::write(
+        &lib,
+        text.replace("    mark();", "    mark();\n    mark();"),
+    )
+    .unwrap();
+    let out = run(root, &["check", "--all"]).failure();
+    let out = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
+    let named = format!("`silcrow diff --law packages/billing:{invoice}`");
+    assert!(out.contains(&named), "{out}");
+    run(
+        root,
+        &["diff", "--law", &format!("packages/billing:{invoice}")],
+    )
+    .success();
+    let out = run(&root.join("packages/billing"), &["check", "--all"]).failure();
+    let out = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
+    assert!(
+        out.contains(&format!("`silcrow diff --law {invoice}`")),
+        "{out}"
+    );
+}
+
+/// z0xqn70bp, d0ta3jafx.a: a command a finding of another project names that takes no address,
+/// such as `fix --remint` or `install`, runs in that project with `-C`, from the project the run
+/// stands in, and repairs it as named.
+#[test]
+fn check_all_runs_each_project_command_in_its_project() {
+    let dir = monorepo();
+    let root = dir.path();
+    let billing = root.join("packages/billing/AGENTS.md");
+    let block = fs::read_to_string(&billing).unwrap();
+    let start = block.find(" scheme=\"").unwrap();
+    let end = start + block[start + 9..].find('"').unwrap() + 10;
+    fs::write(&billing, format!("{}{}", &block[..start], &block[end..])).unwrap();
+    let named = |dir: &std::path::Path| {
+        let out = stdout_of(&run(dir, &["check", "--all"]).failure());
+        let at = out.find("Run `silcrow ").unwrap_or_else(|| panic!("{out}")) + 5;
+        out[at..at + out[at..].find('`').unwrap()].to_string()
+    };
+    assert_eq!(named(root), "silcrow -C packages/billing fix --remint");
+    run(
+        root,
+        &["-C", "packages/billing", "fix", "--remint", "--write"],
+    )
+    .success();
+    run(root, &["check", "--all"]).success();
+    let agents = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    fs::write(
+        root.join("AGENTS.md"),
+        agents.replacen("</silcrow>", "Edited.\n</silcrow>", 1),
+    )
+    .unwrap();
+    // A directory below the project the run stands in is hidden: commands are spelled from it.
+    let billing = root.join("packages/billing");
+    assert_eq!(named(&billing), "silcrow -C ../.. install");
+    assert_eq!(named(&billing.join("src")), named(&billing));
+    run(&billing, &["-C", "../..", "install", "--write"]).success();
+    run(root, &["check", "--all"]).success();
+}
+
+/// g4vqb5q5m, f46qcnawn.g, xhnqr18y4.c: a verb that reads commits alone reads the projects and
+/// the address as the commit holds them, whatever the worktree's blocks say, and reports no
+/// block of the worktree.
+#[test]
+fn revisions_verbs_read_the_committed_layout() {
+    let dir = monorepo();
+    let root = dir.path();
+    let billing = root.join("packages/billing");
+    let invoice = law_id(root, "packages/billing/docs/decisions/invoice.md");
+    let addr = format!("packages/billing:{invoice}");
+    let out = |dir: &std::path::Path, args: &[&str]| {
+        let o = run(dir, args).success();
+        let o = o.get_output();
+        // An age reads the clock, which the model hides from every fate.
+        let ageless = |b: &[u8]| {
+            String::from_utf8_lossy(b)
+                .lines()
+                .filter(|l| !l.ends_with(" ago)"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        (ageless(&o.stdout), ageless(&o.stderr))
+    };
+    let runs = |root: &std::path::Path| {
+        vec![
+            out(root, &["log", &addr]),
+            out(&billing, &["log", &invoice]),
+            out(&billing, &["stats", "--history", "--json"]),
+        ]
+    };
+    let before = runs(root);
+    fs::remove_file(billing.join("AGENTS.md")).unwrap();
+    let agents = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    fs::write(
+        root.join("AGENTS.md"),
+        agents.replace("</silcrow>", "Edited.\n</silcrow>"),
+    )
+    .unwrap();
+    assert_eq!(runs(root), before);
+}
+
+/// sz5rb62rg.g: a block a newer release wrote asks for `silcrow upgrade`, and `fix --remint`
+/// refuses to move it back.
+#[test]
+fn a_block_a_newer_release_wrote_asks_for_an_upgrade() {
+    let (dir, _) = closed_tree();
+    let agents = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&agents).unwrap();
+    let at = text.find("scheme=\"").unwrap() + 8;
+    let newer = format!("{}99{}", &text[..at], &text[at + 2..]);
+    fs::write(&agents, &newer).unwrap();
+    let out = stdout_of(&run(dir.path(), &["check"]).success());
+    assert!(out.contains("run `silcrow upgrade`"), "{out}");
+    assert!(!out.contains("fix --remint"), "{out}");
+    run(dir.path(), &["fix", "--remint", "--write"])
+        .failure()
+        .stderr(predicates::str::contains("Run `silcrow upgrade`"));
+    assert_eq!(fs::read_to_string(&agents).unwrap(), newer);
+}
+
+/// g4vqb5q5m.t, r4dndth75.b, gtp41g8tf: a nested project moved while its file is rewritten,
+/// which git reads as a deletion and an addition, lists the deleted file under no law of no
+/// other project, whether it moved out of the project that held it or up into its parent's
+/// directory.
+#[test]
+fn a_moved_project_lists_no_deleted_file_of_its_own_under_no_law() {
+    let rewrite = |root: &std::path::Path, rel: &str| {
+        let text = read(root, rel);
+        let marker = text.lines().nth(1).unwrap().to_string();
+        write(
+            root,
+            rel,
+            &format!("pub fn send() {{\n{marker}\n    let total = 1 + 2 + 3 + 4;\n    let tax = total / 5;\n    keep(total, tax);\n}}\n\nfn keep(_a: u32, _b: u32) {{}}\n"),
+        );
+    };
+    let dir = monorepo();
+    let root = dir.path();
+    fs::create_dir_all(root.join("packages/billing/jobs")).unwrap();
+    git(
+        root,
+        &[
+            "mv",
+            "packages/billing/async",
+            "packages/billing/jobs/async",
+        ],
+    );
+    rewrite(root, "packages/billing/jobs/async/src/lib.rs");
+    run(root, &["accept", "--drifted", "--all", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--no-verify", "-m", "move"]);
+    let out = stdout_of(&run(root, &["diff", "--all", "HEAD~1..HEAD"]).success());
+    assert!(!out.contains("+++ /dev/null"), "{out}");
+    let dir = monorepo();
+    let root = dir.path();
+    git(root, &["mv", "packages/billing/src", "packages/src"]);
+    git(root, &["mv", "packages/billing/docs", "packages/docs"]);
+    git(
+        root,
+        &["mv", "packages/billing/AGENTS.md", "packages/AGENTS.md"],
+    );
+    git(root, &["mv", "packages/billing/async", "packages/async"]);
+    rewrite(root, "packages/src/lib.rs");
+    let out = stdout_of(&run(&root.join("packages"), &["check", "--base", "main"]));
+    assert!(!out.contains("/dev/null"), "{out}");
+    assert!(!out.contains("billing/src/lib.rs"), "{out}");
+}
+
+/// z0xqn70bp: `log` of a law only the worktree holds says it reads commits, and never that the
+/// tree lacks the law `list` shows.
+#[test]
+fn log_of_an_uncommitted_law_says_it_reads_commits() {
+    let (dir, _) = closed_tree();
+    let note = dir.path().join("docs/decisions/graph.md");
+    let text = fs::read_to_string(&note).unwrap();
+    fs::write(
+        &note,
+        format!("{text}\n**§ +fresh A fresh law the worktree alone holds.**\n"),
+    )
+    .unwrap();
+    run(dir.path(), &["fix", "--write"]).success();
+    let fresh = nth_id(dir.path(), "docs/decisions/graph.md", 2);
+    run(dir.path(), &["log", &fresh])
+        .failure()
+        .stderr(predicates::str::contains("`log` reads commits alone"))
+        .stderr(predicates::str::contains("in the tree").not());
 }

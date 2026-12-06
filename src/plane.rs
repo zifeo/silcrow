@@ -5,33 +5,17 @@ use crate::workspace::Workspace;
 
 /// What a dry run of `install` names beside the files it would write.
 fn dry_run_notes(ws: &Workspace) {
-    // § hqv22s05t.d@v2qqs
     if let Some(line) = published_rewrite(ws) {
         println!("{line}\n");
     }
-    let Some(home) = std::env::var_os("HOME") else {
-        println!("HOME is unset, so no home skill directory was read.\n");
-        return;
-    };
-    let shadows = harness::home_skills(std::path::Path::new(&home), &ws.root);
-    if shadows.is_empty() {
-        return;
-    }
-    for dir in &shadows {
-        println!(
-            "  {} is a home skill named silcrow, which may load in place of the repo pointer",
-            dir.display()
-        );
-    }
-    println!("\nRemove it unless you mean it to override the repo pointer.\n");
 }
 
+// § one f46qcnawn.d@jg5dr, qmvyyezgg.e@ht45g
 /// The change of `default-branch` that every comparison reads past, or why the default branch
 /// cannot be read. Nothing before the first commit, or outside git.
 fn published_rewrite(ws: &Workspace) -> Option<String> {
-    // § f46qcnawn.d@65ecx
     let dirs: Vec<&std::path::Path> = ws.local().iter().map(|p| p.dir.as_path()).collect();
-    let born = crate::workspace::git(&ws.root)
+    let born = crate::git::git(&ws.root)
         .args(["rev-parse", "--verify", "--quiet", "HEAD"])
         .output()
         .is_ok_and(|out| out.status.success());
@@ -50,15 +34,13 @@ fn published_rewrite(ws: &Workspace) -> Option<String> {
 }
 
 pub fn install(dry_run: bool) -> Result<()> {
-    // § hqv22s05t@8gj8j
+    // § nvvzsjhp1@079s6
     let cwd = std::env::current_dir()?;
     let ws = Workspace::discover(&cwd)?;
-    // § k3v7hb6mk.c@fq8c4
-    if !ws.root.join(".git").exists() {
+    if !crate::side::exists(ws.root.join(".git")) {
         anyhow::bail!("no git repository here. `silcrow install` writes into the git root.");
     }
-    // § end k3v7hb6mk.c
-    // § ave4h4m3g.b@172bd
+    // § egfcsmhyg.f@kb5ga
     let project = ws
         .enclosing(&cwd)
         .map_or_else(|| cwd.clone(), |project| project.dir.clone());
@@ -68,8 +50,8 @@ pub fn install(dry_run: bool) -> Result<()> {
             enclosing.key
         );
     }
-    // § end ave4h4m3g.b
-    // § yymjgaqr0.i@1em43
+    // § end egfcsmhyg.f
+    // § yymjgaqr0.i@qyfet
     if let Err(e) = crate::policy::ProjectPolicy::from_root(&project) {
         anyhow::bail!("{e} `install` writes no file while the block reads otherwise.");
     }
@@ -78,6 +60,7 @@ pub fn install(dry_run: bool) -> Result<()> {
     if dry_run {
         dry_run_notes(&ws);
     }
-    harness::install_skill(&ws.root, dry_run)?;
-    harness::install_block_and_hooks(&ws.root, &project, dry_run)
+    let branch = harness::install_branch(&ws.root, &project)?;
+    harness::remove_skills(&ws.root, dry_run)?;
+    harness::install_block_and_hooks(&ws.root, &project, &branch, dry_run)
 }
