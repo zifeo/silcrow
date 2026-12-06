@@ -22,18 +22,27 @@ pub fn line(args: Arguments<'_>) {
     }
 }
 
-/// Runs `f` with this thread's standard output held, and returns what it wrote.
+/// Runs `f` with this thread's standard output held, and returns what it wrote. A hold inside
+/// another gives the outer one back when it returns.
 pub fn held<T>(f: impl FnOnce() -> T) -> (T, Vec<u8>) {
-    HELD.with(|held| *held.borrow_mut() = Some(Vec::new()));
+    let outer = HELD.with(|held| held.borrow_mut().replace(Vec::new()));
     let value = f();
     let written = HELD
-        .with(|held| held.borrow_mut().take())
+        .with(|held| std::mem::replace(&mut *held.borrow_mut(), outer))
         .unwrap_or_default();
     (value, written)
 }
 
-/// Writes what a thread held to standard output.
+/// Writes what a thread held to standard output, or to the hold around it.
 pub fn release(written: &[u8]) {
+    let kept = HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        held.as_mut()
+            .map(|buffer| buffer.extend_from_slice(written))
+    });
+    if kept.is_some() {
+        return;
+    }
     let mut stdout = std::io::stdout().lock();
     if let Err(e) = stdout.write_all(written) {
         // The words `println!` panics with, which a closed pipe exits quietly on.
@@ -50,4 +59,19 @@ macro_rules! say {
     ($($arg:tt)*) => {
         $crate::out::line(format_args!($($arg)*))
     };
+}
+
+/// A write step as a run prints it: a dry run says it would take it, after any project tag.
+pub fn step(dry_run: bool, line: &str) -> String {
+    // § z50y8eyxx.h@4he9k
+    if !dry_run {
+        return line.to_string();
+    }
+    match line
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "))
+    {
+        Some((tag, rest)) => format!("[{tag}] would {rest}"),
+        None => format!("would {line}"),
+    }
 }

@@ -24,7 +24,7 @@ impl Plan {
     }
 
     fn set(&mut self, rel: PathBuf, original: &str, next: String) {
-        if next != original {
+        if crate::write::changes(original, &next) {
             self.texts.insert(rel, next);
         }
     }
@@ -36,7 +36,7 @@ impl Plan {
 }
 
 pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()> {
-    // § qeka6zh48.i@eqevz
+    // § qeka6zh48.i@9z8ar
     refuse_dangling(ws, projects)?;
     let mut plan = Plan::default();
     for project in projects {
@@ -50,10 +50,14 @@ pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()
         return Ok(());
     }
     for rel in plan.texts.keys() {
-        println!("  EJECT {}", rel.display());
+        println!("  {} {}", crate::out::step(dry_run, "EJECT"), rel.display());
     }
     for rel in &plan.removes {
-        println!("  DELETE {}", rel.display());
+        println!(
+            "  {} {}",
+            crate::out::step(dry_run, "DELETE"),
+            rel.display()
+        );
     }
     let writes = WritePlan {
         writes: plan.texts.into_iter().collect(),
@@ -72,9 +76,9 @@ pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()
     Ok(())
 }
 
+// § one qeka6zh48.h@pnn6k, zrsmexfjm.i@x6jvz
 /// A project left in place must not point into a project that is ejected.
 fn refuse_dangling(ws: &Workspace, projects: &[&ProjectRef]) -> Result<()> {
-    // § qeka6zh48.h@8ncyw
     let ejected: BTreeSet<&str> = projects
         .iter()
         .map(|project| project.key.as_str())
@@ -88,12 +92,19 @@ fn refuse_dangling(ws: &Workspace, projects: &[&ProjectRef]) -> Result<()> {
         let named = scan
             .pointers
             .iter()
-            .filter_map(|p| p.project.as_deref().map(|key| (key, &p.name, &p.loc)))
-            .chain(
-                scan.adoptions
-                    .iter()
-                    .map(|a| (a.project.as_str(), &a.id, &a.loc)),
-            );
+            .chain(&scan.mentions)
+            .chain(&scan.struck_mentions)
+            .filter_map(|p| {
+                let key = p.project.as_deref()?;
+                Some((key, crate::check::render_target(p), &p.loc))
+            })
+            .chain(scan.adoptions.iter().map(|a| {
+                let address = match &a.letter {
+                    Some(letter) => format!("{}.{letter}", a.id),
+                    None => a.id.clone(),
+                };
+                (a.project.as_str(), address, &a.loc)
+            }));
         for (key, id, loc) in named {
             if ejected.contains(key) {
                 refs.push(format!(
@@ -135,8 +146,8 @@ fn plan_project(ws: &Workspace, project: &ProjectRef, plan: &mut Plan) -> Result
     plan_agents(ws, project, plan)
 }
 
+// § one qeka6zh48.f@mnagg, qmvyyezgg.i@assxc
 fn plan_agents(ws: &Workspace, project: &ProjectRef, plan: &mut Plan) -> Result<()> {
-    // § qeka6zh48.f@6p456
     let rel = in_workspace(&project.key, Path::new("AGENTS.md"));
     let text = plan.current(&ws.root, &rel)?;
     let next = harness::strip_block(&text)
@@ -149,9 +160,9 @@ fn plan_agents(ws: &Workspace, project: &ProjectRef, plan: &mut Plan) -> Result<
     Ok(())
 }
 
-/// The skill pointer and the hooks belong to the workspace, so they go with its last project.
+/// A skill file an older release wrote and the hooks belong to the workspace, so they go with its last project.
 fn plan_workspace(root: &Path, plan: &mut Plan) -> Result<()> {
-    // § qeka6zh48.g@pycm4
+    // § qeka6zh48.g@pz133
     for path in harness::skill_copies(root)? {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         plan.prune.push(rel.clone());
@@ -170,7 +181,7 @@ fn prune_empty(root: &Path, rel: &Path) -> Result<()> {
             break;
         }
         let path = root.join(dir);
-        if std::fs::read_dir(&path)?.next().is_some() {
+        if crate::side::read_dir(&path)?.next().is_some() {
             break;
         }
         std::fs::remove_dir(&path)?;
@@ -178,8 +189,8 @@ fn prune_empty(root: &Path, rel: &Path) -> Result<()> {
     Ok(())
 }
 
+// § one qeka6zh48.b@z4q0e, tavfa9ps9.m@pcey8
 fn strip_marks(rel: &Path, text: &str) -> String {
-    // § qeka6zh48.b@t9dhs
     // A follow mark holds no `§`, so the lines that open in a string are read from the
     // literals themselves, not from `span::unmarked_lines`.
     let unmarked = marker::unmarked_lines(marker::Dialect::of(rel), text);
@@ -201,25 +212,32 @@ fn is_mark(line: &str) -> bool {
         || follow::parse_call_mark(line).is_some()
 }
 
-/// The note as plain prose: the lines the parser places in a removed clause go, a live head
-/// loses its marker, and a cite keeps only its text.
+/// The note as plain prose: a tombstone and an adoption go, every head loses its marker, struck
+/// or not, and a cite keeps only its text.
 fn demark_note(rel: &Path, text: &str) -> String {
-    // § qeka6zh48.d@fx4nj
     let scan = parse::scan_text(rel, text);
+    let lines: Vec<&str> = text.lines().collect();
     let mut cut = Cut::default();
+    // § sh08cg85f.n@d0d7b
     let mut heads = BTreeSet::new();
+    let mut drafts = BTreeSet::new();
     for law in &scan.laws {
-        if law.struck {
-            cut.lines(law.loc.line, law.end);
-        } else {
-            heads.insert(law.loc.line);
-        }
-        for al in law.clauses.iter().filter(|al| law.struck || al.struck) {
-            cut.lines(al.loc.line, al.end);
+        heads.insert(law.loc.line);
+        // § one pxb8k3rpp.m@69844, qeka6zh48.j@5h9ek, qeka6zh48.k@nzhd9
+        for al in &law.clauses {
+            let line = lines.get(al.loc.line - 1).copied().unwrap_or_default();
+            if al.struck && parse::is_tombstone_line(line) {
+                cut.lines(al.loc.line, al.end);
+            }
+            if al.draft {
+                drafts.insert(al.loc.line);
+            }
         }
     }
+    // § end sh08cg85f.n
+    // § one zrsmexfjm.h@ya6n4, qeka6zh48.j@94bcv
     for adoption in &scan.adoptions {
-        cut.lines(adoption.loc.line, adoption.loc.line);
+        cut.lines(adoption.loc.line, adoption.end);
     }
     let fence = parse::fenced(text);
     let mut out: Vec<String> = Vec::new();
@@ -235,14 +253,15 @@ fn demark_note(rel: &Path, text: &str) -> String {
             out.push(line.to_string());
             continue;
         }
-        // § qeka6zh48.c@h055x
+        // § one qeka6zh48.l@5fh5m, qeka6zh48.k@ycxr0
         let head = if heads.contains(&n) {
             parse::demark_head(line)
+        } else if drafts.contains(&n) {
+            parse::undraft(line).unwrap_or_else(|| line.to_string())
         } else {
             line.to_string()
         };
-        // § end qeka6zh48.c
-        // § qeka6zh48.e@dmzw7
+        // § qeka6zh48.e@nwteh
         let next = parse::uncite(&head);
         if next == head {
             out.push(head);
@@ -282,7 +301,7 @@ fn pop_blank(out: &mut Vec<String>) {
 }
 
 fn read(path: &Path) -> Result<String> {
-    std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))
+    crate::side::read_to_string(path).with_context(|| format!("read {}", path.display()))
 }
 
 #[cfg(test)]
@@ -313,11 +332,11 @@ mod tests {
     }
 
     #[test]
-    fn demarks_a_note() {
+    fn demarks_a_note_and_keeps_its_strikes_as_prose() {
         let text = "# N\n\nWhy, see [abcdefgh3.a](o.md#abcdefgh3) and `[x](o.md#abcdefgh3)`.\n\n**§ <a id=\"abcdefgh1\">abcdefgh1</a><a id=\"abcdefgh2\"></a> Live law.**\n\n| A | B |\n| - | - |\n\n- (a) Kept.\n\n- (b) ~~Struck.~~\n\n  ```text\n  attached\n  ```\n\n- (c) **Retired.**\n\n- (d) Kept too.\n\nContext stays.\n\n**§ abcdefgh4 ~~Struck law.~~**\n\n- (a) Its letter.\n\n**§ packages/billing:abcdefgh5**\n\nEnd.\n";
         assert_eq!(
             demark_note(Path::new("docs/decisions/n.md"), text),
-            "# N\n\nWhy, see abcdefgh3.a and `[x](o.md#abcdefgh3)`.\n\n**Live law.**\n\n| A | B |\n| - | - |\n\n- (a) Kept.\n\n- (d) Kept too.\n\nContext stays.\n\nEnd.\n"
+            "# N\n\nWhy, see abcdefgh3.a and `[x](o.md#abcdefgh3)`.\n\n**Live law.**\n\n| A | B |\n| - | - |\n\n- (a) Kept.\n\n- (b) ~~Struck.~~\n\n  ```text\n  attached\n  ```\n\n- (d) Kept too.\n\nContext stays.\n\n**~~Struck law.~~**\n\n- (a) Its letter.\n\nEnd.\n"
         );
     }
 

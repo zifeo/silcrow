@@ -14,6 +14,7 @@ use crate::write::{self, WritePlan};
 
 /// What leaves the tree: a struck law of `project`, named by its id or an alias anchor, or one
 /// of its letters.
+#[derive(Clone)]
 struct Gone<'a> {
     project: &'a str,
     ids: BTreeSet<String>,
@@ -26,6 +27,15 @@ impl Gone<'_> {
         qualifier.unwrap_or(from) == self.project
             && self.ids.contains(id)
             && self.letter.is_none_or(|l| letter == Some(l))
+    }
+}
+
+/// Every address one run takes markers from, so each file is cut once from the text it read.
+struct Gones<'a>(Vec<Gone<'a>>);
+
+impl Gones<'_> {
+    fn names(&self, from: &str, qualifier: Option<&str>, id: &str, letter: Option<&str>) -> bool {
+        self.0.iter().any(|g| g.names(from, qualifier, id, letter))
     }
 }
 
@@ -44,6 +54,11 @@ impl Cut {
     pub(crate) fn block(&mut self, start: usize, end: usize) {
         self.blocks.insert(start);
         self.lines.extend(start..=end);
+    }
+
+    /// Deletes line `n` alone, with no separator.
+    pub(crate) fn line(&mut self, n: usize) {
+        self.lines.insert(n);
     }
 
     pub(crate) fn apply(&self, text: &str) -> String {
@@ -74,50 +89,60 @@ impl Cut {
 /// Every file to cut, keyed by its project and its path in that project.
 type Cuts = BTreeMap<(String, PathBuf), Cut>;
 
-/// `accept` on a struck law or clause: everything that only existed for it leaves the tree.
-pub fn run(
+/// `accept` on struck laws or clauses: their markers, explicit ends and adoptions go in every
+/// project in one write, and their struck text stays.
+pub fn unmark_struck(
     ws: &Workspace,
     project: &ProjectRef,
     scan: &Scan,
-    law: &Law,
-    letter: Option<&str>,
+    targets: &[(&Law, Option<&str>)],
+    typed: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
-    let root = project.dir.as_path();
-    let label = match letter {
-        Some(letter) => format!("{}.{letter}", law.id),
-        None => law.id.clone(),
+    unmark_struck_in(ws, project, scan, targets, typed, dry_run, false)
+}
+
+/// `unmark_struck`, `staged` writing a copy of the tree that the caller writes back with the
+/// rest of its run, or shows for a dry run, and naming no outcome of its own.
+pub fn unmark_struck_in(
+    ws: &Workspace,
+    project: &ProjectRef,
+    scan: &Scan,
+    targets: &[(&Law, Option<&str>)],
+    typed: Option<&str>,
+    dry_run: bool,
+    staged: bool,
+) -> Result<()> {
+    // § a74wk4ecd@zzxcm
+    // Run from another project, the address names its project as the person typed it.
+    let label = match typed {
+        Some(typed) => typed.to_string(),
+        None => targets
+            .iter()
+            .map(|(law, letter)| match letter {
+                Some(letter) => format!("{}.{letter}", law.id),
+                None => law.id.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", § "),
     };
-    // § vw7bmw3s3.c@k8hym
-    let removes = letter.is_none() && !active_at_base(ws, root, law)?;
-    // § end vw7bmw3s3.c
-    let gone = Gone {
-        project: &project.key,
-        ids: std::iter::once(&law.id)
-            .chain(&law.aliases)
-            .cloned()
+    // § a74wk4ecd.a@zmz6e
+    let gone = Gones(
+        targets
+            .iter()
+            .map(|(law, letter)| Gone {
+                project: &project.key,
+                ids: std::iter::once(&law.id)
+                    .chain(&law.aliases)
+                    .cloned()
+                    .collect(),
+                letter: *letter,
+            })
             .collect(),
-        letter,
-    };
+    );
+    // § end a74wk4ecd.a
     let mut cuts = Cuts::new();
     let mut actions = Vec::new();
-    let mut refused = Vec::new();
-    if removes {
-        // § vw7bmw3s3.a@2q13v
-        let cut = cuts
-            .entry((project.key.clone(), law.loc.path.clone()))
-            .or_default();
-        cut.block(law.loc.line, law.end);
-        for al in &law.clauses {
-            cut.block(al.loc.line, al.end);
-        }
-        actions.push(format!(
-            "REMOVE {}:{} § {}",
-            law.loc.path.display(),
-            law.loc.line,
-            law.id
-        ));
-    }
     for other in ws.local() {
         let owned;
         let other_scan = if other.key == project.key {
@@ -127,12 +152,194 @@ pub fn run(
             &owned
         };
         unmark(&gone, other, other_scan, &mut cuts, &mut actions)?;
-        if removes {
+        strike_mentions(&gone, other, other_scan, &mut cuts, &mut actions)?;
+    }
+    // § end a74wk4ecd
+    for action in &actions {
+        crate::say!("  {}", crate::out::step(dry_run, action));
+    }
+    let tail = " Its struck text stays in its note as the record of the retirement.";
+    if cuts.is_empty() {
+        if !staged {
+            crate::say!("✓ § {label} carries no marker.{tail}");
+        }
+        return Ok(());
+    }
+    let again = format!("accept {}", label.replace(", § ", " "));
+    // Staged, the copy is written as `--write` writes it, and each step is said as the run says
+    // it.
+    if write_cuts(ws, &cuts, dry_run && !staged, dry_run, &again, tail)? && !staged {
+        crate::say!("✓ Removed the markers of § {label}.{tail}");
+    }
+    Ok(())
+}
+
+/// `compress`: each struck law it names leaves the tree with everything that only existed for
+/// it, and each struck clause becomes its tombstone, once the published tree holds the strike.
+pub fn compress(
+    ws: &Workspace,
+    project: &ProjectRef,
+    addrs: &[String],
+    typed: &str,
+    on_default_branch: bool,
+    dry_run: bool,
+) -> Result<()> {
+    // § wt9yvd3gw.f@yjqr0
+    ws.require_branch("compress", on_default_branch)?;
+    // § end wt9yvd3gw.f
+    // § wt9yvd3gw@zqxsp
+    let root = project.dir.as_path();
+    let scan = parse::scan_root(root)?;
+    let base = match crate::base::published(ws)? {
+        Some(base) => Some(published::at(root, &base)?),
+        None => None,
+    };
+    let mut seen = BTreeSet::new();
+    let mut targets: Vec<(&Law, Option<String>)> = Vec::new();
+    let mut refused = Vec::new();
+    for addr in addrs.iter().filter(|a| seen.insert(a.as_str())) {
+        // § wt9yvd3gw.c@tg1s7
+        let (id, letter) = match addr.split_once('.') {
+            Some((id, letter)) => (id, Some(letter)),
+            None => (addr.as_str(), None),
+        };
+        let Some(law) = scan
+            .laws
+            .iter()
+            .find(|law| law.id == id || law.aliases.iter().any(|a| a == id))
+        else {
+            refused.push(format!(
+                "§ {addr}: no declared law of this project carries it."
+            ));
+            continue;
+        };
+        let held = base.as_ref().and_then(|b| b.law_of(law));
+        match letter {
+            None if !law.struck => {
+                refused.push(format!("§ {addr} is active: strike it first."));
+            }
+            None if !held.is_some_and(|h| h.struck) => refused.push(format!(
+                "§ {addr} is struck, and the published tree, the fork point with the default branch, does not hold the strike yet: commit the strike on the default branch, and on a branch take that commit in, before `compress`."
+            )),
+            // § one sh08cg85f.k@st6c8
+            None => targets.push((law, None)),
+            Some(letter) => {
+                let clause = law
+                    .clauses
+                    .iter()
+                    .find(|al| al.letter.as_deref() == Some(letter));
+                let held_struck = held.is_some_and(|h| {
+                    h.clauses
+                        .iter()
+                        .any(|al| al.letter.as_deref() == Some(letter) && al.struck)
+                });
+                match clause {
+                    None => refused.push(format!("§ {id} has no clause ({letter}).")),
+                    Some(al) if parse::is_tombstone_clause(al) => refused.push(format!(
+                        "§ {addr} is a tombstone already: its text was compressed."
+                    )),
+                    Some(_) if law.struck => refused.push(format!(
+                        "§ {addr} is a clause of a struck law: compress § {} instead.",
+                        law.id
+                    )),
+                    Some(al) if !al.struck => {
+                        refused.push(format!("§ {addr} is active: strike it first."));
+                    }
+                    Some(_) if !held_struck => refused.push(format!(
+                        "§ {addr} is struck, and the published tree, the fork point with the default branch, does not hold the strike yet: commit the strike on the default branch, and on a branch take that commit in, before `compress`."
+                    )),
+                    // § one pxb8k3rpp.i@zn9k8
+                    Some(_) => targets.push((law, Some(letter.to_string()))),
+                }
+            }
+        }
+        // § end wt9yvd3gw.c
+    }
+    let mut cuts = Cuts::new();
+    let mut actions = Vec::new();
+    let mut gones = Vec::new();
+    let text = |rel: &Path| crate::side::read_to_string(root.join(rel));
+    for (law, letter) in &targets {
+        let gone = Gone {
+            project: &project.key,
+            ids: std::iter::once(&law.id)
+                .chain(&law.aliases)
+                .cloned()
+                .collect(),
+            letter: letter.as_deref(),
+        };
+        let cut = cuts
+            .entry((project.key.clone(), law.loc.path.clone()))
+            .or_default();
+        match letter {
+            None => {
+                // § wt9yvd3gw.a@7mp9h
+                cut.block(law.loc.line, law.end);
+                for al in &law.clauses {
+                    cut.block(al.loc.line, al.end);
+                }
+                actions.push(format!(
+                    "REMOVE {}:{} § {}",
+                    law.loc.path.display(),
+                    law.loc.line,
+                    law.id
+                ));
+                // § end wt9yvd3gw.a
+            }
+            Some(letter) => {
+                // § wt9yvd3gw.b@272jv
+                let al = law
+                    .clauses
+                    .iter()
+                    .find(|al| al.letter.as_deref() == Some(letter.as_str()))
+                    .expect("a clause the address resolved to");
+                let line = text(&law.loc.path)?
+                    .lines()
+                    .nth(al.loc.line - 1)
+                    .unwrap_or_default()
+                    .to_string();
+                if let Some(stone) = tombstone(&line, letter) {
+                    cut.rewrites.insert(al.loc.line, stone);
+                }
+                for body in al.loc.line + 1..=al.end {
+                    cut.block(body, body);
+                }
+                actions.push(format!(
+                    "ABROGATE {}:{} § {}.{letter}",
+                    law.loc.path.display(),
+                    al.loc.line,
+                    law.id
+                ));
+                // § end wt9yvd3gw.b
+            }
+        }
+        gones.push((gone, letter.is_none().then_some(*law)));
+    }
+    // Every target's lines and every adoption body are cut before any reference is read, so a
+    // reference that goes with them refuses nothing, whatever the order of the addresses.
+    let others: Vec<(&ProjectRef, Option<Scan>)> = ws
+        .local()
+        .into_iter()
+        .map(|other| {
+            let owned = (other.key != project.key)
+                .then(|| parse::scan_root(&other.dir))
+                .transpose()?;
+            Ok((other, owned))
+        })
+        .collect::<Result<_>>()?;
+    let all = Gones(gones.iter().map(|(gone, _)| gone.clone()).collect());
+    for (other, owned) in &others {
+        let other_scan = owned.as_ref().unwrap_or(&scan);
+        unmark(&all, other, other_scan, &mut cuts, &mut actions)?;
+    }
+    for (gone, leaving) in &gones {
+        for (other, owned) in &others {
+            let other_scan = owned.as_ref().unwrap_or(&scan);
             drop_references(
-                &gone,
+                gone,
                 other,
                 other_scan,
-                law,
+                *leaving,
                 &mut cuts,
                 &mut actions,
                 &mut refused,
@@ -140,107 +347,117 @@ pub fn run(
         }
     }
     if !refused.is_empty() {
-        // § vw7bmw3s3.b@bmj7z
+        // § wt9yvd3gw.c@b00pn
         bail!(
-            "accept would leave references to the removed § {label}. Rewrite each one without it first:\n  {}",
+            "compress refuses, and nothing was written:\n  {}",
             refused.join("\n  ")
         );
+        // § end wt9yvd3gw.c
     }
     for action in &actions {
-        println!("  {action}");
+        crate::say!("  {}", crate::out::step(dry_run, action));
     }
-    let tail = if removes || letter.is_some() {
-        String::new()
-    } else {
-        format!(
-            " Its struck text stays until the published tree holds the strike: run `silcrow accept {label}` again after the merge."
-        )
+    // § z0xqn70bp@dt12e
+    let flag = match on_default_branch {
+        true => " --on-default-branch",
+        false => "",
     };
-    if cuts.is_empty() {
-        println!("✓ § {label} carries no marker.{tail}");
-        return Ok(());
+    // § end z0xqn70bp
+    if write_cuts(
+        ws,
+        &cuts,
+        dry_run,
+        dry_run,
+        &format!("compress {typed}{flag}"),
+        "",
+    )? {
+        crate::say!("✓ Compressed § {typed}.");
     }
+    Ok(())
+}
+
+/// A clause line cut to its letter and the tombstone `**Retired.**`. A row clause keeps a cell for
+/// each column of its table.
+pub(crate) fn tombstone(line: &str, letter: &str) -> Option<String> {
+    let token = format!("({letter})");
+    let pos = line.find(&token)?;
+    let stone = format!("{} **Retired.**", &line[..pos + token.len()]);
+    if !line.trim_start().starts_with('|') {
+        return Some(stone);
+    }
+    // § wqhsnrn8a.i@09f86
+    let rest = parse::mask_inline_code(&line[pos..]);
+    let others = rest.trim_end().trim_end_matches('|').matches('|').count();
+    Some(format!("{stone} |{}", " |".repeat(others)))
+}
+
+/// Writes every cut and re-pins the markers it moved, on a copy for a dry run, each re-pin said
+/// as one it would take when `said_dry`. True when the tree was written.
+fn write_cuts(
+    ws: &Workspace,
+    cuts: &Cuts,
+    dry_run: bool,
+    said_dry: bool,
+    again: &str,
+    tail: &str,
+) -> Result<bool> {
     let projects: BTreeMap<&str, &ProjectRef> = ws
         .local()
         .into_iter()
         .filter(|p| cuts.keys().any(|(key, _)| *key == p.key))
         .map(|p| (p.key.as_str(), p))
         .collect();
-    let mut plans: BTreeMap<&str, Vec<(PathBuf, String, String)>> = BTreeMap::new();
-    for ((key, rel), cut) in &cuts {
+    let mut plans: BTreeMap<&str, Vec<(PathBuf, String)>> = BTreeMap::new();
+    for ((key, rel), cut) in cuts {
         let dir = &projects[key.as_str()].dir;
-        let text = std::fs::read_to_string(dir.join(rel))?;
-        let next = cut.apply(&text);
+        let text = crate::side::read_to_string(dir.join(rel))?;
         plans
             .entry(key.as_str())
             .or_default()
-            .push((rel.clone(), text, next));
+            .push((rel.clone(), cut.apply(&text)));
     }
-    // § z50y8eyxx.e@je05p
+    // § z50y8eyxx.e@ztk05
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
         None
     };
     let target = sandbox.as_ref().map_or(ws, |s| &s.ws);
-    for (key, files) in &plans {
-        // § vw7bmw3s3.d@rwbpz
+    // § one a74wk4ecd.b@44g03, wt9yvd3gw.d@s1stv, t01d8tt8q.j@fr0gj
+    for (key, files) in plans {
         let project = match &sandbox {
             Some(s) => s.project(projects[key])?,
             None => projects[key],
         };
         let red_before = red(target, project)?;
-        let writes = files
-            .iter()
-            .map(|(rel, _, next)| (rel.clone(), next.clone()));
-        write::apply(
-            &WritePlan {
-                writes: writes.collect(),
-            },
-            &project.dir,
-            false,
-        )?;
+        write::apply(&WritePlan { writes: files }, &project.dir, false)?;
         let red_after = red(target, project)?;
         let moved: BTreeSet<&Ranked> = red_after.difference(&red_before).collect();
-        repin_moved(target, project, &moved, dry_run)?;
+        repin_moved(target, project, &moved, said_dry)?;
     }
     if let Some(sandbox) = &sandbox {
         sandbox.show(ws)?;
-        println!("\nNothing was written: run `silcrow accept {label} --write` to write it.{tail}");
-        return Ok(());
+        crate::say!("\nNothing was written: run `silcrow {again} --write` to write it.{tail}");
+        return Ok(false);
     }
     // § end z50y8eyxx.e
-    if removes {
-        println!("✓ Removed § {label}.");
-    } else {
-        println!("✓ Removed the markers of § {label}.{tail}");
-    }
-    Ok(())
-}
-
-/// The published tree holds the law, and not struck: its strike is not published yet.
-fn active_at_base(ws: &Workspace, root: &Path, law: &Law) -> Result<bool> {
-    let Some(base) = ws.base_ref("HEAD")? else {
-        return Ok(false);
-    };
-    Ok(published::at(root, &base)?
-        .law_of(law)
-        .is_some_and(|held| !held.struck))
+    Ok(true)
 }
 
 /// Every marker and explicit end of the law in one project, and every adoption of it there.
 fn unmark(
-    gone: &Gone,
+    gone: &Gones,
     project: &ProjectRef,
     scan: &Scan,
     cuts: &mut Cuts,
     actions: &mut Vec<String>,
 ) -> Result<()> {
-    // § vw7bmw3s3.a@9j6tw
+    // § a74wk4ecd@pgq4w
+    // § tavfa9ps9.h@zv6nh
     let mut files: BTreeSet<PathBuf> = walk::code_files(&project.dir)?.into_iter().collect();
     files.extend(walk::doc_files(&project.dir)?);
     for path in files {
-        let text = std::fs::read_to_string(&path)?;
+        let text = crate::side::read_to_string(&path)?;
         if !text.contains('§') {
             continue;
         }
@@ -271,7 +488,7 @@ fn unmark(
                         }
                     }
                     actions.push(format!(
-                        "UNMARK [{}] {}:{} § {}",
+                        "[{}] UNMARK {}:{} § {}",
                         project.key,
                         rel.display(),
                         idx + 1,
@@ -281,6 +498,7 @@ fn unmark(
             }
         }
     }
+    // § one zrsmexfjm.g@dkedz
     for adoption in &scan.adoptions {
         if adoption.project == project.key
             || !gone.names(
@@ -295,28 +513,76 @@ fn unmark(
         let line = adoption.loc.line;
         cuts.entry((project.key.clone(), adoption.loc.path.clone()))
             .or_default()
-            .block(line, line);
+            .block(line, adoption.end);
         actions.push(format!(
-            "UNADOPT [{}] {}:{line}",
+            "[{}] UNADOPT {}:{line}",
             project.key,
             adoption.loc.path.display()
         ));
     }
+    // § end tavfa9ps9.h
     Ok(())
 }
 
-/// Every cite and mention of the removed law in one project: a line that holds only references
-/// to it goes, and any other one refuses the removal.
+/// Every mention of a struck address in the documentation of one project, struck in its turn.
+fn strike_mentions(
+    gone: &Gones,
+    project: &ProjectRef,
+    scan: &Scan,
+    cuts: &mut Cuts,
+    actions: &mut Vec<String>,
+) -> Result<()> {
+    // § a74wk4ecd.d@b5g8v
+    let from = project.key.as_str();
+    let names = |qualifier: Option<&str>, id: &str, letter: Option<&str>| {
+        gone.names(from, qualifier, id, letter)
+    };
+    let lines: BTreeSet<(&PathBuf, usize)> = scan
+        .mentions
+        .iter()
+        .filter(|ptr| match &ptr.target {
+            Target::Stable { id, letter } => names(ptr.project.as_deref(), id, letter.as_deref()),
+            _ => false,
+        })
+        .map(|ptr| (&ptr.loc.path, ptr.loc.line))
+        .collect();
+    // A strike reads as one only in Markdown and MDX. Elsewhere the mention stays and warns.
+    // § one tavfa9ps9.i@ynj9w
+    for (path, line) in lines
+        .into_iter()
+        .filter(|(path, _)| crate::marker::Dialect::of(path).is_markdown())
+    {
+        let text = crate::side::read_to_string(project.dir.join(path))?;
+        let Some(next) = text
+            .lines()
+            .nth(line - 1)
+            .and_then(|l| parse::strike_mentions(l, names))
+        else {
+            continue;
+        };
+        cuts.entry((from.to_string(), path.clone()))
+            .or_default()
+            .rewrites
+            .insert(line, next);
+        actions.push(format!("[{from}] STRIKE {}:{line}", path.display()));
+    }
+    // § end a74wk4ecd.d
+    Ok(())
+}
+
+/// Every cite and mention of what `compress` takes in one project: a line that holds only
+/// references to it goes, and any other one refuses.
+/// The text of `leaving`, a law that goes as a whole, holds no reference that refuses.
 fn drop_references(
     gone: &Gone,
     project: &ProjectRef,
     scan: &Scan,
-    removed: &Law,
+    leaving: Option<&Law>,
     cuts: &mut Cuts,
     actions: &mut Vec<String>,
     refused: &mut Vec<String>,
 ) -> Result<()> {
-    // § vw7bmw3s3.a@126gv
+    // § wt9yvd3gw.a@q593p
     let key = project.key.as_str();
     let refs: Vec<_> = scan
         .pointers
@@ -334,20 +600,22 @@ fn drop_references(
     for ptr in refs.iter().filter(|p| names(p)) {
         let (path, line) = (&ptr.loc.path, ptr.loc.line);
         let cut = cuts.entry((key.to_string(), path.clone())).or_default();
-        if cut.lines.contains(&line) {
+        if cut.lines.contains(&line) || cut.rewrites.contains_key(&line) {
             continue;
         }
+        // § tavfa9ps9.k@4d70s
         let at = format!("[{key}] {}:{line}", path.display());
-        // § vw7bmw3s3.b@kc7q4
-        if let Some(holder) = law_text_at(scan, removed, key == gone.project, path, line) {
+        // § wt9yvd3gw.c@e228p
+        let own = leaving.filter(|_| key == gone.project);
+        if let Some(holder) = law_text_at(scan, own, path, line) {
             refused.push(format!("{at}: § {holder} names it in its text, and its id or its pins would move. Rewrite it first."));
             continue;
         }
-        // § end vw7bmw3s3.b
+        // § end wt9yvd3gw.c
         if !texts.contains_key(path) {
             texts.insert(
                 path.clone(),
-                std::fs::read_to_string(project.dir.join(path))?,
+                crate::side::read_to_string(project.dir.join(path))?,
             );
         }
         let text = texts[path].lines().nth(line - 1).unwrap_or_default();
@@ -356,20 +624,22 @@ fn drop_references(
             .filter(|p| p.loc.path == *path && p.loc.line == line)
             .all(|p| names(p));
         if alone && parse::is_reference_only(text) {
+            // § tavfa9ps9.l@sa2r0
             cut.block(line, line);
             actions.push(format!("UNCITE {at}"));
         } else {
             refused.push(format!("{at}: names it in prose."));
         }
+        // § end tavfa9ps9.k
     }
     Ok(())
 }
 
-/// The law, other than the removed one, whose head or clause holds that line.
-fn law_text_at(scan: &Scan, removed: &Law, own: bool, path: &Path, line: usize) -> Option<String> {
+/// The law, other than `leaving`, whose head or clause holds that line.
+fn law_text_at(scan: &Scan, leaving: Option<&Law>, path: &Path, line: usize) -> Option<String> {
     scan.laws
         .iter()
-        .filter(|law| !(own && law.id == removed.id) && law.loc.path == path)
+        .filter(|law| leaving.is_none_or(|l| l.id != law.id) && law.loc.path == path)
         .find(|law| {
             (law.loc.line..=law.end).contains(&line)
                 || law
@@ -389,7 +659,7 @@ fn red(ws: &Workspace, project: &ProjectRef) -> Result<BTreeSet<Ranked>> {
     let texts = resolve::project_pin_texts(ws, project)?;
     let mut out = BTreeSet::new();
     for (rel, line, addr) in span::unpinned(&project.dir, &texts, &|_| true)? {
-        let text = std::fs::read_to_string(project.dir.join(&rel))?;
+        let text = crate::side::read_to_string(project.dir.join(&rel))?;
         let rank = rank(&rel, &text, line, &addr);
         out.insert((rel, addr, rank));
     }
@@ -413,6 +683,28 @@ fn marker_address(m: &MarkerAddr) -> String {
     .display()
 }
 
+/// `line`, re-pinned, with each marker of `kept` back as it was written: a peer of a `§ one`
+/// line that did not move here keeps its pin, held or drifted.
+fn keep_pins(line: &str, kept: &[MarkerAddr]) -> String {
+    let now: BTreeMap<String, Option<String>> = crate::marker::markers_in_line(line)
+        .into_iter()
+        .map(|m| (marker_address(&m), m.digest))
+        .collect();
+    let mut out = line.to_string();
+    for m in kept {
+        let addr = marker_address(m);
+        let Some(Some(then)) = now.get(&addr) else {
+            continue;
+        };
+        let written = match &m.digest {
+            Some(digest) => format!("{addr}@{digest}"),
+            None => addr.clone(),
+        };
+        out = out.replacen(&format!("{addr}@{then}"), &written, 1);
+    }
+    out
+}
+
 /// Re-pins exactly the markers the removal turned red, and no other line.
 fn repin_moved(
     ws: &Workspace,
@@ -430,7 +722,7 @@ fn repin_moved(
     })?;
     let mut writes = Vec::new();
     for (rel, next) in plan.writes {
-        let text = std::fs::read_to_string(project.dir.join(&rel))?;
+        let text = crate::side::read_to_string(project.dir.join(&rel))?;
         let mut rows: BTreeMap<usize, Vec<MarkerAddr>> = span::marker_rows(&rel, &text, None)
             .into_iter()
             .map(|row| (row.idx, row.markers))
@@ -439,22 +731,28 @@ fn repin_moved(
         let mut out = Vec::new();
         for (idx, (now, then)) in text.lines().zip(next.lines()).enumerate() {
             let mut take = false;
+            let mut kept = Vec::new();
             for m in rows.remove(&idx).unwrap_or_default() {
                 let addr = marker_address(&m);
                 let n = seen.entry(addr.clone()).or_default();
                 if moved.contains(&(rel.clone(), addr.clone(), *n)) {
-                    // § z50y8eyxx.g@8p59c
+                    // § z50y8eyxx.g@707t3
                     take = true;
-                    println!(
-                        "  {} [{}] {} § {addr}: the removal moved its span or a callee it follows",
-                        if dry_run { "would REPIN" } else { "REPIN" },
+                    let line = format!(
+                        "[{}] REPIN {} § {addr}: the removal moved its span or a callee it follows",
                         project.key,
                         rel.display()
                     );
+                    crate::say!("  {}", crate::out::step(dry_run, &line));
+                } else {
+                    kept.push(m);
                 }
                 *n += 1;
             }
-            out.push(if take { then } else { now });
+            out.push(match take {
+                true => keep_pins(then, &kept),
+                false => now.to_string(),
+            });
         }
         let mut joined = out.join("\n");
         if text.ends_with('\n') {
@@ -483,6 +781,25 @@ mod tests {
         cut.lines.insert(2);
         let code = "fn f() {\n    // § abcdefgh1\n\n    g();\n}\n";
         assert_eq!(cut.apply(code), "fn f() {\n\n    g();\n}\n");
+    }
+
+    #[test]
+    fn a_row_clause_tombstone_keeps_the_columns_of_its_table() {
+        assert_eq!(
+            tombstone("- (b) ~~Struck.~~", "b").as_deref(),
+            Some("- (b) **Retired.**")
+        );
+        assert_eq!(
+            tombstone("| (b) | ~~from~~ | ~~`a | b`~~ | ~~to~~ |", "b").as_deref(),
+            Some("| (b) **Retired.** | | | |")
+        );
+        assert_eq!(
+            tombstone("| (c) ~~Edited~~ | ~~remints~~", "c").as_deref(),
+            Some("| (c) **Retired.** | |")
+        );
+        let note = "**§ abcdefgh1 Law.**\n\n| row | from | to |\n| --- | --- | --- |\n| (a) | x | y |\n| (b) **Retired.** | | |\n";
+        let law = &parse::scan_text(Path::new("n.md"), note).laws[0];
+        assert!(law.clauses[1].struck, "{:?}", law.clauses[1]);
     }
 
     #[test]

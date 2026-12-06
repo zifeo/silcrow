@@ -17,12 +17,37 @@ const LETTERS: [&str; 3] = ["a", "aa", "b"];
 const SLOTS: [&str; 3] = ["p1", "p2", "c1"];
 const WORDS: [&str; 3] = ["zero", "one", "two"];
 const LEGACY: i64 = 9;
+/// The sentence any law may take, so two laws can mint one id (silcrow.qnt, SHARED).
+const SHARED: i64 = 8;
+/// What `accept` and `fix --remint` answer for a struck law reworded as it was struck.
+const STRUCK_MOVED: &str = "its sentence no longer hashes its id";
+const STRUCK_AT_BASE: &str = "the base holds it struck";
+const STRUCK_TEXT_AT_BASE: &str = "which the base holds struck";
+/// What `fix`, `accept` and `fix --remint` answer for an id another law carries or keeps, a
+/// taken id, and an active clause on a burned letter.
+const DUPLICATE: &str = "a duplicate id is refused";
+const ALIAS_TAKEN: &str = "an alias anchor is a taken id";
+const FROZEN: &str = "never comes back";
+const BURNED: &str = "an active clause on a letter the default branch held";
 
 fn sentence(n: i64, ver: i64) -> String {
+    if ver == SHARED {
+        return "Every rule holds alike.".to_string();
+    }
     format!(
         "Rule {} holds at version {}.",
         WORDS[n as usize], WORDS[ver as usize]
     )
+}
+
+/// The law an id resolves to: the first that carries it, else the first that keeps it as an
+/// alias anchor (silcrow.qnt, `holder`).
+fn holder(t: &Tree, id: i64) -> Option<i64> {
+    t.laws
+        .iter()
+        .find(|(_, l)| l.id == id)
+        .or_else(|| t.laws.iter().find(|(_, l)| l.aliases.contains(&id)))
+        .map(|(n, _)| *n)
 }
 
 fn letter_text(n: i64, k: &str) -> String {
@@ -51,6 +76,18 @@ fn ptr_letter(p: i64) -> &'static str {
 /// The note of law `n`: its head as `fix` writes it, or provisional, then each letter in
 /// authoring order with its body.
 fn note(n: i64, law: Option<&Law>, ids: &Ids, provisional: bool) -> Res<String> {
+    note_with(n, law, ids, provisional, None)
+}
+
+/// The note of law `n`, the clause on letter `fresh` written `(+)` for `fix` to letter: a
+/// compound is lettered by hand, as a `(+)` letters only a clause of its own level.
+fn note_with(
+    n: i64,
+    law: Option<&Law>,
+    ids: &Ids,
+    provisional: bool,
+    fresh: Option<&str>,
+) -> Res<String> {
     let mut out = format!("# L{n}\n");
     let Some(l) = law else {
         return Ok(out);
@@ -81,7 +118,11 @@ fn note(n: i64, law: Option<&Law>, ids: &Ids, provisional: bool) -> Res<String> 
             1 => format!("~~{}~~", letter_text(n, k)),
             _ => "**Retired.**".to_string(),
         };
-        out += &format!("\n{indent}- ({k}) {line}\n");
+        let label = match fresh {
+            Some(f) if f == k && k != "aa" => "+",
+            _ => k,
+        };
+        out += &format!("\n{indent}- ({label}) {line}\n");
         for _ in 0..a / 3 {
             out += &format!("\n{indent}  | col | col |\n{indent}  | --- | --- |\n");
         }
@@ -91,7 +132,7 @@ fn note(n: i64, law: Option<&Law>, ids: &Ids, provisional: bool) -> Res<String> 
 
 /// The text of a slot. A code pointer is a marker inside a function body, written bare: its
 /// digest is a value `fix` derives, which the model abstracts away.
-fn pointer(slot: &str, p: i64, ids: &Ids) -> Res<String> {
+fn pointer(slot: &str, p: i64, t: &Tree, ids: &Ids) -> Res<String> {
     let id = ids.get(p / 10)?;
     let k = ptr_letter(p);
     let address = if k.is_empty() {
@@ -100,7 +141,8 @@ fn pointer(slot: &str, p: i64, ids: &Ids) -> Res<String> {
         format!("{id}.{k}")
     };
     Ok(if slot.starts_with('c') {
-        format!("# C\n\nSee [{S} {id}](l{}.md#{id}).\n", (p / 10) / 10)
+        let n = holder(t, p / 10).unwrap_or((p / 10) / 10);
+        format!("# C\n\nSee [{S} {id}](l{n}.md#{id}).\n")
     } else {
         format!("fn {slot}() -> u8 {{\n    // {S} {address}\n    run()\n}}\n")
     })
@@ -130,7 +172,7 @@ fn render(t: &Tree, ids: &Ids) -> Res<BTreeMap<String, Option<String>>> {
     }
     for slot in SLOTS {
         let text = match t.ptrs.get(slot) {
-            Some(&p) => Some(pointer(slot, p, ids)?),
+            Some(&p) => Some(pointer(slot, p, t, ids)?),
             None => None,
         };
         out.insert(slot_path(slot), text);
@@ -202,8 +244,22 @@ fn categories(out: &str) -> Res<Vec<String>> {
             "struck"
         } else if line.contains("semantic collision") {
             "collision"
+        } else if line.contains("holds it struck: a published strike is terminal") {
+            "revived"
+        } else if line.contains("reads otherwise between its tildes") {
+            "struckText"
+        } else if line.contains("a burned letter never takes another meaning") {
+            "burned"
+        } else if line.contains("and the tree no longer writes it") {
+            "dropped"
+        } else if line.contains("a removed law carried that id in the history of") {
+            "taken"
+        } else if line.contains("duplicate id") || line.contains("an alias anchor is a taken id") {
+            "duplicate"
+        } else if line.contains("has no parent") {
+            "orphan"
         } else {
-            return Err(format!("an error the model does not know: {line}"));
+            return Err(format!("an error the model does not know: {line}\n{out}"));
         };
         found.insert(kind.to_string());
     }
@@ -241,6 +297,10 @@ impl World {
     }
 
     fn run(&self, program: &str, args: &[&str]) -> Res<(bool, String)> {
+        self.run_env(program, args, &[])
+    }
+
+    fn run_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Res<(bool, String)> {
         let out = Command::new(program)
             .args(args)
             .current_dir(&self.root)
@@ -250,6 +310,7 @@ impl World {
             .env("GIT_CONFIG_GLOBAL", self.home.join("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("LC_ALL", "C")
+            .envs(env.iter().copied())
             .output()
             .map_err(|e| format!("{program}: {e}"))?;
         let text = format!(
@@ -269,6 +330,20 @@ impl World {
 
     fn silcrow(&self, args: &[&str]) -> Res<(bool, String)> {
         self.run(env!("CARGO_BIN_EXE_silcrow"), args)
+    }
+
+    /// `check` as CI runs it on a merge request into main: compared with the merge-base, which
+    /// GitLab names, so the clone needs no `origin`.
+    fn compare(&self) -> Res<(bool, String)> {
+        let base = self.git(&["merge-base", "main", "HEAD"])?;
+        self.run_env(
+            env!("CARGO_BIN_EXE_silcrow"),
+            &["check"],
+            &[
+                ("CI", "true"),
+                ("CI_MERGE_REQUEST_DIFF_BASE_SHA", base.trim()),
+            ],
+        )
     }
 
     fn must(&self, args: &[&str]) -> Res<String> {
@@ -325,6 +400,30 @@ impl World {
         if ok {
             return Ok(());
         }
+        // `fix` refuses a clause revived on a letter main holds struck (pxb8k3rpp.o), and the
+        // model's writer revives one past it, as a commit with `--no-verify` does: the world
+        // pins with the clause struck, then revives it, so the comparing check is what fails it.
+        if let Some(burned) = out
+            .split(": an active clause on a letter the default branch held struck")
+            .next()
+            .filter(|_| out.contains("an active clause on a letter the default branch held"))
+        {
+            let revived: Vec<(String, usize)> = burned
+                .split(", ")
+                .filter_map(|at| {
+                    let (at, _) = at.rsplit_once(": § ")?;
+                    let (rel, line) = at.rsplit_once(':')?;
+                    let rel = rel.rsplit(' ').next()?;
+                    Some((rel.to_string(), line.parse().ok()?))
+                })
+                .collect();
+            if revived.is_empty() {
+                return Err(format!("silcrow fix --write failed while settling:\n{out}"));
+            }
+            self.restrike(&revived, true)?;
+            self.settle()?;
+            return self.restrike(&revived, false);
+        }
         let drifts: Vec<(&str, usize, &str, &str)> = out
             .lines()
             .filter(|l| l.contains("`fix` pins no drift"))
@@ -358,6 +457,38 @@ impl World {
         }
     }
 
+    /// Strikes, or unstrikes, the clause at each `(path, line)`.
+    fn restrike(&self, at: &[(String, usize)], strike: bool) -> Res<()> {
+        for (rel, line) in at {
+            let path = self.root.join(rel);
+            let text = read(&path)?.unwrap_or_default();
+            let lines: Vec<String> = text
+                .lines()
+                .enumerate()
+                .map(|(idx, l)| {
+                    if idx + 1 != *line {
+                        return l.to_string();
+                    }
+                    let Some(end) = l.find(") ").map(|n| n + 2) else {
+                        return l.to_string();
+                    };
+                    let (head, body) = l.split_at(end);
+                    match strike {
+                        true => format!("{head}~~{body}~~"),
+                        false => format!(
+                            "{head}{}",
+                            body.strip_prefix("~~")
+                                .and_then(|b| b.strip_suffix("~~"))
+                                .unwrap_or(body)
+                        ),
+                    }
+                })
+                .collect();
+            std::fs::write(&path, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     /// Merges `b` into the checked-out branch and re-pins each drifted marker before the merge
     /// commit, so the hook reads the merge itself. `fix` is not run there: it would also rewrite
     /// a pointer through an alias the other side minted, which the hook must see as it is. A conflict whose every hunk differs only in
@@ -389,6 +520,29 @@ impl World {
     fn repin_drifted(&self) -> Res<()> {
         let (_, out) = self.silcrow(&["check"])?;
         self.accept_all(&drifted(&out))
+    }
+
+    /// Puts the checked-out tree back as `HEAD` holds it, after a step the binary refused and
+    /// the model leaves as it was: nothing of it may stay, not even what `fix` would pin.
+    fn restore(&self) -> Res<()> {
+        self.git(&["checkout", "-q", "--", "."])?;
+        self.git(&["clean", "-fdq"])?;
+        Ok(())
+    }
+
+    /// The refusal `fix` answers in `out`, as silcrow.qnt's `fixRefusal` names it.
+    fn fix_refusal(out: &str) -> Option<&'static str> {
+        if out.contains(DUPLICATE) {
+            Some("duplicate")
+        } else if out.contains(ALIAS_TAKEN) {
+            Some("aliasTaken")
+        } else if out.contains(FROZEN) {
+            Some("frozen")
+        } else if out.contains(BURNED) {
+            Some("burned")
+        } else {
+            None
+        }
     }
 
     fn accept_all(&self, addrs: &[String]) -> Res<()> {
@@ -526,7 +680,7 @@ impl World {
                 let written = Law {
                     id: 0,
                     struck: false,
-                    ver: 0,
+                    ver: st.ver,
                     aliases: Vec::new(),
                     als: BTreeMap::from([("a".to_string(), 0)]),
                 };
@@ -534,19 +688,55 @@ impl World {
                 let text = note(st.law, Some(law), &self.ids, true)?;
                 self.write(&BTreeMap::from([(note_path(st.law), Some(text))]))?;
                 let (ok, out) = self.silcrow(&["fix", "--write"])?;
-                if !ok && out.contains("never comes back") {
-                    self.write(&render(&prev.trees[b], &self.ids)?)?;
-                    self.settle()?;
-                    (false, "frozen".to_string())
-                } else if !ok {
-                    return Err(format!("silcrow fix --write failed:\n{out}"));
-                } else {
-                    self.learn(&s.trees[b])?;
-                    (true, String::new())
+                match (ok, Self::fix_refusal(&out)) {
+                    (false, Some(why)) => {
+                        self.restore()?;
+                        (false, why.to_string())
+                    }
+                    (false, None) => return Err(format!("silcrow fix --write failed:\n{out}")),
+                    (true, _) => {
+                        self.learn(&s.trees[b])?;
+                        (true, String::new())
+                    }
                 }
             }
-            "addClause" | "strike" | "unstrike" | "remove" | "editLaw" | "addPointer"
-            | "removePointer" => {
+            "addClause" => {
+                self.checkout(b)?;
+                // The clause the person wrote: `(+)` for `fix` to letter, which the model letters
+                // `st.letter`, or a compound lettered by hand.
+                let mut tried = prev.trees[b].clone();
+                let law = tried
+                    .laws
+                    .get_mut(&st.law)
+                    .ok_or_else(|| format!("no law {} to add a clause to", st.law))?;
+                law.als
+                    .insert(st.letter.clone(), if st.flag { 3 } else { 0 });
+                let mut files = render(&prev.trees[b], &self.ids)?;
+                files.insert(
+                    note_path(st.law),
+                    Some(note_with(
+                        st.law,
+                        tried.laws.get(&st.law),
+                        &self.ids,
+                        false,
+                        Some(&st.letter),
+                    )?),
+                );
+                self.write(&files)?;
+                let (ok, out) = self.silcrow(&["fix", "--write"])?;
+                match (ok, Self::fix_refusal(&out)) {
+                    (false, Some(why)) => {
+                        self.restore()?;
+                        (false, why.to_string())
+                    }
+                    (false, None) => return Err(format!("silcrow fix --write failed:\n{out}")),
+                    (true, _) => {
+                        self.settle()?;
+                        (true, st.why.clone())
+                    }
+                }
+            }
+            "strike" | "unstrike" | "remove" | "editLaw" | "addPointer" | "removePointer" => {
                 self.checkout(b)?;
                 self.write(&render(&s.trees[b], &self.ids)?)?;
                 self.settle()?;
@@ -560,27 +750,30 @@ impl World {
             "accept" => {
                 self.checkout(b)?;
                 let id = self.ids.get(prev.trees[b].laws[&st.law].id)?;
-                let (ok, out) = self.silcrow(&["accept", &id, "--write"])?;
-                let refused = if out.contains("Rewrite each one") {
-                    "cited"
-                } else if out.contains("never comes back") {
-                    "frozen"
-                } else {
-                    ""
+                let addr = match st.letter.as_str() {
+                    "" => id,
+                    k => format!("{id}.{k}"),
                 };
-                if !ok && refused.is_empty() {
+                let (ok, out) = self.silcrow(&["accept", &addr, "--write"])?;
+                if !ok && out.contains(FROZEN) {
+                    (false, "frozen".to_string())
+                } else if !ok && (out.contains(STRUCK_AT_BASE) || out.contains(STRUCK_TEXT_AT_BASE))
+                {
+                    (false, "struckAtBase".to_string())
+                } else if !ok && out.contains(STRUCK_MOVED) {
+                    (false, "struckMoved".to_string())
+                } else if !ok && out.contains(DUPLICATE) {
+                    (false, "duplicate".to_string())
+                } else if !ok && out.contains(ALIAS_TAKEN) {
+                    (false, "aliasTaken".to_string())
+                } else if !ok {
                     return Err(format!("silcrow accept failed:\n{out}"));
-                }
-                if !ok {
-                    (false, refused.to_string())
                 } else {
                     self.learn(&s.trees[b])?;
                     let why = if out.contains("Removed the markers")
                         || out.contains("carries no marker")
                     {
                         "unmarked"
-                    } else if out.contains("Removed §") {
-                        "removed"
                     } else if out.contains("ALIAS") {
                         "alias"
                     } else if out.contains("REMAP") {
@@ -591,20 +784,96 @@ impl World {
                     (true, why.to_string())
                 }
             }
+            "acceptMany" => {
+                self.checkout(b)?;
+                let ids = prev.trees[b]
+                    .laws
+                    .values()
+                    .map(|l| self.ids.get(l.id))
+                    .collect::<Res<Vec<_>>>()?;
+                let mut args = vec!["accept"];
+                args.extend(ids.iter().map(String::as_str));
+                args.push("--write");
+                let (ok, out) = self.silcrow(&args)?;
+                if !ok && out.contains("which is accepted alone") {
+                    (false, "alone".to_string())
+                } else if !ok && out.contains(STRUCK_MOVED) {
+                    (false, "struckMoved".to_string())
+                } else if !ok {
+                    return Err(format!("silcrow {} failed:\n{out}", args.join(" ")));
+                } else if prev.trees[b].laws.values().any(|l| l.struck) {
+                    (true, "unmarked".to_string())
+                } else {
+                    (true, "same".to_string())
+                }
+            }
+            "compress" => {
+                self.checkout(b)?;
+                let id = self.ids.get(prev.trees[b].laws[&st.law].id)?;
+                let addr = if st.letter.is_empty() {
+                    id
+                } else {
+                    format!("{id}.{}", st.letter)
+                };
+                let mut args = vec!["compress", &addr, "--write"];
+                if b == "main" {
+                    args.push("--on-default-branch");
+                }
+                let (ok, out) = self.silcrow(&args)?;
+                if ok {
+                    self.learn(&s.trees[b])?;
+                    let why = if out.contains("ABROGATE") {
+                        "tomb"
+                    } else {
+                        "removed"
+                    };
+                    (true, why.to_string())
+                } else if out.contains("is active: strike it first") {
+                    (false, "active".to_string())
+                } else if out.contains("is a tombstone already") {
+                    (false, "tombAlready".to_string())
+                } else if out.contains("is a clause of a struck law") {
+                    (false, "lawStruck".to_string())
+                } else if out.contains("does not hold the strike yet") {
+                    (false, "unpublished".to_string())
+                } else if out.contains("names it") {
+                    (false, "cited".to_string())
+                } else {
+                    return Err(format!("silcrow compress failed:\n{out}"));
+                }
+            }
             "schemeRemint" => {
                 self.checkout(b)?;
-                let out = self.must(&["fix", "--remint", "--write"])?;
-                self.learn(&s.trees[b])?;
-                let why = if out.contains("REMINT") {
-                    "valid"
+                let (ok, out) = self.silcrow(&["fix", "--remint", "--write"])?;
+                if !ok && (out.contains(STRUCK_AT_BASE) || out.contains(STRUCK_TEXT_AT_BASE)) {
+                    (false, "struckAtBase".to_string())
+                } else if !ok && out.contains(STRUCK_MOVED) {
+                    (false, "struckMoved".to_string())
+                } else if !ok && out.contains(FROZEN) {
+                    (false, "frozen".to_string())
+                } else if !ok && out.contains(DUPLICATE) {
+                    (false, "duplicate".to_string())
+                } else if !ok && out.contains(ALIAS_TAKEN) {
+                    (false, "aliasTaken".to_string())
+                } else if !ok {
+                    return Err(format!("silcrow fix --remint --write failed:\n{out}"));
                 } else {
-                    "same"
-                };
-                (true, why.to_string())
+                    self.learn(&s.trees[b])?;
+                    let why = if out.contains("REMINT") {
+                        "valid"
+                    } else {
+                        "same"
+                    };
+                    (true, why.to_string())
+                }
             }
             "squash" => {
                 self.checkout(b)?;
-                let (ok, out) = self.silcrow(&["squash", "--write"])?;
+                let mut args = vec!["squash", "--write"];
+                if b == "main" {
+                    args.push("--on-default-branch");
+                }
+                let (ok, out) = self.silcrow(&args)?;
                 let why = if !ok && out.contains("squash would leave pointers") {
                     "dangling"
                 } else if ok && out.contains("Nothing to squash") {
@@ -622,15 +891,22 @@ impl World {
                 let (ok, out) = self.silcrow(&["check"])?;
                 self.answer(st, ok, &out)?
             }
+            "compare" => {
+                self.checkout(b)?;
+                self.repin_drifted()?;
+                self.commit()?;
+                let (ok, out) = self.compare()?;
+                self.answer(st, ok, &out)?
+            }
             "merge" => {
                 self.checkout(b)?;
                 self.repin_drifted()?;
                 self.commit()?;
-                let (ok, out) = self.silcrow(&["check"])?;
+                let (ok, out) = self.compare()?;
                 let owed_only = categories(&out).is_ok_and(|errs| errs.is_empty());
                 if !ok && !owed_only {
                     return Err(format!(
-                        "CI would not merge {b}: silcrow check failed:\n{out}"
+                        "CI would not merge {b}: its comparing check failed:\n{out}"
                     ));
                 }
                 self.checkout("main")?;
@@ -640,6 +916,14 @@ impl World {
             }
             other => return Err(format!("unknown step kind {other}")),
         };
+        // Before the tree is compared, which a refusal the model does not make would fail on an
+        // id the binary never minted.
+        if done != st.done || why != st.why {
+            return Err(format!(
+                "the model answers ({}, {}), the binary ({done}, {why})",
+                st.done, st.why
+            ));
+        }
         self.commit()?;
         let acted = if st.kind == "merge" { "main" } else { b };
         self.checkout(acted)?;
@@ -672,18 +956,6 @@ impl World {
             let got = self
                 .step(&pair[0], &pair[1])
                 .map_err(|e| format!("step {} ({} on {}): {e}", i + 1, st.kind, st.branch))?;
-            if got.1 != st.done || got.2 != st.why {
-                return Err(format!(
-                    "step {} ({} on {}): the model answers ({}, {}), the binary ({}, {})",
-                    i + 1,
-                    st.kind,
-                    st.branch,
-                    st.done,
-                    st.why,
-                    got.1,
-                    got.2
-                ));
-            }
             seen.push(got);
         }
         Ok(seen)

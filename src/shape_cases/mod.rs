@@ -4,7 +4,7 @@
 use super::*;
 
 fn pair(lang: &LangSpec, src: &str, line: usize) -> SpanDigests {
-    // § k6rfj5k37.g@2vy9v
+    // § k6rfj5k37.g@sxt9j
     mint_span_digests(lang, src, line, &[]).expect("pair")
 }
 
@@ -47,7 +47,7 @@ fn stays(lang: &LangSpec, a: &str, b: &str, line: usize) {
 /// Every byte of the span that is not whitespace or a comment reaches the complete walk: a
 /// change to it that still parses moves the complete digest.
 fn every_byte_reaches_the_walk(lang: &LangSpec, src: &str, line: usize) {
-    // § k6rfj5k37.a@ah5gb
+    // § k6rfj5k37.a@bvway
     let tree = parse(lang, src).expect("parse");
     let (start, end) = span_range(lang, src, &tree, line).expect("span");
     let base = pair(lang, src, line).complete;
@@ -262,7 +262,7 @@ fn a_nested_function_reads_the_outermost_function_before_it() {
 /// span, or swapping two, still does.
 #[test]
 fn a_local_bound_in_a_nested_span_keeps_its_number_in_the_outer_span() {
-    // § k6rfj5k37.d@6nwej
+    // § k6rfj5k37.d@gdkh4
     let ts = "function pay(r: R) {\n  // pin\n  const approvers = load(r);\n  const others = load(r);\n  if (approvers.length < 2) {\n    go(approvers, others);\n  }\n}\n";
     let py = "def pay(r):\n    # pin\n    approvers = load(r)\n    others = load(r)\n    if len(approvers) < 2:\n        go(approvers, others)\n";
     let rs = "fn pay(r: R) {\n    // pin\n    let approvers = load(r);\n    let others = load(r);\n    if approvers.len() < 2 {\n        go(approvers, others);\n    }\n}\n";

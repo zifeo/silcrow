@@ -28,7 +28,7 @@ const ADDRESS_END: &str = r"(?:\s|\*/|-->|$)";
 const BOM: &str = r"\x{FEFF}?";
 
 pub static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § xs2e8kj86@9wkvc
+    // § xs2e8kj86@h2bt4
     Regex::new(&format!(
         r"(?m)^{BOM}\s*(?://|\{{/\*|/\*|#|--|<!--)\s*§\s*(?:({PROJECTPATH}):)?({ID_READ})(?:\.([a-z]+))?(?:@({DIGEST_READ}))?{ADDRESS_END}"
     ))
@@ -36,7 +36,7 @@ pub static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub static END_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § rr512n5e2.b@7ktyf
+    // § rr512n5e2.b@6b59g
     Regex::new(&format!(
         r"^{BOM}\s*(?://|\{{/\*|/\*|#|--|<!--)\s*§\s*end\s+(?:({PROJECTPATH}):)?({ID_READ})(?:\.([a-z]+))?{ADDRESS_END}"
     ))
@@ -64,7 +64,7 @@ const ONE_OPEN: &str = r"^\x{FEFF}?\s*(?://|\{/\*|/\*|#|--|<!--)\s*§\s*one\s+";
 /// A `§ one` marker: a list of addresses, each with its own digest, that pins the statement or
 /// member below it.
 pub static ONE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § xs2e8kj86.h@7edjz
+    // § xs2e8kj86.h@7751w
     let e = entry(false);
     Regex::new(&format!(r"{ONE_OPEN}({e}(?:\s*,\s*{e})*){ADDRESS_END}")).expect("one regex")
 });
@@ -160,11 +160,11 @@ impl Dialect {
 
     /// Whether a marker or an end may open with `wrapper`, the comment that opens its line.
     pub fn opens_with(self, wrapper: &str) -> bool {
-        // § xs2e8kj86.i@h7ps0
+        // § xs2e8kj86.i@wa4s9
         match self {
             // In code `{/*` opens a JSX expression around a comment, not a comment.
             Dialect::Code => !wrapper.starts_with("{/*"),
-            // § one xs2e8kj86.m@q30j9
+            // § one xs2e8kj86.m@gxa4a
             Dialect::Jsx => true,
             // A line that opens with `#` there is a heading.
             Dialect::Markdown => wrapper.starts_with("<!--"),
@@ -220,7 +220,7 @@ pub fn trailing_lines(dialect: Dialect, text: &str, literals: &[(usize, usize)])
 
 /// A line that opens like a marker or an end and is neither.
 pub fn looks_like_a_marker(line: &str) -> bool {
-    // § xs2e8kj86.b@g3xkk
+    // § xs2e8kj86.b@cy44x
     block_closed(line)
         && ((MARKER_LIKE_RE.is_match(line) && !MARKER_RE.is_match(line) && !END_RE.is_match(line))
             || (ONE_LIKE_RE.is_match(line) && !ONE_ANY_RE.is_match(line)))
@@ -306,7 +306,7 @@ pub fn explicit_ends(markdown: bool, text: &str) -> Ends {
 
 /// The explicit ends of `text`, reading no marker and no end on a line `unmarked` holds.
 pub fn explicit_ends_in(unmarked: &[bool], text: &str) -> Ends {
-    // § rr512n5e2.b@9er9y
+    // § rr512n5e2.b@ngcvy
     let mut open: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
     let mut ends = Ends::default();
     let mut one = std::collections::HashSet::new();
@@ -323,7 +323,7 @@ pub fn explicit_ends_in(unmarked: &[bool], text: &str) -> Ends {
             }
             .display();
             match open.get_mut(&addr).and_then(Vec::pop) {
-                // § one rr512n5e2.j@xackt
+                // § one rr512n5e2.j@2j050
                 Some(start) if one.contains(&start) => ends.on_one.push((idx, addr)),
                 Some(start) => {
                     ends.pairs.insert(start, idx);
@@ -509,7 +509,7 @@ fn block_closed(line: &str) -> bool {
 }
 
 pub fn is_markdown(path: &std::path::Path) -> bool {
-    // § xs2e8kj86.f@bwccd
+    // § xs2e8kj86.f@xkej2
     crate::span_lang::lang_for_path(path).is_some_and(|lang| lang.id == "markdown")
 }
 
@@ -542,7 +542,7 @@ fn markdown_fenced_lines(text: &str) -> Vec<bool> {
 /// in markdown a line inside a code fence, and a line whose comment its dialect does not read
 /// a marker in, since `# § id` there is a heading, and in code a line that opens with `{/*`.
 pub fn unmarked_lines(dialect: Dialect, text: &str) -> Vec<bool> {
-    // § xs2e8kj86@684h3
+    // § xs2e8kj86@jkzb5
     let mut out = fenced_lines(dialect.is_markdown(), text);
     for (idx, line) in text.lines().enumerate() {
         out[idx] |= !dialect.opens_with(line.trim_start_matches('\u{feff}').trim_start());

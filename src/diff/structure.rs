@@ -102,7 +102,7 @@ fn unstruck(text: &str) -> String {
 
 /// `new` with each changed run of words written `~~old~~ **new**`.
 fn marked_words(old: &str, new: &str) -> String {
-    // § t0jfkh0n1.b@cn2zj
+    // § t0jfkh0n1.b@p22gh
     let mut out: Vec<String> = Vec::new();
     let mut gone: Vec<String> = Vec::new();
     let mut came: Vec<String> = Vec::new();
@@ -304,7 +304,7 @@ fn row(mark: &str, cells: &[String]) -> String {
 
 /// A changed table as a table, a first column marking each row that changed, came or went.
 fn marked_table(old: &[String], new: &[String]) -> String {
-    // § t0jfkh0n1.c@x91zg
+    // § t0jfkh0n1.c@wc5qd
     let (old_head, old_body) = split_header(old);
     let (new_head, new_body) = split_header(new);
     let head: Vec<String> = match (old_head.first(), new_head.first()) {
@@ -388,7 +388,7 @@ fn bullet(item: &str) -> (&str, &str) {
 
 /// A changed list as a list, each item that changed, came or went marked.
 fn marked_list(old: &[String], new: &[String]) -> String {
-    // § t0jfkh0n1.d@v04jt
+    // § t0jfkh0n1.d@jw2yt
     let mut out = String::new();
     for step in steps(&items(old), &items(new)) {
         out.push_str(&match step {
@@ -418,7 +418,7 @@ fn marked_list(old: &[String], new: &[String]) -> String {
 /// A changed fenced block before and after, each in a fence of its own, then the lines that
 /// changed.
 fn marked_fence(old: &[String], new: &[String]) -> String {
-    // § t0jfkh0n1.e@8kqd6
+    // § t0jfkh0n1.e@edxp4
     let dedent = |lines: &[String]| -> Vec<String> {
         let margin = lines.first().map_or(0, |l| l.len() - l.trim_start().len());
         lines

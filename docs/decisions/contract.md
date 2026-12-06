@@ -56,6 +56,8 @@ A marker above a method of an `impl`, a trait or a class, or among the attribute
 
 - (r) In a Helm template, a marker above a `define` action spans it through its matching `end`, as Go templates nest `if`, `range`, `with`, `define` and `block`.
 
+- (s) The `§ end` stretch of another address that holds a marker is a grouping construct for it: a construct that reaches past the innermost such stretch gives way to that stretch.
+
 A span that only calls a boundary of its own law guards that law through the boundary's pin, yet failed as guarding nothing. A Python docstring opens its construct by convention, so a marker right below it sits at its top, and the outer pin never reads a member that a pinned nested span cuts out.
 
 A Kubernetes manifest carries its law above `apiVersion`, and the marker there read that one key, while 0.1 read the document to its end.
@@ -92,7 +94,7 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 
 **§ <a id="kv22y3ap6">kv22y3ap6</a> The closure of a span holds at least these units.**
 
-- (a) The span and its address text: project path, id, letter, carrying sentence, the lines under the head, and at clause grain the clause body.
+- (a) ~~The span and its address text: project path, id, letter, carrying sentence, the lines under the head, and at clause grain the clause body.~~
 
 - (b) In Rust, Python, JavaScript, TypeScript, Bash, CSS and KCL: the code from the outermost function around the span to it, and the headers of classes, `impl`s or traits around it.
 
@@ -125,6 +127,14 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
   - (jc) In TOML and a systemd unit, the header of the table, array table or section around the span, for the reason (j) gives.
 
 - (k) The files a pin reads are those that hold a unit of its closure: the file of its span, the file of each declaration (d) brings, and the note that declares its law.
+
+- (l) ~~The span and its address text: the path of the project that declares the law relative to the pin's own project, none for a law of its own project, then the id, the letter, the carrying sentence, the lines under the head, and at clause grain the clause body, so moving or nesting a project moves no pin.~~
+
+- (m) The span and its address text: the path of the project that declares the law relative to the pin's own project, none for a law of its own project, then the id, the letter, the carrying sentence, the lines under the head, and at clause grain the clause body.
+
+Asked by the owner on 2026-12-04: a pin hashes the address of its law relative to its own project, so moving or nesting a project drifts no pin, and the hashing scheme moves for it.
+
+Asked by the owner on 2026-12-05: moving or nesting a project drifts no pin it holds on its own laws, while a pin another project holds on them drifts once, since its address text names that project's path, and `accept` re-pins it. The hashing scheme stays.
 
 Go reads a `define` as a template of its own, which Helm renders where it is included, so the YAML and the variables around it in its file are none of its context.
 

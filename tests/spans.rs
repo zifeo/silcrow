@@ -117,6 +117,33 @@ fn a_span_strictly_inside_another_passes() {
     run(dir.path(), &["check"]).success();
 }
 
+/// rr512n5e2.s: a marker inside the `§ end` stretch of another address, whose construct reaches
+/// past that stretch, spans the stretch, so its pin never reads code outside it nor loses the
+/// code under it to the cut of rr512n5e2.c; `§ one` gives it the arm below.
+#[test]
+fn a_marker_in_a_stretch_whose_construct_reaches_past_it_spans_the_stretch() {
+    let code = "pub fn route(kind: Option<u32>) -> u32 {\n    // § CAP\n    let g = match kind {\n        // § FEE.a\n        None => 0,\n        Some(p) => p,\n    };\n    // § end CAP\n    g + 1\n}\n";
+    let (dir, fee, cap) = tree(&format!("{code}{REST}"));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "src/lib.rs:2: § {cap} and § {fee}.a at line 4 share one span"
+        )));
+    let (dir, fee, _) = tree(&format!(
+        "{}{REST}",
+        code.replace("// § FEE.a", "// § one FEE.a")
+    ));
+    run(dir.path(), &["check"]).success();
+    run(dir.path(), &["list", "--path", "src/lib.rs:9"])
+        .success()
+        .stdout(predicate::str::contains(format!("span src/lib.rs:4 {fee}.a")).not());
+    run(dir.path(), &["list", "--path", "src/lib.rs:5"])
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "span src/lib.rs:4 {fee}.a"
+        )));
+}
+
 const INERT: &str = "guards nothing: every statement of its span is a call its pin does not follow";
 
 #[test]
@@ -668,6 +695,51 @@ fn a_kcl_one_marker_spans_the_schema_attribute_below_it() {
             .failure()
             .stdout(predicate::str::contains(format!(
                 "conf/shop.k:3: § {fee} changed since its pin"
+            )));
+    }
+}
+
+/// A KCL marker above a schema whose attributes carry decorators pins the schema with them: an
+/// edit of a decorator's arguments drifts, as an exchange of two attributes' decorators does,
+/// and an edit of another schema's decorator does not.
+#[test]
+fn a_kcl_marker_pins_a_schema_with_its_decorators() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "conf/config.k",
+        &format!("schema Policy:\n    @info(polarity=\"widen\")\n    cedar: str\n\n# § {fee}\nschema Config:\n    @info(polarity=\"widen\")\n    network: Network\n    @info(polarity=\"mixed\", tags=['a', 'b'])\n    policies: {{str:Policy}}\n"),
+    );
+    run(dir.path(), &["fix", "--write"])
+        .success()
+        .stdout(predicate::str::contains("PIN conf/config.k"));
+    run(dir.path(), &["check"]).success();
+    let pinned = fs::read_to_string(dir.path().join("conf/config.k")).unwrap();
+    write(
+        dir.path(),
+        "conf/config.k",
+        &pinned.replacen("\"widen\"", "\"mixed\"", 1),
+    );
+    run(dir.path(), &["check"]).success();
+    let swapped = pinned
+        .replace(
+            "@info(polarity=\"widen\")\n    network",
+            "@info(polarity=\"mixed\", tags=['a', 'b'])\n    network",
+        )
+        .replace(
+            "@info(polarity=\"mixed\", tags=['a', 'b'])\n    policies",
+            "@info(polarity=\"widen\")\n    policies",
+        );
+    for edited in [
+        pinned.replace("\"mixed\"", "\"narrow\""),
+        pinned.replace("['a', 'b']", "['a']"),
+        swapped,
+    ] {
+        write(dir.path(), "conf/config.k", &edited);
+        run(dir.path(), &["check"])
+            .failure()
+            .stdout(predicate::str::contains(format!(
+                "conf/config.k:5: § {fee} changed since its pin"
             )));
     }
 }

@@ -182,7 +182,6 @@ fn gen_normalise_clause(al: &mut GenClause, parent_published: bool) {
 #[derive(Clone, Copy, PartialEq)]
 enum Fate {
     Keep,
-    Tombstone,
     Delete,
 }
 
@@ -214,7 +213,7 @@ impl GenNote {
                     hash::mint_id(&sentence)
                 };
                 let law_deleted = law.struck && !law.published;
-                // A struck law the base published stays as it is, its clauses with it.
+                // A struck law the base published stays with the clauses the base published.
                 let law_fate = match (law.struck, law.published) {
                     (true, false) => Some(Fate::Delete),
                     (true, true) => Some(Fate::Keep),
@@ -350,12 +349,12 @@ fn gen_flat(
     tag: usize,
     law_fate: Option<Fate>,
 ) -> Flat<'_> {
-    let fate = if let Some(fate) = law_fate {
+    let fate = if law_fate == Some(Fate::Keep) && !al.published {
+        Fate::Delete
+    } else if let Some(fate) = law_fate {
         fate
-    } else if !al.struck || (!al.published && al.children.iter().any(|k| !k.struck)) {
+    } else if !al.struck || al.published || al.children.iter().any(|k| !k.struck) {
         Fate::Keep
-    } else if al.published {
-        Fate::Tombstone
     } else {
         Fate::Delete
     };

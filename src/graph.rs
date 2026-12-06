@@ -37,14 +37,14 @@ pub struct Graph {
 
 impl Graph {
     pub fn from_scan(scan: &Scan) -> Self {
-        // § h36xkjqaa.a@g42x3
+        // § h36xkjqaa.a@srn35
         let mut graph = Graph::default();
         for law in &scan.laws {
-            // § zrj8yeg6g.b@7ym2v
+            // § sh08cg85f.f@v3qya
             if law.struck {
                 graph.retired.insert(law.id.clone());
             }
-            // § end zrj8yeg6g.b
+            // § end sh08cg85f.f
             for alias in &law.aliases {
                 graph.aliases.insert(alias.clone(), law.id.clone());
             }
@@ -53,7 +53,7 @@ impl Graph {
                 .entry(law.name.clone())
                 .or_default()
                 .push(law.id.clone());
-            // § one pxmeee9ra.d@6w5s2
+            // § one pxmeee9ra.d@e7drg
             graph.by_id.insert(
                 law.id.clone(),
                 Node {
@@ -119,6 +119,7 @@ impl Graph {
     }
 
     pub fn is_live(&self, node: &Node) -> bool {
+        // § one pxb8k3rpp.e@bxk56
         if node.struck || self.retired.contains(&node.id) {
             return false;
         }

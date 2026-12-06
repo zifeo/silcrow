@@ -18,7 +18,7 @@ use crate::workspace::{ProjectRef, Workspace};
 const TOP_CALLEES: usize = 10;
 
 pub fn run(ws: &Workspace, project: &ProjectRef, json: bool) -> Result<()> {
-    // § a432vkc9m@mcweg
+    // § a432vkc9m@0p9yr
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -32,7 +32,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, json: bool) -> Result<()> {
         resolved: resolved_references(ws, project, &scan)?,
         oldest_draft: oldest_draft(root, &scan),
     };
-    // § v0nc7pmm7@sxnw4
+    // § v0nc7pmm7@ckpm0
     if json {
         println!("{}", serde_json::to_string_pretty(&stats.json())?);
     } else {
@@ -59,7 +59,7 @@ struct OldestDraft {
 }
 
 fn oldest_draft(root: &Path, scan: &Scan) -> Option<OldestDraft> {
-    // § a432vkc9m.b@278sn
+    // § a432vkc9m.b@w4j41
     let drafts = crate::list::drafts(&scan.laws);
     let ages = crate::meta::draft_ages(root, &drafts)?;
     drafts
@@ -169,13 +169,13 @@ impl NoteStats {
 }
 
 fn note_stats(scan: &Scan) -> BTreeMap<String, NoteStats> {
-    // § a432vkc9m@ah38q
+    // § a432vkc9m@g3r1p
     let mut out: BTreeMap<String, NoteStats> = BTreeMap::new();
     for law in &scan.laws {
         let note = out.entry(law.loc.path.display().to_string()).or_default();
         note.laws += 1;
         if !law.struck {
-            // § pxmeee9ra.e@2ggss
+            // § pxmeee9ra.e@zj419
             note.bytes += law.pin_text().len();
             note.drafts += usize::from(law.draft);
             note.public += usize::from(law.public);
@@ -188,7 +188,7 @@ fn note_stats(scan: &Scan) -> BTreeMap<String, NoteStats> {
                 continue;
             }
             note.active += 1;
-            // § pxmeee9ra.e@y40x1
+            // § pxmeee9ra.e@h0s67
             note.drafts += usize::from(clause.draft);
             // § end pxmeee9ra.e
             note.bytes += clause.body.len();
@@ -246,7 +246,7 @@ impl LawPins {
 }
 
 fn pin_stats(scan: &Scan, code: &[CodeFile], follow: &FollowIndex) -> PinStats {
-    // § a432vkc9m@zmsns
+    // § a432vkc9m@d5tr6
     let alias: HashMap<&str, &str> = scan
         .laws
         .iter()
@@ -334,7 +334,7 @@ pub const WIDE_BODIES: usize = 64;
 /// A warning for each pin of `file` that reads more than `WIDE_BYTES` or follows more than
 /// `WIDE_BODIES`, with what it reads.
 pub fn wide_pins(file: &CodeFile, follow: &FollowIndex) -> Vec<String> {
-    // § wwam5ewba@jc5mj
+    // § wwam5ewba@hmaqr
     let markers = file.span_markers();
     let mut out = Vec::new();
     for m in markers.iter().filter(|m| m.addr.digest.is_some()) {
@@ -344,7 +344,7 @@ pub fn wide_pins(file: &CodeFile, follow: &FollowIndex) -> Vec<String> {
                 digest: None,
                 ..m.addr.clone()
             };
-            // § wwam5ewba.a@v805h
+            // § wwam5ewba.a@m8q8c
             let largest = bodies
                 .iter()
                 .map(|((name, path), stretches)| (covered(stretches.clone()), name, path))
@@ -401,7 +401,7 @@ fn coverage(
     tests: &crate::policy::TestPaths,
     project: &crate::walk::Project,
 ) -> BTreeMap<(&'static str, bool), Coverage> {
-    // § a432vkc9m.a@gze2n
+    // § a432vkc9m.a@crp7j
     let mut zoned: HashMap<&Path, Vec<(usize, usize)>> = HashMap::new();
     let mut read: HashMap<PathBuf, Vec<(usize, usize)>> = HashMap::new();
     for file in code {
@@ -426,12 +426,12 @@ fn coverage(
     }
     let mut out: BTreeMap<(&'static str, bool), Coverage> = BTreeMap::new();
     for file in code {
-        if project.is_note(&file.rel) || file.rel == Path::new("AGENTS.md") {
+        if project.is_note(&file.rel) || crate::harness::writes(&file.rel) {
             continue;
         }
         let zoned = union_stretches(zoned.remove(file.rel.as_path()).unwrap_or_default());
         let read = union_stretches(read.remove(&file.rel).unwrap_or_default());
-        // § kwxna1ebv.c@3cxnf
+        // § kwxna1ebv.c@5wz8y
         let in_tests = tests.holds(&file.rel);
         let test_rows = file.cfg_test_rows();
         let lang = file.lang.map_or("other", |lang| lang.id);
@@ -494,7 +494,7 @@ fn touches_line(stretches: &[(usize, usize)], line: (usize, usize)) -> bool {
 }
 
 fn files_per_language(code: &[CodeFile]) -> BTreeMap<&'static str, usize> {
-    // § a432vkc9m@m4qq4
+    // § a432vkc9m@gftjp
     let mut out = BTreeMap::new();
     for file in code {
         *out.entry(file.lang.map_or("other", |lang| lang.id))
@@ -505,7 +505,7 @@ fn files_per_language(code: &[CodeFile]) -> BTreeMap<&'static str, usize> {
 
 /// The addresses `check` counts as resolved, read by the same evaluation of the graph.
 fn resolved_references(ws: &Workspace, project: &ProjectRef, scan: &Scan) -> Result<usize> {
-    // § a432vkc9m@emqvw
+    // § a432vkc9m@rdfp5
     let root = project.dir.as_path();
     let policy = ProjectPolicy::from_root(root).map_err(anyhow::Error::msg)?;
     let scans = ws.law_scans(&project.key)?;

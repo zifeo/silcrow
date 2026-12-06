@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::{byte_line, path_of, read_worktree, FileMap, Side};
+use super::{byte_line, path_of, FileMap, Side};
 use crate::parse::Scan;
 use crate::{fallback, span, span_lang};
 
@@ -81,38 +81,22 @@ impl FileHunks {
 pub(super) type Lines = BTreeMap<String, BTreeSet<usize>>;
 
 /// Each hunk of the files `keep` holds that changed against `base` and that touches no line of
-/// `governed`, file by file. A worktree comparison reads untracked files whole.
+/// `governed`, file by file.
 pub(super) fn ungoverned(
     root: &Path,
     base: &str,
-    worktree: bool,
     keep: impl Fn(&FileHunks) -> bool,
     governed: &[Lines; 2],
     texts: &FileMap,
     sides: Option<&[Side; 2]>,
 ) -> Result<Vec<FileHunks>> {
-    // § gtp41g8tf@bxr36
-    let mut files = git_hunks(root, base)?;
-    if worktree {
-        for rel in super::git_lines(root, &["ls-files", "--others", "--exclude-standard"])? {
-            // § r4dndth75.g@w9fhh
-            // Git lists a nested checkout as one entry, and no verb reads behind its `.git`.
-            if root.join(&rel).join(".git").exists() {
-                continue;
-            }
-            files.push(untracked(root, &rel));
-        }
-    }
-    // § gtp41g8tf.b@ct9de
-    let tests = crate::policy::TestPaths::at(root)?;
+    // § gtp41g8tf@bprrc
+    let files = git_hunks(root, base)?;
+    // § gtp41g8tf.b@9mg0k
     let rows = test_rows(texts, sides);
     // § end gtp41g8tf.b
     let mut out = Vec::new();
     for mut file in files.into_iter().filter(|file| keep(file)) {
-        // § one gtp41g8tf.b@9z7je, kwxna1ebv.c@6vdnk
-        if tests.holds(Path::new(&file.path)) {
-            continue;
-        }
         let empty = file.hunks.is_empty();
         let reads = sides_read(&file, texts, &rows);
         drop_governed(&mut file, governed, &reads);
@@ -137,7 +121,7 @@ struct Read {
 impl Read {
     /// `tests` the 0-based inclusive rows of the side's test code.
     fn of(rel: &Path, text: &str, tests: &[(usize, usize)]) -> Self {
-        // § gtp41g8tf.b@ank10
+        // § gtp41g8tf.b@bb68j
         let file = span::CodeFile::new(rel.to_path_buf(), text.to_string());
         let tests = tests
             .iter()
@@ -230,7 +214,7 @@ impl Read {
 type TestRows = [BTreeMap<PathBuf, Vec<(usize, usize)>>; 2];
 
 fn test_rows(texts: &FileMap, sides: Option<&[Side; 2]>) -> TestRows {
-    // § gtp41g8tf.b@ge98c
+    // § gtp41g8tf.b@qbed6
     match sides {
         Some(sides) => sides
             .each_ref()
@@ -271,7 +255,7 @@ fn sides_read(file: &FileHunks, files: &FileMap, rows: &TestRows) -> [Read; 2] {
 
 /// Whether the two sides of `hunk` read alike, each side whole known to `reads`.
 fn alike(hunk: &Hunk, reads: &[Read; 2]) -> bool {
-    // § gtp41g8tf.b@b92p5
+    // § gtp41g8tf.b@83w32
     fn side(read: &Read, range: Range) -> Option<Vec<&str>> {
         match range.1 {
             0 => Some(Vec::new()),
@@ -288,7 +272,7 @@ fn alike(hunk: &Hunk, reads: &[Read; 2]) -> bool {
 /// their side holds and that lie outside test code, each run of them a hunk of its own, and of
 /// those runs the ones whose two sides read otherwise.
 fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2], reads: &[Read; 2]) {
-    // § gtp41g8tf@j89a4
+    // § gtp41g8tf@bzxcg
     let empty = BTreeSet::new();
     let old_lines = governed[0].get(&file.path).unwrap_or(&empty);
     let new_lines = governed[1].get(&file.path).unwrap_or(&empty);
@@ -338,32 +322,10 @@ fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2], reads: &[Read; 2])
     file.hunks = kept;
 }
 
-fn untracked(root: &Path, rel: &Path) -> FileHunks {
-    let path = path_of(rel);
-    let mut file = FileHunks {
-        path: path.clone(),
-        old_path: None,
-        new_path: Some(path),
-        ..FileHunks::default()
-    };
-    match read_worktree(root, rel) {
-        None => file.binary = true,
-        Some(text) if text.is_empty() => {}
-        Some(text) => {
-            let lines: Vec<String> = text.lines().map(|line| format!("+{line}")).collect();
-            file.hunks.push(Hunk {
-                old: (0, 0),
-                new: (1, lines.len()),
-                lines,
-            });
-        }
-    }
-    file
-}
-
 /// The hunks git reads between `base` and the compared side, with no context line.
 fn git_hunks(root: &Path, base: &str) -> Result<Vec<FileHunks>> {
-    let args = [
+    let moved = super::ProjectMove::read(root, base)?;
+    let mut args = vec![
         "-c",
         "core.quotepath=off",
         "diff",
@@ -371,13 +333,20 @@ fn git_hunks(root: &Path, base: &str) -> Result<Vec<FileHunks>> {
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
-        "--relative",
         "--find-renames",
         "--diff-filter=ACDMR",
-        base,
     ];
-    let out = crate::workspace::git(root)
-        .args(args)
+    let ends = super::compared(root, base)?;
+    args.extend(ends.iter().map(String::as_str));
+    // A project the point held elsewhere is read from the repository root over both of its
+    // directories, so its files pair across the move.
+    match &moved {
+        None => args.push("--relative"),
+        Some(moved) => args.extend(["--", moved.was.as_str(), moved.now.as_str()]),
+    }
+    let dir = moved.as_ref().map_or(root, |moved| moved.top.as_path());
+    let out = crate::git::git(dir)
+        .args(&args)
         .output()
         .with_context(|| format!("git {}", args.join(" ")))?;
     if !out.status.success() {
@@ -387,15 +356,39 @@ fn git_hunks(root: &Path, base: &str) -> Result<Vec<FileHunks>> {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    parse_hunks(&String::from_utf8_lossy(&out.stdout))
+    let mut files = parse_hunks(&String::from_utf8_lossy(&out.stdout))?;
+    if let Some(moved) = &moved {
+        let rel = |path: &PathBuf| path.to_string_lossy().into_owned();
+        for file in &mut files {
+            file.old_path = file
+                .old_path
+                .as_deref()
+                .and_then(|p| moved.at_point(p))
+                .map(|p| rel(&p));
+            file.new_path = file
+                .new_path
+                .as_deref()
+                .and_then(|p| moved.in_tree(p))
+                .map(|p| rel(&p));
+            if let Some(path) = file.new_path.as_ref().or(file.old_path.as_ref()) {
+                file.path = path.clone();
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// The files and hunks of a `git diff -U0` patch.
 fn parse_hunks(patch: &str) -> Result<Vec<FileHunks>> {
     let unquote = |path: &str| path.trim_matches('"').to_string();
-    let named = |line: &str, prefix: &str| match line {
+    // Git ends a `---` or `+++` header with a tab when its path holds a space; a path that
+    // itself holds a tab is quoted.
+    let named = |line: &str, prefix: &str| match line.strip_suffix('\t').unwrap_or(line) {
         "/dev/null" => None,
-        path => Some(unquote(path).trim_start_matches(prefix).to_string()),
+        path => {
+            let path = unquote(path);
+            Some(path.strip_prefix(prefix).unwrap_or(&path).to_string())
+        }
     };
     let mut out: Vec<FileHunks> = Vec::new();
     let mut in_hunk = false;
@@ -405,7 +398,10 @@ fn parse_hunks(patch: &str) -> Result<Vec<FileHunks>> {
                 .split_once(" b/")
                 .map(|(old, new)| {
                     (
-                        unquote(old).trim_start_matches("a/").to_string(),
+                        {
+                            let old = unquote(old);
+                            old.strip_prefix("a/").unwrap_or(&old).to_string()
+                        },
                         unquote(new),
                     )
                 })
@@ -479,7 +475,7 @@ fn parse_range(range: &str) -> Option<Hunk> {
 /// The lines of each decision note a law, a clause or a cite of a side stands on, a note
 /// renamed since keyed by its path on the compared side.
 pub(super) fn note_lines(scan: &Scan, renamed: &BTreeMap<String, String>) -> Lines {
-    // § gtp41g8tf.a@p90kv
+    // § gtp41g8tf.a@agz26
     let key = |path: &Path| {
         let path = path_of(path);
         renamed.get(&path).cloned().unwrap_or(path)
@@ -514,7 +510,7 @@ pub(super) fn governed(
     notes: [Lines; 2],
     renamed: &BTreeMap<String, String>,
 ) -> [Lines; 2] {
-    // § gtp41g8tf.a@jqc92
+    // § gtp41g8tf.a@ybacw
     let mut out = notes;
     for (path, texts) in files {
         for (side, text) in [&texts.0, &texts.1].into_iter().enumerate() {
@@ -612,6 +608,22 @@ mod tests {
             .contains("+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n"));
         assert!(files[3].binary);
         assert_eq!(files[3].counts(), "binary");
+    }
+
+    /// gtp41g8tf.b: git writes one `a/` or `b/` before a path, so a top-level `a/` or `b/`
+    /// directory stays in the path.
+    #[test]
+    fn a_path_under_a_top_level_a_or_b_keeps_its_directory() {
+        let patch = "diff --git a/a/f.rs b/a/f.rs\n--- a/a/f.rs\n+++ b/a/f.rs\n@@ -1 +1 @@\n-1\n+2\ndiff --git a/b/f.rs b/b/f.rs\n--- a/b/f.rs\n+++ b/b/f.rs\n@@ -1 +1 @@\n-1\n+2\n";
+        let files = parse_hunks(patch).unwrap();
+        let paths: Vec<_> = files
+            .iter()
+            .map(|f| (f.old_path.as_deref(), f.path.as_str()))
+            .collect();
+        assert_eq!(
+            paths,
+            [(Some("a/f.rs"), "a/f.rs"), (Some("b/f.rs"), "b/f.rs")]
+        );
     }
 
     #[test]

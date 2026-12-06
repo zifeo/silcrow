@@ -1,5 +1,7 @@
 //! Compiles the vendored KCL grammar and fixes the build of this binary when it is compiled,
-//! the key of its cache entries.
+//! the key of its cache entries. It reads the crate's own sources and starts the compiler, no
+//! project of a run.
+#![allow(clippy::disallowed_methods)]
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +9,7 @@ const KCL: &str = "vendor/tree-sitter-kcl/src";
 
 fn main() {
     kcl();
-    // § faq86xmas.i@eb75h
+    // § faq86xmas.i@dx8qn
     let mut hasher = blake3::Hasher::new();
     let mut files = vec![
         PathBuf::from("build.rs"),

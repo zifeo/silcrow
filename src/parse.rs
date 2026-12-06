@@ -24,7 +24,7 @@ static QUALIFIED_OPEN_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static ADOPT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § v8b14v6pn.a@yv4rs
+    // § v8b14v6pn.a@fc47c
     Regex::new(&format!(
         r"^\s*\*\*§\s*({PROJECTPATH}):({ID})(?:\.([a-z]+))?\*\*\s*$"
     ))
@@ -50,7 +50,7 @@ static MD_LINK_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static ANCHOR_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § h36xkjqaa.b@y0mx4
+    // § h36xkjqaa.b@vvezb
     Regex::new(&format!(r"#({ID})(?:\.([a-z]+))?(?:@{DIGEST})?\b")).expect("anchor regex")
 });
 
@@ -65,22 +65,22 @@ static PROVISIONAL_DECLARE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"§\s*\+([a-z0-9-]+)").expect("provisional declare regex"));
 
 static MENTION_RE: LazyLock<Regex> = LazyLock::new(|| {
-    // § n71fgy5xw.b@zrzpg
+    // § n71fgy5xw.b@0m86a
     Regex::new(&format!(r"§\s*({})(?:\.([a-z]+))?\b", marker::ID_READ)).expect("mention regex")
 });
 
 pub fn scan_root(root: &Path) -> Result<Scan> {
-    // § q3ckz9sm8@xbstn
-    // § p9e62dtvr.a@18fpe
+    // § q3ckz9sm8@kvf0x
+    // § v28tpyq3p.a@fac8x
     let mut notes = Vec::new();
     for path in walk::decision_files(root)? {
-        let text =
-            std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+        let text = crate::side::read_to_string(&path)
+            .with_context(|| format!("read {}", path.display()))?;
         let rel = PathBuf::from(display_path(&path, root));
         notes.push((rel, text));
     }
     let mut scan = scan_notes(&notes);
-    // § end p9e62dtvr.a
+    // § end v28tpyq3p.a
     // The code walk also holds the documentation, which the doc walk below reads with its
     // mentions: a Markdown file outside `docs` is read for its markers alone.
     let project = walk::Project::at(root)?;
@@ -91,7 +91,7 @@ pub fn scan_root(root: &Path) -> Result<Scan> {
     for found in crate::par::map(code, |_| 1, |path| file_markers(root, &path, false)) {
         scan.pointers.extend(found?.pointers);
     }
-    // § xs2e8kj86.f@7vygt
+    // § xs2e8kj86.f@fxmvy
     let docs = walk::doc_files(root)?;
     scan.doc_files = docs
         .iter()
@@ -101,6 +101,7 @@ pub fn scan_root(root: &Path) -> Result<Scan> {
         let found = found?;
         scan.pointers.extend(found.pointers);
         scan.mentions.extend(found.mentions);
+        scan.struck_mentions.extend(found.struck_mentions);
     }
     // § end xs2e8kj86.f
     Ok(scan)
@@ -108,11 +109,12 @@ pub fn scan_root(root: &Path) -> Result<Scan> {
 
 /// The markers of one file, and its mentions when `mentions`, read on any thread.
 fn file_markers(root: &Path, path: &Path, mentions: bool) -> Result<Scan> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let text =
+        crate::side::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let rel = PathBuf::from(display_path(path, root));
     let mut scan = Scan::default();
     extract_markers(&rel, &text, &mut scan);
-    // § mwneg21bd.d@nvek8
+    // § mwneg21bd.d@b84gv
     if mentions {
         extract_mentions(&rel, &text, &mut scan);
         extract_doc_cites(&rel, &text, &mut scan);
@@ -124,7 +126,7 @@ fn file_markers(root: &Path, path: &Path, mentions: bool) -> Result<Scan> {
 /// The cite links of a documentation file: a link whose text is the id it targets, so a heading
 /// anchor that happens to read like an id is not a cite.
 fn extract_doc_cites(path: &Path, text: &str, scan: &mut Scan) {
-    // § nth5nbchz.a@6dsg1
+    // § nth5nbchz.a@5fwpp
     let lines: Vec<&str> = text.lines().collect();
     let mut fence = fence_mask(&lines);
     mask_agents_block(path, text, &mut fence);
@@ -159,7 +161,7 @@ fn extract_doc_cites(path: &Path, text: &str, scan: &mut Scan) {
 }
 
 pub fn scan_notes(notes: &[(PathBuf, String)]) -> Scan {
-    // § v9apefaqs@n4dfq
+    // § v9apefaqs@t3sev
     let mut scan = Scan::default();
     for (rel, text) in notes {
         parse_note_text(rel, text, &mut scan);
@@ -175,29 +177,55 @@ pub fn scan_text(path: &Path, text: &str) -> Scan {
 }
 
 pub fn parse_note_text(path: &Path, text: &str, scan: &mut Scan) {
-    // § pxmeee9ra.c@37p9a
+    // § pxmeee9ra.c@ex1pt
     let raw: Vec<&str> = text.lines().collect();
     let fence = fence_mask(&raw);
     // The note is read with each draft `?` and each public `!` taken out, so a law reads, hashes
     // and mints as the same law written without them.
-    let mut marked: HashMap<usize, Marks> = HashMap::new();
-    let plain: Vec<std::borrow::Cow<'_, str>> = raw
-        .iter()
-        .enumerate()
-        .map(|(i, line)| match unmark(line).filter(|_| !fence[i]) {
-            Some((plain, marks)) => {
-                marked.insert(i + 1, marks);
-                std::borrow::Cow::Owned(plain)
-            }
-            None => std::borrow::Cow::Borrowed(*line),
-        })
-        .collect();
+    let unmarked = |rows: &dyn Fn(usize) -> bool| {
+        let mut marked: HashMap<usize, Marks> = HashMap::new();
+        let plain: Vec<std::borrow::Cow<'_, str>> = raw
+            .iter()
+            .enumerate()
+            .map(|(i, line)| {
+                let row = line.trim_start().starts_with('|');
+                match unmark(line).filter(|_| !fence[i] && (!row || rows(i))) {
+                    Some((plain, marks)) => {
+                        marked.insert(i + 1, marks);
+                        std::borrow::Cow::Owned(plain)
+                    }
+                    None => std::borrow::Cow::Borrowed(*line),
+                }
+            })
+            .collect();
+        (plain, marked)
+    };
+    let (mut plain, mut marked) = unmarked(&|_| true);
+    // § pxmeee9ra.g@506xa
+    // A row's `?` is a draft mark only in a table that letters its rows under a law, which
+    // only the laws read without it show.
+    let draft_rows = marked
+        .keys()
+        .any(|line| raw[line - 1].trim_start().starts_with('|'));
+    if draft_rows {
+        let lines: Vec<&str> = plain.iter().map(|line| line.as_ref()).collect();
+        let mut laws = Scan::default();
+        extract_laws(path, &lines, &fence, &mut laws);
+        let rows: HashSet<usize> = laws
+            .laws
+            .iter()
+            .flat_map(|law| &law.clauses)
+            .map(|clause| clause.loc.line - 1)
+            .collect();
+        (plain, marked) = unmarked(&|i| rows.contains(&i));
+    }
+    // § end pxmeee9ra.g
     let lines: Vec<&str> = plain.iter().map(|line| line.as_ref()).collect();
     // § end pxmeee9ra.c
     extract_pointers(path, &lines, &fence, scan);
     let first = scan.laws.len();
     extract_laws(path, &lines, &fence, scan);
-    // § pxmeee9ra.b@5vtd0
+    // § pxmeee9ra.b@frve4
     let draft = |line: usize| marked.get(&line).is_some_and(|m| m.draft);
     for law in &mut scan.laws[first..] {
         law.draft = draft(law.loc.line);
@@ -206,11 +234,11 @@ pub fn parse_note_text(path: &Path, text: &str, scan: &mut Scan) {
         }
     }
     // § end pxmeee9ra.b
-    // § q3ckz9sm8.e@ds4xf
+    // § q3ckz9sm8.e@fct0e
     for law in &mut scan.laws[first..] {
         let marks = marked.get(&law.loc.line).copied().unwrap_or_default();
         law.public = marks.public;
-        // § q3ckz9sm8.f@8th8x
+        // § q3ckz9sm8.f@9jg3v
         if marks.misordered {
             scan.form_errors.push(FormError {
                 loc: law.loc.clone(),
@@ -232,9 +260,10 @@ pub fn parse_note_text(path: &Path, text: &str, scan: &mut Scan) {
 static HEAD_MARKS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\s*(?:\*\*)?\s*)§(!\?|\?!|!|\?)").expect("head marks regex"));
 
-/// A clause item whose letter token reads `(x)?` or `(+)?`.
-static DRAFT_CLAUSE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(\s*- \((?:[a-z]+|\+)\))\?(\s|$)").expect("draft clause regex"));
+/// A clause item, or a table row's first cell, whose letter token reads `(x)?` or `(+)?`.
+static DRAFT_CLAUSE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\s*(?:- |\|\s*)\((?:[a-z]+|\+)\))\?(\s|$)").expect("draft clause regex")
+});
 
 /// The marks of a law head or a clause item: a draft `?`, a public `!`, and whether a head
 /// writes them in the order `§?!`.
@@ -248,7 +277,7 @@ pub(crate) struct Marks {
 /// `line` without the marks of its law head or of its clause item, and those marks, or `None`
 /// when it writes none: a `?` or a `!` anywhere else is text.
 pub(crate) fn unmark(line: &str) -> Option<(String, Marks)> {
-    // § pxmeee9ra.a@d3m19
+    // § pxmeee9ra.g@3d0cr
     if let Some(caps) = HEAD_MARKS_RE.captures(line) {
         let plain = format!("{}§{}", &caps[1], &line[caps.get(0)?.end()..]);
         let marks = Marks {
@@ -273,11 +302,15 @@ pub(crate) fn unmark(line: &str) -> Option<(String, Marks)> {
 /// `line`, a law head or a clause item written without marks, with `marks`, a head's in the
 /// order `§!?`.
 pub(crate) fn remark(line: &str, marks: Marks) -> String {
-    if letter_token(line).is_some() {
+    // § pxmeee9ra.g@37rag
+    if letter_token(line).is_some() || table_letter(line).is_some() || opens_plus(line) {
         return match marks.draft {
             true => line.replacen(')', ")?", 1),
             false => line.to_string(),
         };
+    }
+    if declare_ids(line).is_empty() {
+        return line.to_string();
     }
     let sign = match (marks.public, marks.draft) {
         (true, true) => "§!?",
@@ -286,6 +319,14 @@ pub(crate) fn remark(line: &str, marks: Marks) -> String {
         (false, false) => return line.to_string(),
     };
     line.replacen('§', sign, 1)
+}
+
+/// A clause item or a table row's first cell that opens with the provisional letter `(+)`.
+fn opens_plus(line: &str) -> bool {
+    let t = line.trim_start();
+    t.strip_prefix("- ")
+        .or_else(|| t.strip_prefix('|').map(str::trim_start))
+        .is_some_and(|rest| rest.starts_with("(+)"))
 }
 
 /// `line` without the `?` that makes its law head or its clause item a draft, its `!` kept, or
@@ -325,7 +366,7 @@ pub(crate) fn plain_heads(patch: &str) -> String {
 
 /// A decision note reads the same without the CLI, so it hides nothing in an HTML comment.
 fn reject_html_comments(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
-    // § jhee7aqvb.a@w0md1
+    // § jhee7aqvb.a@37rtx
     for (idx, line) in lines.iter().enumerate() {
         if fence[idx] || !mask_inline_code(line).contains("<!--") {
             continue;
@@ -343,7 +384,7 @@ fn reject_html_comments(path: &Path, lines: &[&str], fence: &[bool], scan: &mut 
 /// A struck clause, a tombstone or an alias anchor that no law of the note holds can only be
 /// what a deletion left behind.
 fn reject_leftovers(path: &Path, lines: &[&str], fence: &[bool], first: usize, scan: &mut Scan) {
-    // § vw7bmw3s3.f@13yyt
+    // § wt9yvd3gw.e@wkm1r
     let mut held = HashSet::new();
     for law in &scan.laws[first..] {
         held.extend(law.loc.line..=law.end);
@@ -368,13 +409,14 @@ fn reject_leftovers(path: &Path, lines: &[&str], fence: &[bool], first: usize, s
         let item = letter_token(line);
         let retired = item
             .as_ref()
+            .or(table_letter(line).as_ref())
             .is_some_and(|(_, rest)| is_struck(line) || is_tombstone(rest));
         let message = if retired {
             "a struck clause or a tombstone that no law holds: delete the leftover of the removed law"
         } else if !hash::aliases_in(line).is_empty() {
             "an alias anchor outside a law head: delete the leftover of the removed law"
         } else if item.is_some() {
-            // § wqhsnrn8a.d@vs6nh
+            // § wqhsnrn8a.d@gztpx
             "a clause item that attaches to no law: no head opens its section above it. Move it under the head of its law, or drop its letter"
         } else {
             continue;
@@ -394,7 +436,7 @@ fn reject_leftovers(path: &Path, lines: &[&str], fence: &[bool], first: usize, s
 /// run, and a run of the same character at least as long with only whitespace after closes it.
 /// A fence that never closes runs to the end.
 pub fn fence_mask(lines: &[&str]) -> Vec<bool> {
-    // § xs2e8kj86.a@a2g52
+    // § xs2e8kj86.a@aq74x
     let mut out = vec![false; lines.len()];
     let mut open: Option<(char, usize)> = None;
     for (i, line) in lines.iter().enumerate() {
@@ -425,7 +467,7 @@ pub fn fence_mask(lines: &[&str]) -> Vec<bool> {
 }
 
 fn extract_laws(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
-    // § q3ckz9sm8.b@m6s1w
+    // § q3ckz9sm8.b@4aaam
     let bounds = section_bounds(lines.len(), &section_headings(lines, fence));
     for (start, end) in bounds {
         let mut marks = Vec::new();
@@ -433,12 +475,12 @@ fn extract_laws(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
             if fence[i] {
                 continue;
             }
-            if adopt(path, lines[i], i, scan) {
+            if adopt(path, lines, fence, i, scan) {
                 continue;
             }
             reject_stray_sign(path, lines[i], i, scan);
             let ids = declare_ids(lines[i]);
-            // § n71fgy5xw@f2804
+            // § n71fgy5xw@fkkh3
             if ids.is_empty() && line_opens_with_sign(lines[i]) {
                 scan.form_errors.push(FormError {
                     loc: Location {
@@ -451,7 +493,7 @@ fn extract_laws(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
             // § end n71fgy5xw
             for id in ids {
                 if !hash::is_provisional_id(&id) && !hash::is_crockford_id(&id) {
-                    // § n71fgy5xw@2660h
+                    // § n71fgy5xw@khjz2
                     scan.form_errors.push(FormError {
                         loc: Location {
                             path: path.to_path_buf(),
@@ -488,7 +530,7 @@ fn extract_laws(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
 /// A single letter written after a later one reads as an insertion that took a single letter,
 /// where an insertion between two letters takes a compound. Moving the line changes no letter.
 fn lint_letter_order(law: &Law, lints: &mut Vec<crate::model::Lint>) {
-    // § wqhsnrn8a.b@8bx0p
+    // § wqhsnrn8a.b@mejde
     let mut last: Option<&str> = None;
     for clause in &law.clauses {
         let Some(letter) = clause.letter.as_deref().filter(|l| l.len() == 1) else {
@@ -501,6 +543,7 @@ fn lint_letter_order(law: &Law, lints: &mut Vec<crate::model::Lint>) {
                     "clause ({letter}) of § {} is written after ({prev}): an insertion between two letters takes a compound letter. Move it above ({prev}), or write it as a compound under the letter it narrows",
                     law.id
                 ),
+                gap: None,
             }),
             _ => last = Some(letter),
         }
@@ -510,7 +553,7 @@ fn lint_letter_order(law: &Law, lints: &mut Vec<crate::model::Lint>) {
 /// A clause line carries no id, so git cannot find a deleted letter the way it finds an id: the
 /// tombstone is the only reservation `check` can read in the tree alone.
 fn lint_letter_gap(law: &Law, lints: &mut Vec<crate::model::Lint>) {
-    // § s6aqqwvmc.a@nyx19
+    // § p3d0xmb3t.a@njy2c
     let singles: Vec<(char, &Clause)> = law
         .clauses
         .iter()
@@ -531,6 +574,7 @@ fn lint_letter_gap(law: &Law, lints: &mut Vec<crate::model::Lint>) {
                 "§ {} writes ({last}) and not ({gap}): a retired letter stays in the tree while its law does. Write ({gap}) back struck or as the tombstone `- ({gap}) **Retired.**`, so no clause takes it again",
                 law.id
             ),
+            gap: Some((law.id.clone(), gap.to_string())),
         });
     }
 }
@@ -577,7 +621,7 @@ fn infer_law(
     section_end: usize,
     errors: &mut Vec<FormError>,
 ) -> Result<Law, FormError> {
-    // § p9e62dtvr@gx2st
+    // § sh08cg85f.a@4ft7f
     let raw = lines[carry_idx];
     let loc_err = || Location {
         path: path.to_path_buf(),
@@ -587,7 +631,7 @@ fn infer_law(
         loc: loc_err(),
         message: "§ has no determinable carrying block".to_string(),
     })?;
-    // § wqhsnrn8a.g@ba67a
+    // § wqhsnrn8a.g@4jtkv
     if letter_token(raw).is_some() {
         errors.push(FormError {
             loc: loc_err(),
@@ -613,7 +657,7 @@ fn infer_law(
     for j in carry_idx + 1..section_end {
         let raw = lines[j];
         if fence[j] {
-            // § wqhsnrn8a.e@dpqjz
+            // § wqhsnrn8a.e@evj6z
             acc.attach(&owner, j, raw);
             prev_blank = false;
             continue;
@@ -640,12 +684,13 @@ fn infer_law(
             let rows_letter = *table_rows_letter.get_or_insert(matches!(owner, Owner::Head));
             let lettered = if rows_letter { table_letter(raw) } else { None };
             prev_blank = false;
+            // § one pxb8k3rpp.a@hk5w1
             if rows_letter && provisional_letter(raw.trim_start().trim_start_matches('|')) {
-                // § fxas3vhge.e@pppez
+                // § fxas3vhge.e@cjbtk
                 errors.push(err_at(j, unlettered(id)));
             }
             let Some((letter, rest)) = lettered else {
-                // § wqhsnrn8a.f@wphs7
+                // § wqhsnrn8a.f@8epjg
                 if rows_letter
                     && matches!(owner, Owner::Head)
                     && !provisional_letter(raw.trim_start().trim_start_matches('|'))
@@ -656,7 +701,7 @@ fn infer_law(
                 continue;
             };
             if let Some(parent) = parent_letter(&letter).filter(|p| !seen.contains(*p)) {
-                // § wqhsnrn8a.b@x82th
+                // § wqhsnrn8a.b@c955z
                 errors.push(err_at(
                     j,
                     format!(
@@ -667,7 +712,7 @@ fn infer_law(
                 continue;
             }
             if !seen.insert(letter.clone()) {
-                // § wqhsnrn8a.c@15hh8
+                // § wqhsnrn8a.c@5ptjn
                 errors.push(err_at(
                     j,
                     format!("duplicate clause letter ({letter}) for § {id}"),
@@ -689,7 +734,7 @@ fn infer_law(
         if let Some((letter, rest)) = letter_token(raw) {
             prev_blank = false;
             if let Some(parent) = parent_letter(&letter) {
-                // § wqhsnrn8a.b@g84dn
+                // § wqhsnrn8a.b@0cn3z
                 if !seen.contains(parent) {
                     errors.push(err_at(
                         j,
@@ -700,7 +745,7 @@ fn infer_law(
                 }
             }
             if !seen.insert(letter.clone()) {
-                // § wqhsnrn8a.c@zkz85
+                // § wqhsnrn8a.c@ewrhg
                 errors.push(err_at(
                     j,
                     format!("duplicate clause letter ({letter}) for § {id}"),
@@ -713,15 +758,16 @@ fn infer_law(
             clauses.push(new_clause(path, j, letter, rest, raw));
             continue;
         }
+        // § one pxb8k3rpp.a@hf1ks
         if split_indent(raw)
             .1
             .strip_prefix("- ")
             .is_some_and(provisional_letter)
         {
-            // § fxas3vhge.e@34dkd
+            // § fxas3vhge.e@f8zma
             errors.push(err_at(j, unlettered(id)));
         }
-        // § wqhsnrn8a.d@7ztse
+        // § wqhsnrn8a.d@ed5mg
         if let Some(letter) = stray_letter(raw) {
             errors.push(err_at(
                 j,
@@ -729,7 +775,7 @@ fn infer_law(
             ));
         }
         // § end wqhsnrn8a.d
-        // § wqhsnrn8a.a@r1btz
+        // § wqhsnrn8a.a@vzjff
         let continues = !prev_blank || split_indent(raw).0 >= 2;
         prev_blank = false;
         if !continues {
@@ -755,7 +801,7 @@ fn infer_law(
         al.end = end + 1;
     }
     let mut law_name = strip_letter_token(&carry_text);
-    // § one fxas3vhge@r7k84
+    // § one fxas3vhge@0fktj
     if let Some(name) = id.strip_prefix('+') {
         let head =
             Regex::new(&format!(r"^§\s*\+{}\s*", regex::escape(name))).expect("head name regex");
@@ -825,7 +871,7 @@ impl Attached {
 }
 
 fn new_clause(path: &Path, j: usize, letter: String, rest: &str, raw: &str) -> Clause {
-    // § p9e62dtvr.b@25631
+    // § pxb8k3rpp.d@k3ns7
     Clause {
         stable_id: None,
         letter: Some(letter),
@@ -862,7 +908,7 @@ pub fn names_provisional_letter(message: &str) -> bool {
 
 /// A table row whose first cell opens with a letter token: `| (a) text | ... |`.
 fn table_letter(raw: &str) -> Option<(String, &str)> {
-    // § wqhsnrn8a.f@f61b1
+    // § wqhsnrn8a.f@vyr8h
     let cell = raw.trim_start().strip_prefix('|')?.trim_start();
     let caps = LETTER_RE.captures(cell)?;
     let letter = caps.get(1)?.as_str().to_string();
@@ -884,13 +930,13 @@ fn strip_letter_token(s: &str) -> String {
 }
 
 fn carrying_block(raw: &str) -> Option<(String, usize, bool)> {
-    // § q3ckz9sm8.d@296st
-    // § q3ckz9sm8.c@250v0
+    // § q3ckz9sm8.d@8z29m
+    // § q3ckz9sm8.c@3vs7e
     if parse_heading(raw).is_some() || parse_bullet(raw).is_some() {
         return None;
     }
     // § end q3ckz9sm8.c
-    // § q3ckz9sm8.b@kzj5r
+    // § q3ckz9sm8.b@35cmq
     if !line_opens_with_sign(raw) {
         return None;
     }
@@ -906,7 +952,7 @@ fn line_opens_with_sign(line: &str) -> bool {
 }
 
 fn extract_pointers(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
-    // § nth5nbchz.a@wqxyv
+    // § nth5nbchz.a@7r8hm
     for (idx, line) in lines.iter().enumerate() {
         if fence[idx] {
             continue;
@@ -930,7 +976,7 @@ fn extract_pointers(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan
 }
 
 fn extract_markers(path: &Path, text: &str, scan: &mut Scan) {
-    // § p9e62dtvr.c@x4t0a
+    // § v28tpyq3p.b@84gn7
     let fenced = crate::span::unmarked_lines(path, text, None);
     for (idx, line) in text.lines().enumerate() {
         if fenced[idx] {
@@ -954,7 +1000,7 @@ fn extract_markers(path: &Path, text: &str, scan: &mut Scan) {
 
 /// Sets in `mask` the lines of the `<silcrow>` block when `path` is an `AGENTS.md`.
 fn mask_agents_block(path: &Path, text: &str, mask: &mut [bool]) {
-    // § yymjgaqr0.e@rgcmj
+    // § yymjgaqr0.e@zvwpb
     if path.file_name().and_then(|n| n.to_str()) != Some("AGENTS.md") {
         return;
     }
@@ -967,54 +1013,158 @@ fn mask_agents_block(path: &Path, text: &str, mask: &mut [bool]) {
 }
 
 pub(crate) fn extract_mentions(path: &Path, text: &str, scan: &mut Scan) {
-    // § mwneg21bd.c@bdfd3
+    // § mwneg21bd.c@vx4w6
     let lines: Vec<&str> = text.lines().collect();
     let mut fence = marker::fenced_lines(true, text);
     mask_agents_block(path, text, &mut fence);
     let mdx = marker::Dialect::of(path) == marker::Dialect::Mdx;
+    // § a74wk4ecd.d@z571k
+    // A strike reads as one only in Markdown and MDX, where `accept` writes it.
+    let strikes = marker::Dialect::of(path).is_markdown();
+    // § end a74wk4ecd.d
     for (idx, line) in lines.iter().enumerate() {
-        // § szrkbrw70.b@apxdz
+        // § szrkbrw70.c@qya57
         let pointer = marker::is_pointer_line(line);
         let opened = line.trim_start();
         let comment = opened.starts_with("<!--") || (mdx && opened.starts_with("{/*"));
         if fence[idx] || !line.contains('§') || (pointer && comment) {
             continue;
         }
-        let unquoted = mask_inline_code(line);
-        for caps in QUALIFIED_RE.captures_iter(&unquoted) {
-            let id = hash::normalise_id(&caps[2]);
-            scan.mentions.push(Pointer {
+        for found in line_mentions(line) {
+            let mention = Pointer {
                 kind: PointerKind::Cite,
-                project: Some(caps[1].to_string()),
-                name: id.clone(),
-                target: pointer_target(id, caps.get(3).map(|m| m.as_str().to_string())),
+                project: found.project,
+                name: found.id.clone(),
+                target: pointer_target(found.id, found.letter),
                 loc: Location {
                     path: path.to_path_buf(),
                     line: idx + 1,
                 },
-            });
-        }
-        let prose = mask_re(&unquoted, &QUALIFIED_RE);
-        for caps in MENTION_RE.captures_iter(&prose) {
-            let id = hash::normalise_id(&caps[1]);
-            scan.mentions.push(Pointer {
-                kind: PointerKind::Cite,
-                project: None,
-                name: id.clone(),
-                target: pointer_target(id, caps.get(2).map(|m| m.as_str().to_string())),
-                loc: Location {
-                    path: path.to_path_buf(),
-                    line: idx + 1,
-                },
-            });
+            };
+            match found.struck && strikes {
+                true => scan.struck_mentions.push(mention),
+                false => scan.mentions.push(mention),
+            }
         }
     }
+}
+
+/// A mention found on a line: its byte span, its address, and whether a strike encloses it.
+struct LineMention {
+    start: usize,
+    end: usize,
+    project: Option<String>,
+    id: String,
+    letter: Option<String>,
+    struck: bool,
+}
+
+/// The mentions of a prose line, qualified ones first, outside inline code. A mention a `~~`
+/// pair encloses is struck: it names what the text retired.
+fn line_mentions(line: &str) -> Vec<LineMention> {
+    // § tavfa9ps9.c@19b4w
+    let unquoted = mask_inline_code(line);
+    let marks: Vec<usize> = unquoted.match_indices("~~").map(|(at, _)| at).collect();
+    let struck = |start: usize, end: usize| {
+        marks
+            .chunks(2)
+            .any(|pair| pair.len() == 2 && pair[0] < start && end <= pair[1])
+    };
+    let mut out = Vec::new();
+    for caps in QUALIFIED_RE.captures_iter(&unquoted) {
+        let m = caps.get(0).expect("whole match");
+        out.push(LineMention {
+            start: m.start(),
+            end: m.end(),
+            project: Some(caps[1].to_string()),
+            id: hash::normalise_id(&caps[2]),
+            letter: caps.get(3).map(|l| l.as_str().to_string()),
+            struck: struck(m.start(), m.end()),
+        });
+    }
+    let prose = mask_re(&unquoted, &QUALIFIED_RE);
+    for caps in MENTION_RE.captures_iter(&prose) {
+        let m = caps.get(0).expect("whole match");
+        out.push(LineMention {
+            start: m.start(),
+            end: m.end(),
+            project: None,
+            id: hash::normalise_id(&caps[1]),
+            letter: caps.get(2).map(|l| l.as_str().to_string()),
+            struck: struck(m.start(), m.end()),
+        });
+    }
+    // § end tavfa9ps9.c
+    out
+}
+
+/// `line` with each mention that `names` picks, by its project, id and letter, struck in place,
+/// or `None` when it holds none.
+pub(crate) fn strike_mentions(
+    line: &str,
+    names: impl Fn(Option<&str>, &str, Option<&str>) -> bool,
+) -> Option<String> {
+    let mut spans: Vec<(usize, usize)> = line_mentions(line)
+        .into_iter()
+        .filter(|m| !m.struck && names(m.project.as_deref(), &m.id, m.letter.as_deref()))
+        .map(|m| (m.start, m.end))
+        .collect();
+    if spans.is_empty() {
+        return None;
+    }
+    spans.sort();
+    let mut out = line.to_string();
+    for (start, end) in spans.into_iter().rev() {
+        out.insert_str(end, "~~");
+        out.insert_str(start, "~~");
+    }
+    Some(out)
+}
+
+/// `line` without each struck run, `~~` to `~~`, that holds a mention `names` picks, or `None`
+/// when it holds none. A line left with no word is `Some("")`.
+pub(crate) fn drop_struck_mentions(
+    line: &str,
+    names: impl Fn(Option<&str>, &str, Option<&str>) -> bool,
+) -> Option<String> {
+    let unquoted = mask_inline_code(line);
+    let marks: Vec<usize> = unquoted.match_indices("~~").map(|(at, _)| at).collect();
+    let mut runs: Vec<(usize, usize)> = line_mentions(line)
+        .into_iter()
+        .filter(|m| m.struck && names(m.project.as_deref(), &m.id, m.letter.as_deref()))
+        .filter_map(|m| {
+            marks
+                .chunks(2)
+                .find(|pair| pair.len() == 2 && pair[0] < m.start && m.end <= pair[1])
+                .map(|pair| (pair[0], pair[1] + 2))
+        })
+        .collect();
+    if runs.is_empty() {
+        return None;
+    }
+    runs.sort();
+    runs.dedup();
+    let mut out = line.to_string();
+    for (start, end) in runs.into_iter().rev() {
+        // The space before a run goes with it, so no double space is left behind.
+        let start = match out[..start].ends_with(' ')
+            && out[end..].starts_with([' ', '.', ',', ';', ':', ')'])
+        {
+            true => start - 1,
+            false => start,
+        };
+        out.replace_range(start..end, "");
+    }
+    if !out.chars().any(char::is_alphanumeric) {
+        out.clear();
+    }
+    Some(out)
 }
 
 /// `text` with every marker, end and mention id, and every digest, in canonical form: what
 /// `fix` writes for a pointer read through case or a Crockford homoglyph.
 pub fn canonical_pointers(markdown: bool, text: &str) -> String {
-    // § n71fgy5xw.b@jgtx7
+    // § n71fgy5xw.b@gps48
     let fenced = marker::fenced_lines(markdown, text);
     let mut out = String::with_capacity(text.len());
     for (idx, line) in text.split_inclusive('\n').enumerate() {
@@ -1047,7 +1197,7 @@ fn pointer_target(id: String, letter: Option<String>) -> Target {
 }
 
 fn anchor_target(url: &str) -> Option<(String, Option<String>)> {
-    // § h36xkjqaa.b@595c1
+    // § h36xkjqaa.b@6zvws
     let c = ANCHOR_RE.captures(url)?;
     Some((c[1].to_string(), c.get(2).map(|m| m.as_str().to_string())))
 }
@@ -1055,7 +1205,7 @@ fn anchor_target(url: &str) -> Option<(String, Option<String>)> {
 /// The fragment names the law. The letter of a clause is in the link text, `[id.c](note#id)`,
 /// since a note has no anchor per letter. A link text `<projectpath>:<id>` names the project.
 fn cite_target(text: &str, url: &str) -> Option<(Option<String>, String, Option<String>)> {
-    // § nth5nbchz.a@t0a36
+    // § nth5nbchz.a@10sny
     let (id, letter) = anchor_target(url)?;
     let (project, text) = match CITE_TEXT_RE.captures(text.trim()) {
         Some(caps) if caps[2].starts_with(id.as_str()) => (
@@ -1076,7 +1226,7 @@ fn cite_target(text: &str, url: &str) -> Option<(Option<String>, String, Option<
 }
 
 fn declare_ids(line: &str) -> Vec<String> {
-    // § q3ckz9sm8.b@d815v
+    // § q3ckz9sm8.b@cjyfn
     if !line_opens_with_sign(line) {
         return Vec::new();
     }
@@ -1085,7 +1235,7 @@ fn declare_ids(line: &str) -> Vec<String> {
         .captures_iter(&searchable)
         .filter_map(|c| capture_id(&c))
         .collect();
-    // § fxas3vhge.a@efh5h
+    // § fxas3vhge.a@5aqe5
     for caps in PROVISIONAL_DECLARE_RE.captures_iter(&searchable) {
         ids.push(format!("+{}", &caps[1]));
     }
@@ -1100,8 +1250,9 @@ fn mask_non_declare(line: &str) -> String {
 }
 
 /// A paragraph that opens with a qualified marker adopts and declares nothing.
-fn adopt(path: &Path, line: &str, idx: usize, scan: &mut Scan) -> bool {
-    // § v8b14v6pn.a@74g8e
+fn adopt(path: &Path, lines: &[&str], fence: &[bool], idx: usize, scan: &mut Scan) -> bool {
+    // § v8b14v6pn.a@vzvtc
+    let line = lines[idx];
     if !QUALIFIED_OPEN_RE.is_match(line) {
         return false;
     }
@@ -1115,6 +1266,7 @@ fn adopt(path: &Path, line: &str, idx: usize, scan: &mut Scan) -> bool {
             id: caps[2].to_string(),
             letter: caps.get(3).map(|m| m.as_str().to_string()),
             loc,
+            end: adoption_end(lines, fence, idx),
         }),
         None => scan.form_errors.push(FormError {
             loc,
@@ -1124,8 +1276,28 @@ fn adopt(path: &Path, line: &str, idx: usize, scan: &mut Scan) -> bool {
     true
 }
 
+/// The 1-based last line of the body of the adoption at `idx`: each list, table, fence or
+/// indented line below it, across blank lines, up to a heading, a head or a prose paragraph.
+fn adoption_end(lines: &[&str], fence: &[bool], idx: usize) -> usize {
+    let mut end = idx;
+    for (j, raw) in lines.iter().enumerate().skip(idx + 1) {
+        let body = fence[j]
+            || split_indent(raw).0 >= 2
+            || raw.trim_start().starts_with('|')
+            || parse_bullet(raw).is_some();
+        if raw.trim().is_empty() {
+            continue;
+        }
+        if !body || parse_heading(raw).is_some() || line_opens_with_sign(raw) {
+            break;
+        }
+        end = j;
+    }
+    end + 1
+}
+
 fn reject_stray_sign(path: &Path, line: &str, idx: usize, scan: &mut Scan) {
-    // § q3ckz9sm8.b@53s42
+    // § q3ckz9sm8.b@7jg6d
     if line_opens_with_sign(line) {
         return;
     }
@@ -1143,7 +1315,7 @@ fn reject_stray_sign(path: &Path, line: &str, idx: usize, scan: &mut Scan) {
         });
         return;
     }
-    // § q3ckz9sm8.c@xbqae
+    // § q3ckz9sm8.c@rffq9
     if parse_heading(line).is_some() && searchable.contains('§') {
         scan.form_errors.push(FormError {
             loc: Location {
@@ -1157,7 +1329,7 @@ fn reject_stray_sign(path: &Path, line: &str, idx: usize, scan: &mut Scan) {
 }
 
 pub(crate) fn rewrite_parse_form(body: &str) -> String {
-    // § dvd9ggj68@4nhws
+    // § dvd9ggj68@04cy6
     let lines: Vec<&str> = body.lines().collect();
     let fence = fence_mask(&lines);
     let mut out = Vec::with_capacity(lines.len().saturating_mul(2));
@@ -1167,7 +1339,7 @@ pub(crate) fn rewrite_parse_form(body: &str) -> String {
             continue;
         }
         let (plain, marks) = unmark(line).unwrap_or_else(|| (line.to_string(), Marks::default()));
-        // § wqhsnrn8a.g@dxym8
+        // § wqhsnrn8a.g@h5yfh
         let next = rewrite_clause_indent(&rewrite_carrying_bold(&plain));
         if letter_token(&next).is_some() {
             if let Some(prev) = out.last() {
@@ -1187,7 +1359,7 @@ pub(crate) fn rewrite_parse_form(body: &str) -> String {
 }
 
 fn rewrite_carrying_bold(line: &str) -> String {
-    // § q3ckz9sm8.a@28ygx
+    // § q3ckz9sm8.a@cpb3h
     if !line_opens_with_sign(line) || carrying_block(line).is_none() {
         return line.to_string();
     }
@@ -1217,7 +1389,7 @@ fn paragraph_carrying_is_bold(raw: &str) -> bool {
 }
 
 fn lint_duplicate_ids(scan: &mut Scan) {
-    // § cmx8g7zp2.d@yyxed
+    // § cmx8g7zp2.d@3p8kf
     let mut anchors: HashMap<&str, &Law> = HashMap::new();
     let mut taken = Vec::new();
     for law in &scan.laws {
@@ -1254,10 +1426,10 @@ fn lint_duplicate_ids(scan: &mut Scan) {
         }
     }
     scan.form_errors.extend(taken);
-    // § cmx8g7zp2.a@mqzk6
+    // § cmx8g7zp2.a@mv941
     let mut first: HashMap<String, Location> = HashMap::new();
     for law in &scan.laws {
-        // § fxas3vhge.a@12fac
+        // § fxas3vhge.a@tbkaa
         if hash::is_provisional_id(&law.id) {
             continue;
         }
@@ -1293,11 +1465,25 @@ fn mask_re(text: &str, re: &Regex) -> String {
 /// the id canonicalisation reads it, so a double-backtick span may hold a single backtick. An
 /// unclosed run is prose.
 pub(crate) fn mask_inline_code(line: &str) -> String {
-    // § nth5nbchz.c@73dyq
+    let mut out = String::with_capacity(line.len());
+    let mut prose = 0;
+    for span in code_spans(line) {
+        out.push_str(&line[prose..span.start]);
+        out.push_str(&" ".repeat(span.len()));
+        prose = span.end;
+    }
+    out.push_str(&line[prose..]);
+    out
+}
+
+/// The byte range of each code span of `line`, its backticks included, as `mask_inline_code`
+/// blanks them.
+pub(crate) fn code_spans(line: &str) -> Vec<std::ops::Range<usize>> {
+    // § nth5nbchz.c@9rbep
     let bytes = line.as_bytes();
     let run = |at: usize| bytes[at..].iter().take_while(|&&b| b == b'`').count();
-    let mut out = String::with_capacity(line.len());
-    let (mut prose, mut i) = (0, 0);
+    let mut spans = Vec::new();
+    let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != b'`' {
             i += 1;
@@ -1321,16 +1507,13 @@ pub(crate) fn mask_inline_code(line: &str) -> String {
         };
         match close {
             Some(end) => {
-                out.push_str(&line[prose..i]);
-                out.push_str(&" ".repeat(end - i));
-                prose = end;
+                spans.push(i..end);
                 i = end;
             }
             None => i += open,
         }
     }
-    out.push_str(&line[prose..]);
-    out
+    spans
 }
 
 fn capture_id(caps: &regex::Captures) -> Option<String> {
@@ -1364,7 +1547,7 @@ fn parse_bullet(line: &str) -> Option<(usize, &str)> {
 }
 
 fn letter_token(line: &str) -> Option<(String, &str)> {
-    // § wqhsnrn8a.a@rekxf
+    // § wqhsnrn8a.a@rn14b
     let body = split_indent(line).1.strip_prefix("- ")?;
     let caps = LETTER_RE.captures(body)?;
     let letter = caps.get(1)?.as_str().to_string();
@@ -1394,7 +1577,15 @@ fn split_indent(line: &str) -> (usize, &str) {
 fn clean_body(s: &str) -> String {
     let unaliased = hash::strip_aliases(s);
     let stripped = SIGN_RE.replace_all(&unaliased, "");
-    let collapsed = collapse_ws(&stripped.replace("~~", ""));
+    let mut unstruck = String::with_capacity(stripped.len());
+    let mut prose = 0;
+    for span in code_spans(&stripped) {
+        unstruck.push_str(&stripped[prose..span.start].replace("~~", ""));
+        unstruck.push_str(&stripped[span.clone()]);
+        prose = span.end;
+    }
+    unstruck.push_str(&stripped[prose..].replace("~~", ""));
+    let collapsed = collapse_ws(&unstruck);
     let trimmed = collapsed.trim_matches(|c: char| c == '*' || c == '_');
     tidy_punct(&collapse_ws(trimmed))
 }
@@ -1415,14 +1606,28 @@ fn has_carrying_text(text: &str) -> bool {
     text.chars().any(|c| c.is_alphanumeric())
 }
 
-/// `(x) **Retired.**` is the burned letter on the default branch.
+/// `(x) **Retired.**` is the burned letter on the default branch, and a row clause writes it in its
+/// first cell with every other cell empty.
 fn is_tombstone(body: &str) -> bool {
-    // § mstqr8xqs.b@rjyaq
-    body.trim() == "**Retired.**"
+    // § wqhsnrn8a.i@s1rsp
+    body.trim()
+        .strip_prefix("**Retired.**")
+        .is_some_and(|cells| cells.chars().all(|c| c == '|' || c.is_whitespace()))
+}
+
+/// A parsed clause that is a tombstone, as a list item or as a row.
+pub(crate) fn is_tombstone_clause(clause: &Clause) -> bool {
+    clause.struck && (clause.text == "Retired." || is_tombstone_line(&clause.text))
+}
+
+/// A clause line that is a tombstone, `- (x) **Retired.**`.
+pub(crate) fn is_tombstone_line(line: &str) -> bool {
+    line.split_once(')')
+        .is_some_and(|(_, rest)| is_tombstone(rest))
 }
 
 fn is_struck(s: &str) -> bool {
-    // § zrj8yeg6g.a@wg2qq
+    // § zrj8yeg6g.a@zyeg1
     mask_inline_code(s).contains("~~")
 }
 
@@ -1450,19 +1655,8 @@ pub(crate) fn demark_head(line: &str) -> String {
 /// A note line with each cite link replaced by its text, outside inline code, as
 /// `extract_pointers` reads them.
 pub(crate) fn uncite(line: &str) -> String {
-    // Masked byte for byte, unlike `mask_inline_code`, so a match offset is an offset of `line`.
-    let mut masked = String::with_capacity(line.len());
-    let mut in_code = false;
-    for c in line.chars() {
-        if c == '`' {
-            in_code = !in_code;
-        }
-        if in_code || c == '`' {
-            masked.extend(std::iter::repeat_n(' ', c.len_utf8()));
-        } else {
-            masked.push(c);
-        }
-    }
+    // Masked byte for byte, so a match offset is an offset of `line`.
+    let masked = mask_inline_code(line);
     let mut spans: Vec<(usize, usize, String)> = Vec::new();
     for m in MD_LINK_RE.find_iter(&masked) {
         let Some(caps) = MD_LINK_RE.captures(&line[m.start()..m.end()]) else {
@@ -1518,6 +1712,29 @@ pub(crate) fn display_path(path: &Path, root: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_strike_pair_inside_a_code_span_is_text() {
+        assert_eq!(
+            clean_body("a mention a `~~` pair encloses, ~~struck~~"),
+            "a mention a `~~` pair encloses, struck"
+        );
+    }
+
+    #[test]
+    fn a_struck_mention_goes_with_its_struck_run() {
+        let names = |_: Option<&str>, id: &str, _: Option<&str>| id == "bca0crzqy";
+        assert_eq!(
+            drop_struck_mentions("Currency: ~~§ bca0crzqy~~.", names).as_deref(),
+            Some("Currency:.")
+        );
+        assert_eq!(
+            drop_struck_mentions("- ~~§ bca0crzqy~~", names).as_deref(),
+            Some("")
+        );
+        assert_eq!(drop_struck_mentions("Live § bca0crzqy.", names), None);
+        assert_eq!(drop_struck_mentions("~~§ abcdefgh1~~ stays", names), None);
+    }
 
     #[test]
     fn a_decision_note_with_an_html_comment_is_a_defect() {

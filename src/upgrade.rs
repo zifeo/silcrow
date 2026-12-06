@@ -1,3 +1,6 @@
+//! The self-upgrade, which starts the installed binary to read its version.
+#![allow(clippy::disallowed_methods)]
+
 use anyhow::{anyhow, bail, Result};
 use self_update::{
     backends::github::{Update, UpdateBuilder},
@@ -9,7 +12,7 @@ pub const REPO_OWNER: &str = "zifeo";
 pub const REPO_NAME: &str = "silcrow";
 
 pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result<()> {
-    // § g24nqa18j.a@fwwqn
+    // § g24nqa18j.a@avqp1
     refuse_upgrade(dev_build)?;
     let release = release_of(version, yes)?;
     if version.is_none() && release.version() == cargo_crate_version!() {
@@ -44,14 +47,14 @@ pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result
 /// The steps of a scheme change for the workspace around the working directory, when the binary
 /// installed at `exe` hashes with another scheme than a block of it records, or a block records none.
 fn scheme_steps_after(exe: &std::path::Path) -> Result<Option<String>> {
-    // § jc61m72fb.c@cfr84
+    // § a4wspz4b2.c@k2pk1
     let cwd = std::env::current_dir()?;
     scheme_steps_in(&cwd, exe)
 }
 
 fn scheme_steps_in(cwd: &std::path::Path, exe: &std::path::Path) -> Result<Option<String>> {
     // Outside git no project is found, and the walk would read every directory below.
-    let inside = crate::workspace::git(cwd)
+    let inside = crate::git::git(cwd)
         .args(["rev-parse", "--is-inside-work-tree"])
         .output()
         .is_ok_and(|out| out.status.success());
@@ -96,13 +99,13 @@ fn scheme_steps_in(cwd: &std::path::Path, exe: &std::path::Path) -> Result<Optio
 
 /// The hashing scheme a `--version` line names, `None` for a release that names none.
 fn installed_scheme(version: &str) -> Option<crate::scheme::Scheme> {
-    // § jc61m72fb.d@bqcc2
+    // § a4wspz4b2.d@5d1gk
     let (_, scheme) = version.trim().rsplit_once("hashing scheme ")?;
     crate::scheme::Scheme::parse(scheme).ok()
 }
 
 fn refuse_upgrade(dev_build: bool) -> Result<()> {
-    // § g24nqa18j.a@qfecc
+    // § g24nqa18j.a@kwwvc
     if dev_build {
         bail!("a development build is not upgraded. Rebuild it from source with `cargo build`.");
     }
@@ -124,7 +127,7 @@ fn configure(yes: bool) -> UpdateBuilder {
 /// The release `version` names, else the latest one, failing with what is missing when GitHub
 /// holds no such release.
 fn release_of(version: Option<&str>, yes: bool) -> Result<Release> {
-    // § g24nqa18j@22z5j
+    // § g24nqa18j@jp2sz
     let lookup = configure(yes).build()?;
     let found = match version {
         Some(version) => lookup.get_release_version(&format!("v{version}")),
@@ -141,7 +144,7 @@ fn release_of(version: Option<&str>, yes: bool) -> Result<Release> {
 
 /// `e`, or what GitHub lacks when it holds no release by that name.
 fn missing(e: self_update::errors::Error, version: Option<&str>) -> anyhow::Error {
-    // § g24nqa18j.d@9jdbn
+    // § g24nqa18j.d@m98cd
     let gone = e.http_status() == Some(404)
         || matches!(e, self_update::errors::Error::NoReleaseFound { .. });
     match (gone, version) {
@@ -168,7 +171,7 @@ fn binary_asset(assets: &[ReleaseAsset], name: &str) -> Option<ReleaseAsset> {
 /// The update to the release `version`, which installs only the archive `asset` and fails
 /// unless the `.sha256` published beside it matches, as the installer does.
 fn release_source(version: &str, asset: &str, yes: bool) -> Result<Update> {
-    // § g24nqa18j.c@mse50
+    // § g24nqa18j.c@e68ax
     let name = asset.to_string();
     Ok(configure(yes)
         .release_tag(format!("v{version}"))

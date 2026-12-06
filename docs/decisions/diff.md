@@ -28,6 +28,10 @@ A pin that kept its digest can still hide a change: what it reads may have moved
 
 - (i) A law whose context, the prose between its head and its clauses, reads otherwise on the two sides is shown with that context on both sides, as a change of its context.
 
+- (j) A nested project whose `AGENTS.md` git reads as renamed since the point is read as moved: its own `diff` reads the point's side where the point held it, and its laws keep their pairing under the key of its new path.
+
+- (k) A committed range is read from a checkout that holds every project its end holds, and one whose end holds a project the checkout lacks names that project and reads nothing.
+
 ## The comparison point
 
 Git already knows every way to name a revision, and a grammar of its own would only disagree with it, so the arguments of `diff` are the revisions `git diff` takes and nothing else: a token that reads as both a commit and a law id keeps one meaning. A revision is compared with the worktree, so the review covers work not yet committed. A range is two commits, so the worktree has no part in it. A rename reads as a move, so a moved note or code file does not read as a deletion beside a new law.
@@ -41,6 +45,8 @@ Git already knows every way to name a revision, and a grammar of its own would o
 - (c) A renamed file is read at its old path on the comparison side and at its new path on the other, and keeps its laws and its pins.
 
 - (d) `--law <address>`, repeatable, keeps the laws and clauses it names, and an address that no law of either side declares fails.
+
+- (e) Each end of a range names the commit git resolves for it in the repository where the run starts, so `HEAD` and a revision relative to it name the same commits in every spelling of the range.
 
 ## Review by law
 
@@ -104,4 +110,8 @@ A line patch shows a reworded sentence as two whole lines to compare by eye, and
 
 - (h) A place whose code did not change, under a law or clause whose text did not change, is listed in the packet by its path and line alone, with no patch.
 
-- (i) A changed input that more than one place reads, a followed callee or the YAML keys and entries around a span, shows once under shared causes, with each law and pin that reads it and one `accept` per project of exactly their addresses, and each place names it rather than repeat its patch.
+- (i) ~~A changed input that more than one place reads, a followed callee or the YAML keys and entries around a span, shows once under shared causes, with each law and pin that reads it and one `accept` per project of exactly their addresses, and each place names it rather than repeat its patch.~~
+
+- (j) A changed input that more than one place reads, a followed callee or the YAML keys and entries around a span, shows once under shared causes, with each law and pin that reads it and one `accept` of exactly their addresses, and each place names it rather than repeat its patch.
+
+A pin of another project's law whose qualifier a move of that project rewrote shows under the law as each spelling names it, the old address removed and the new one added: the review reads the move as the drift it is ([kv22y3ap6.m](contract.md#kv22y3ap6)).

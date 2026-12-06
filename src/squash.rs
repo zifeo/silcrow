@@ -15,21 +15,78 @@ pub struct SquashPlan {
 }
 
 pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
-    // § n5tk6t1rx.a@hzmqd
-    let base = match ws.base_ref("HEAD^1")? {
-        Some(base) => Some(published::at(root, &base)?),
+    // § m2gcm2ckr.a@v7kw0
+    let point = match crate::base::published(ws)? {
+        Some(at) if ws.on_default_branch()? => Some(at),
+        Some(fork) => Some(ws.held_point(&fork)?),
         None => None,
     };
+    // § m2gcm2ckr.c@h3syn
+    // One predicate on a branch and on the default branch, so the tree is the same whether the
+    // squash ran before the merge or after it, pushed or reviewed: what the first-parent history
+    // of the default branch held active is published, and only `compress` retires it.
+    let active = match &point {
+        Some(point) => published::held_active(root, point)?,
+        None => published::HeldActive::default(),
+    };
+    let published_letters = |law: &Law| {
+        active.law(law).then(|| {
+            std::iter::once(&law.id)
+                .chain(&law.aliases)
+                .flat_map(|id| active.letters.get(id).into_iter().flatten().cloned())
+                .collect()
+        })
+    };
+    // § end m2gcm2ckr.c
     let scan = parse::scan_root(root)?;
-    let edits = removals(&scan, &|law| base.as_ref()?.letters_of(law))?;
+    let key = ws
+        .local()
+        .into_iter()
+        .find(|p| p.dir == root)
+        .map(|p| p.key.clone())
+        .ok_or_else(|| anyhow::anyhow!("{} is no project of the workspace", root.display()))?;
+    let mut others = Vec::new();
+    for other in ws.local().into_iter().filter(|p| p.key != key) {
+        others.push((other.key.clone(), parse::scan_root(&other.dir)?));
+    }
+    let removal = removals(
+        &scan,
+        &Others {
+            key: &key,
+            scans: &others,
+        },
+        &published_letters,
+    )?;
+    let aliases = alias_map(&scan);
     let mut writes = Vec::new();
     let mut actions = Vec::new();
-    for (rel, file_edits) in edits {
-        let original = std::fs::read_to_string(root.join(&rel))?;
-        let next = squash_text(&original, &file_edits);
-        if next != original {
+    let files: BTreeSet<&PathBuf> = removal
+        .edits
+        .keys()
+        .chain(removal.unmention.keys())
+        .collect();
+    for rel in files {
+        let original = crate::side::read_to_string(root.join(rel))?;
+        let mut cut = note_cut(removal.edits.get(rel).unwrap_or(&BTreeSet::new()));
+        // § tavfa9ps9.n@a6wht
+        for &line in removal.unmention.get(rel).into_iter().flatten() {
+            let text = original.lines().nth(line - 1).unwrap_or_default();
+            let names = |project: Option<&str>, id: &str, letter: Option<&str>| {
+                project.is_none_or(|p| p == key) && removal.names(&aliases, id, letter)
+            };
+            match parse::drop_struck_mentions(text, names) {
+                Some(next) if next.is_empty() => cut.line(line),
+                Some(next) => {
+                    cut.rewrites.insert(line, next);
+                }
+                None => {}
+            }
+        }
+        // § end tavfa9ps9.n
+        let next = cut.apply(&original);
+        if crate::write::changes(&original, &next) {
             actions.push(format!("SQUASH {}", rel.display()));
-            writes.push((rel, next));
+            writes.push((rel.clone(), next));
         }
     }
     Ok(SquashPlan {
@@ -38,68 +95,106 @@ pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
     })
 }
 
-type Edits = BTreeMap<PathBuf, BTreeMap<usize, Edit>>;
+/// The lines `squash` deletes in each note.
+type Edits = BTreeMap<PathBuf, BTreeSet<usize>>;
 
-/// The letters the base published for a law, `None` when the base did not publish it.
+/// The letters the default branch held active for a law up to the comparison point, `None` when
+/// it never held the law active.
 type Base<'a> = &'a dyn Fn(&Law) -> Option<BTreeSet<String>>;
 
+/// This project's key and the scans of every other project of the workspace, whose qualified
+/// pointers can name what `squash` erases here.
+struct Others<'a> {
+    key: &'a str,
+    scans: &'a [(String, parse::Scan)],
+}
+
 /// The line edits `squash` makes in each note, or the refusal when a pointer would dangle.
-fn removals(scan: &parse::Scan, published: Base) -> Result<Edits> {
-    // § mstqr8xqs.a@gqjzj
+fn removals(scan: &parse::Scan, others: &Others, published: Base) -> Result<Removal> {
     let mut edits: Edits = BTreeMap::new();
     let mut dropped_laws = BTreeSet::new();
     let mut dropped_keys = BTreeSet::new();
     for law in &scan.laws {
         let base_letters = published(law);
-        if law.struck && base_letters.is_some() {
-            // A struck law the base published stays as it is, its clauses with it.
-            continue;
-        }
-        if law.struck {
+        // § sh08cg85f.j@y4pj7
+        if law.struck && base_letters.is_none() {
             dropped_laws.insert(law.id.clone());
             let file = edits.entry(law.loc.path.clone()).or_default();
-            for line in law.loc.line..=law.end {
-                file.insert(line, Edit::Delete);
-            }
+            file.extend(law.loc.line..=law.end);
         }
+        // § end sh08cg85f.j
         for al in &law.clauses {
             let Some(letter) = &al.letter else {
                 continue;
             };
             let key = format!("{}.{letter}", law.id);
-            // § mstqr8xqs.b@k3kep
-            let edit = if dropped_laws.contains(&law.id) {
-                Edit::Delete
-            } else if !al.struck {
+            let held = base_letters.as_ref().is_some_and(|l| l.contains(letter));
+            // § mstqr8xqs.f@magk8
+            // Under a struck law every clause is retired, and only the base keeps one.
+            if law.struck && held {
                 continue;
-            } else if base_letters.as_ref().is_some_and(|l| l.contains(letter)) {
-                Edit::Tombstone(letter.clone())
-            } else if has_live_compound(law, letter) {
+            }
+            // § end mstqr8xqs.f
+            // § pxb8k3rpp.h@egs56
+            let kept = !law.struck
+                && !dropped_laws.contains(&law.id)
+                && (!al.struck || held || has_live_compound(law, letter));
+            if kept {
                 continue;
-            } else {
-                Edit::Tombstone(letter.clone())
-            };
-            // § end mstqr8xqs.b
+            }
+            // § end pxb8k3rpp.h
+            // § pxb8k3rpp.g@gf2bp
             dropped_keys.insert(key);
             let file = edits.entry(al.loc.path.clone()).or_default();
-            file.insert(al.loc.line, edit);
-            for line in al.loc.line + 1..=al.end {
-                file.insert(line, Edit::Delete);
-            }
+            file.extend(al.loc.line..=al.end);
+            // § end pxb8k3rpp.g
         }
     }
-    let dangling = dangling_pointers(scan, &edits, &dropped_laws, &dropped_keys);
+    let (dangling, unmention) =
+        dangling_pointers(scan, others, &edits, &dropped_laws, &dropped_keys);
+    // § one tavfa9ps9.j@zq0xh
     if !dangling.is_empty() {
         bail!(
-            "squash would leave pointers to removed clauses. Remove them first:\n  {}",
+            "squash would leave pointers to what it erases. Repoint or remove them first:\n  {}",
             dangling.join("\n  ")
         );
     }
-    Ok(edits)
+    Ok(Removal {
+        edits,
+        unmention,
+        laws: dropped_laws,
+        keys: dropped_keys,
+    })
 }
 
-fn has_live_compound(law: &Law, letter: &str) -> bool {
-    // § mstqr8xqs.b@j0my2
+/// What `squash` erases: the lines it deletes in each note, the lines of Markdown that lose a
+/// struck mention of it, and the laws and the `id.letter` keys it erases.
+struct Removal {
+    edits: Edits,
+    unmention: Edits,
+    laws: BTreeSet<String>,
+    keys: BTreeSet<String>,
+}
+
+impl Removal {
+    /// Whether a mention of this project, by its id, read through `aliases`, and its letter,
+    /// names what `squash` erases.
+    fn names(&self, aliases: &BTreeMap<&str, &str>, id: &str, letter: Option<&str>) -> bool {
+        let law = aliases.get(id).copied().unwrap_or(id);
+        self.laws.contains(law) || letter.is_some_and(|l| self.keys.contains(&format!("{law}.{l}")))
+    }
+}
+
+/// Each alias anchor of `scan`, with the id of the law whose head carries it.
+fn alias_map(scan: &parse::Scan) -> BTreeMap<&str, &str> {
+    scan.laws
+        .iter()
+        .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
+        .collect()
+}
+
+pub(crate) fn has_live_compound(law: &Law, letter: &str) -> bool {
+    // § pxb8k3rpp.h@8hq29
     law.clauses.iter().any(|c| {
         !c.struck
             && c.letter
@@ -108,17 +203,14 @@ fn has_live_compound(law: &Law, letter: &str) -> bool {
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Edit {
-    Delete,
-    Tombstone(String),
-}
-
-pub fn run(ws: &Workspace, root: &Path, dry_run: bool) -> Result<()> {
-    // § mstqr8xqs.d@cr8pk
+pub fn run(ws: &Workspace, root: &Path, on_default_branch: bool, dry_run: bool) -> Result<()> {
+    // § m2gcm2ckr.b@646hg
+    ws.require_branch("squash", on_default_branch)?;
+    // § end m2gcm2ckr.b
+    // § mstqr8xqs.d@3c29a
     let plan = plan(ws, root)?;
     for action in &plan.actions {
-        println!("  {action}");
+        println!("  {}", crate::out::step(dry_run, action));
     }
     if plan.writes.writes.is_empty() {
         println!("\n✓ Nothing to squash.");
@@ -133,43 +225,68 @@ pub fn run(ws: &Workspace, root: &Path, dry_run: bool) -> Result<()> {
     Ok(())
 }
 
-/// The note cut as `accept` cuts a removed law: a run of deleted lines also takes the blank line
-/// above it, which is the separator every law and clause carries.
-fn squash_text(original: &str, edits: &BTreeMap<usize, Edit>) -> String {
-    // § mstqr8xqs.b@mf1n0
-    let lines: Vec<&str> = original.lines().collect();
+/// The note cut as `compress` cuts a removed law: a run of deleted lines also takes the blank
+/// line above it, which is the separator every law and clause carries.
+fn note_cut(lines: &BTreeSet<usize>) -> Cut {
+    // § mstqr8xqs.e@xnsp9
     let mut cut = Cut::default();
-    for (&line, edit) in edits {
-        match edit {
-            Edit::Delete => Cut::block(&mut cut, line, line),
-            Edit::Tombstone(letter) => {
-                let text = lines.get(line - 1).copied().unwrap_or_default();
-                let token = format!("({letter})");
-                if let Some(pos) = text.find(&token) {
-                    let stone = format!("{} **Retired.**", &text[..pos + token.len()]);
-                    cut.rewrites.insert(line, stone);
-                }
-            }
-        }
+    for &line in lines {
+        Cut::block(&mut cut, line, line);
     }
-    Cut::apply(&cut, original)
+    cut
 }
 
+/// The pointers outside the erased lines that name what `squash` erases, as refusals, and the
+/// lines of this project's Markdown whose struck mention of it goes with it.
 fn dangling_pointers(
     scan: &parse::Scan,
+    others: &Others,
     edits: &Edits,
     dropped_laws: &BTreeSet<String>,
     dropped_keys: &BTreeSet<String>,
-) -> Vec<String> {
-    // § mstqr8xqs.c@b9xt7
-    let current: BTreeMap<&str, &str> = scan
-        .laws
-        .iter()
-        .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
-        .collect();
+) -> (Vec<String>, Edits) {
+    // § mstqr8xqs.g@5v83f
+    let current = alias_map(scan);
     let mut out = Vec::new();
-    for ptr in scan.pointers.iter().chain(&scan.mentions) {
-        // § b73qzqyt9.b@gnpfg
+    let mut unmention = Edits::new();
+    // A struck mention counts too: once its letter is erased, a later clause could take it.
+    let pointers = |scan: &'_ parse::Scan| {
+        scan.pointers
+            .iter()
+            .chain(&scan.mentions)
+            .map(|ptr| (false, ptr.clone()))
+            .chain(scan.struck_mentions.iter().map(|ptr| (true, ptr.clone())))
+            .collect::<Vec<_>>()
+    };
+    // A pointer qualified by another project names that project's law, even under the same id.
+    let own = pointers(scan)
+        .into_iter()
+        .filter(|(_, ptr)| ptr.project.as_deref().is_none_or(|key| key == others.key))
+        .map(|(struck, ptr)| (None, struck, ptr));
+    let theirs = others.scans.iter().flat_map(|(key, other)| {
+        let adoptions = other
+            .adoptions
+            .iter()
+            .filter(|adoption| adoption.project == others.key)
+            .map(|adoption| crate::model::Pointer {
+                kind: crate::model::PointerKind::Implements,
+                project: Some(adoption.project.clone()),
+                name: String::new(),
+                target: Target::Stable {
+                    id: adoption.id.clone(),
+                    letter: adoption.letter.clone(),
+                },
+                loc: adoption.loc.clone(),
+            })
+            .map(|ptr| (false, ptr));
+        pointers(other)
+            .into_iter()
+            .filter(|(_, ptr)| ptr.project.as_deref() == Some(others.key))
+            .chain(adoptions)
+            .map(move |(struck, ptr)| (Some(key.as_str()), struck, ptr))
+    });
+    for (from, struck, ptr) in own.chain(theirs) {
+        // § b73qzqyt9.b@g3t66
         let Target::Stable { id, letter } = &ptr.target else {
             continue;
         };
@@ -178,23 +295,60 @@ fn dangling_pointers(
             || letter
                 .as_ref()
                 .is_some_and(|l| dropped_keys.contains(&format!("{law}.{l}")));
-        let on_removed_line = edits
-            .get(&ptr.loc.path)
-            .is_some_and(|file| file.contains_key(&ptr.loc.line));
-        if removed && !on_removed_line {
-            let label = match letter {
-                Some(l) => format!("{id}.{l}"),
-                None => id.clone(),
-            };
-            out.push(format!(
-                "{}:{}: § {label}",
-                ptr.loc.path.display(),
-                ptr.loc.line
-            ));
+        let on_removed_line = from.is_none()
+            && edits
+                .get(&ptr.loc.path)
+                .is_some_and(|file| file.contains(&ptr.loc.line));
+        if !removed || on_removed_line {
+            continue;
         }
+        // § tavfa9ps9.n@bqsp9
+        // A struck mention names what is gone already, so it goes too, unless the text of a law
+        // that stays holds it, whose id or pins would move.
+        if from.is_none()
+            && struck
+            && crate::marker::Dialect::of(&ptr.loc.path).is_markdown()
+            && !in_law_text(scan, &ptr.loc.path, ptr.loc.line)
+        {
+            unmention
+                .entry(ptr.loc.path.clone())
+                .or_default()
+                .insert(ptr.loc.line);
+            continue;
+        }
+        // § end tavfa9ps9.n
+        // § tavfa9ps9.j@pe8g8
+        let label = match letter {
+            Some(l) => format!("{id}.{l}"),
+            None => id.clone(),
+        };
+        let tag = from.map_or(String::new(), |key| format!("[{key}] "));
+        out.push(format!(
+            "{tag}{}:{}: § {label}",
+            ptr.loc.path.display(),
+            ptr.loc.line
+        ));
+        // § end tavfa9ps9.j
     }
     out.sort();
-    out
+    (out, unmention)
+}
+
+/// Whether line `line` of `path` is in the head, the context or a clause of a law of `scan`.
+fn in_law_text(scan: &parse::Scan, path: &Path, line: usize) -> bool {
+    scan.laws
+        .iter()
+        .filter(|law| law.loc.path == path)
+        .any(|law| {
+            let end = law
+                .clauses
+                .iter()
+                .map(|al| al.end)
+                .max()
+                .unwrap_or(law.end)
+                .max(law.end);
+            (law.loc.line..=end).contains(&line)
+        })
 }
 
 #[cfg(test)]
@@ -205,13 +359,13 @@ mod tests {
     use proptest::prelude::*;
     use std::collections::BTreeMap;
 
-    fn edits(list: &[(usize, Edit)]) -> BTreeMap<usize, Edit> {
-        list.iter().cloned().collect()
-    }
-
     /// A base given as its published keys, `id` and `id.letter`, matched by id only.
     fn removals_at(scan: &parse::Scan, keys: &BTreeSet<String>) -> Result<Edits> {
-        removals(scan, &|law: &Law| {
+        let others = Others {
+            key: ".",
+            scans: &[],
+        };
+        removals(scan, &others, &|law: &Law| {
             keys.contains(&law.id).then(|| {
                 keys.iter()
                     .filter_map(|k| k.strip_prefix(&format!("{}.", law.id)))
@@ -219,23 +373,20 @@ mod tests {
                     .collect()
             })
         })
+        .map(|removal| removal.edits)
+    }
+
+    fn squash_text(original: &str, lines: &BTreeSet<usize>) -> String {
+        note_cut(lines).apply(original)
     }
 
     #[test]
-    fn deletes_unpublished_and_tombstones_published() {
+    fn deletes_each_line_with_the_blank_line_above_it() {
         let text = "## T\n\n**§ abcdefgh1 ~~Born and withdrawn here.~~**\n\n- (a) ~~Its letter.~~\n\n**§ abcdefgh2 Live law.**\n\n- (a) ~~Published, see `§`.~~\n\n  - (aa) ~~Born here.~~\n\n- (b) Still live.\n";
-        let next = squash_text(
-            text,
-            &edits(&[
-                (3, Edit::Delete),
-                (5, Edit::Delete),
-                (9, Edit::Tombstone("a".into())),
-                (11, Edit::Delete),
-            ]),
-        );
+        let next = squash_text(text, &BTreeSet::from([3, 5, 11]));
         assert_eq!(
             next,
-            "## T\n\n**§ abcdefgh2 Live law.**\n\n- (a) **Retired.**\n\n- (b) Still live.\n"
+            "## T\n\n**§ abcdefgh2 Live law.**\n\n- (a) ~~Published, see `§`.~~\n\n- (b) Still live.\n"
         );
     }
 
@@ -256,17 +407,45 @@ mod tests {
     }
 
     #[test]
-    fn a_tombstone_drops_its_body() {
+    fn an_unpublished_struck_clause_goes_with_its_body() {
         let id = crate::hash::mint_id("Live law stays.");
         let text = format!(
-            "**§ {id} Live law stays.**\n\n- (a) ~~Published letter.~~\n\n  More words.\n\n  | col | col |\n  | --- | --- |\n\n- (b) Kept.\n"
+            "**§ {id} Live law stays.**\n\n- (a) ~~Born here.~~\n\n  More words.\n\n  | col | col |\n  | --- | --- |\n\n- (b) Kept.\n"
+        );
+        let scan = parse::scan_text(Path::new(NOTE), &text);
+        let published = BTreeSet::from([id.clone(), format!("{id}.b")]);
+        let edits = removals_at(&scan, &published).unwrap();
+        assert_eq!(
+            squash_text(&text, &edits[Path::new(NOTE)]),
+            format!("**§ {id} Live law stays.**\n\n- (b) Kept.\n")
+        );
+    }
+
+    #[test]
+    fn a_published_struck_clause_stays_as_written() {
+        let id = crate::hash::mint_id("Live law stays.");
+        let text = format!(
+            "**§ {id} Live law stays.**\n\n- (a) ~~Published letter.~~\n\n  More words.\n\n- (b) Kept.\n"
         );
         let scan = parse::scan_text(Path::new(NOTE), &text);
         let published = BTreeSet::from([id.clone(), format!("{id}.a"), format!("{id}.b")]);
         let edits = removals_at(&scan, &published).unwrap();
+        assert!(edits.is_empty(), "{edits:?}");
+    }
+
+    #[test]
+    fn a_struck_row_clause_goes_alone_and_a_published_one_stays() {
+        let id = crate::hash::mint_id("Live law stays.");
+        let text = format!(
+            "**§ {id} Live law stays.**\n\n| row | from | to |\n| --- | --- | --- |\n| (a) | ~~x~~ | ~~y~~ |\n| (b) | ~~born~~ | ~~here~~ |\n| (c) | live | row |\n"
+        );
+        let scan = parse::scan_text(Path::new(NOTE), &text);
+        assert!(scan.laws[0].clauses[1].struck);
+        let published = BTreeSet::from([id.clone(), format!("{id}.a"), format!("{id}.c")]);
+        let edits = removals_at(&scan, &published).unwrap();
         assert_eq!(
             squash_text(&text, &edits[Path::new(NOTE)]),
-            format!("**§ {id} Live law stays.**\n\n- (a) **Retired.**\n\n- (b) Kept.\n")
+            format!("**§ {id} Live law stays.**\n\n| row | from | to |\n| --- | --- | --- |\n| (a) | ~~x~~ | ~~y~~ |\n| (c) | live | row |\n")
         );
     }
 
@@ -280,12 +459,12 @@ mod tests {
         let edits = removals_at(&scan, &BTreeSet::from([id.clone()])).unwrap();
         assert_eq!(
             squash_text(&text, &edits[Path::new(NOTE)]),
-            format!("**§ {id} Live law stays.**\n\n- (a) ~~Born here.~~\n\n  - (aa) **Retired.**\n\n  - (ab) Live.\n\n- (b) **Retired.**\n")
+            format!("**§ {id} Live law stays.**\n\n- (a) ~~Born here.~~\n\n  - (ab) Live.\n")
         );
     }
 
     #[test]
-    fn an_unpublished_struck_clause_keeps_its_letter_as_a_tombstone() {
+    fn an_unpublished_struck_clause_frees_its_letter() {
         let id = crate::hash::mint_id("Live law stays.");
         let text = format!(
             "**§ {id} Live law stays.**\n\n- (a) Kept.\n\n- (b) ~~Born here.~~\n\n  Its body.\n"
@@ -294,7 +473,7 @@ mod tests {
         let edits = removals_at(&scan, &BTreeSet::from([id.clone(), format!("{id}.a")])).unwrap();
         assert_eq!(
             squash_text(&text, &edits[Path::new(NOTE)]),
-            format!("**§ {id} Live law stays.**\n\n- (a) Kept.\n\n- (b) **Retired.**\n")
+            format!("**§ {id} Live law stays.**\n\n- (a) Kept.\n")
         );
     }
 
@@ -308,6 +487,26 @@ mod tests {
         let published = BTreeSet::from([id.clone(), format!("{id}.a"), format!("{id}.b")]);
         let edits = removals_at(&scan, &published).unwrap();
         assert!(edits.is_empty(), "{edits:?}");
+    }
+
+    #[test]
+    fn a_struck_published_law_loses_the_clauses_only_the_branch_held() {
+        let id = crate::hash::mint_id("Withdrawn law.");
+        for (b, c) in [
+            ("~~Struck here.~~", "Born here."),
+            ("Born here.", "~~Born here too.~~"),
+        ] {
+            let text = format!(
+                "**§ {id} ~~Withdrawn law.~~**\n\n- (a) Published.\n\n- (b) {b}\n\n  Body.\n\n- (c) {c}\n"
+            );
+            let scan = parse::scan_text(Path::new(NOTE), &text);
+            let edits =
+                removals_at(&scan, &BTreeSet::from([id.clone(), format!("{id}.a")])).unwrap();
+            assert_eq!(
+                squash_text(&text, &edits[Path::new(NOTE)]),
+                format!("**§ {id} ~~Withdrawn law.~~**\n\n- (a) Published.\n")
+            );
+        }
     }
 
     #[test]
@@ -332,10 +531,46 @@ mod tests {
         assert!(err.to_string().contains("docs/guide.md:1"), "{err}");
     }
 
+    /// tavfa9ps9.n: a struck mention in this project's Markdown goes with what it names, and
+    /// one in code still refuses.
+    #[test]
+    fn a_struck_doc_mention_goes_with_what_squash_erases() {
+        let id = crate::hash::mint_id("Live law stays.");
+        let text = format!("**§ {id} Live law stays.**\n\n- (a) ~~Born here.~~\n\n- (b) Kept.\n");
+        let mention = |path: &str| Pointer {
+            kind: PointerKind::Cite,
+            project: None,
+            name: id.clone(),
+            target: Target::Stable {
+                id: id.clone(),
+                letter: Some("a".into()),
+            },
+            loc: Location {
+                path: PathBuf::from(path),
+                line: 3,
+            },
+        };
+        let others = Others {
+            key: ".",
+            scans: &[],
+        };
+        let held = |law: &Law| (law.id == id).then(BTreeSet::new);
+        let mut scan = parse::scan_text(Path::new(NOTE), &text);
+        scan.struck_mentions.push(mention("README.md"));
+        let removal = removals(&scan, &others, &held).unwrap();
+        assert_eq!(
+            removal.unmention.get(Path::new("README.md")),
+            Some(&BTreeSet::from([3]))
+        );
+        scan.struck_mentions.push(mention("src/lib.rs"));
+        let err = removals(&scan, &others, &held).err().unwrap();
+        assert!(err.to_string().contains("src/lib.rs:3"), "{err}");
+    }
+
     #[test]
     fn leaves_untouched_text_alone() {
         let text = "**Retire § abcdefgh1.**\n";
-        assert_eq!(squash_text(text, &BTreeMap::new()), text);
+        assert_eq!(squash_text(text, &BTreeSet::new()), text);
     }
 
     const NOTE: &str = "docs/decisions/note.md";
@@ -435,10 +670,16 @@ mod tests {
                 });
                 let fate = if law_gone {
                     "delete"
-                } else if law_kept || !al.struck || (!published.contains(&key) && live_compound) {
+                } else if law_kept {
+                    if published.contains(&key) {
+                        "keep"
+                    } else {
+                        "delete"
+                    }
+                } else if !al.struck || published.contains(&key) || live_compound {
                     "keep"
                 } else {
-                    "tombstone"
+                    "delete"
                 };
                 out.insert(key, fate);
             }
@@ -482,11 +723,6 @@ mod tests {
                     let now_al = now.clauses.iter().find(|a| a.letter.as_deref() == Some(letter));
                     match fate[&key] {
                         "delete" => prop_assert!(now_al.is_none(), "{} survived", key),
-                        "tombstone" => {
-                            let now_al = now_al.unwrap();
-                            prop_assert!(now_al.struck, "{} lost", key);
-                            prop_assert_eq!(now_al.body.as_str(), "**Retired.**", "body of {}", key);
-                        }
                         _ => {
                             let now_al = now_al.unwrap();
                             prop_assert_eq!(&now_al.text, &al.text);
@@ -506,7 +742,6 @@ mod tests {
             let before = parse::scan_text(Path::new(NOTE), &r.text);
             let fate = prop_fates(&before, &r.published);
             let squashed = prop_squash_note(&r).unwrap();
-            let after = parse::scan_text(Path::new(NOTE), &squashed);
             let lines: Vec<&str> = r.text.lines().collect();
             let mut gone = Vec::new();
             for law in &before.laws {
@@ -516,16 +751,9 @@ mod tests {
                 }
                 for al in &law.clauses {
                     let key = format!("{}.{}", law.id, al.letter.as_deref().unwrap());
-                    match fate[&key] {
-                        "delete" => {
-                            gone.push(lines[al.loc.line - 1].to_string());
-                            gone.extend(al.body.lines().skip(1).map(str::to_string));
-                        }
-                        "tombstone" => {
-                            gone.push(lines[al.loc.line - 1].to_string());
-                            gone.extend(al.body.lines().skip(1).map(str::to_string));
-                        }
-                        _ => {}
+                    if fate[&key] == "delete" {
+                        gone.push(lines[al.loc.line - 1].to_string());
+                        gone.extend(al.body.lines().skip(1).map(str::to_string));
                     }
                 }
             }
@@ -540,18 +768,7 @@ mod tests {
                     expected.remove(&line);
                 }
             }
-            let stones: BTreeSet<usize> = after
-                .laws
-                .iter()
-                .flat_map(|law| law.clauses.iter().filter(|al| {
-                    fate.get(&format!("{}.{}", law.id, al.letter.as_deref().unwrap())) == Some(&"tombstone")
-                }).map(|al| al.loc.line))
-                .collect();
-            let kept = squashed
-                .lines()
-                .enumerate()
-                .filter(|(i, _)| !stones.contains(&(i + 1)))
-                .map(|(_, l)| l.to_string());
+            let kept = squashed.lines().map(str::to_string);
             prop_assert_eq!(prop_non_blank(kept), expected, "\n{}\n---\n{}", r.text, squashed);
         }
 

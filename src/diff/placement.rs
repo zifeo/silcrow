@@ -54,7 +54,7 @@ pub(super) struct Listed {
 
 impl Listed {
     fn of(mut all: Vec<Entry>) -> Self {
-        // § b97mwqfe3.c@7m8sj
+        // § b97mwqfe3.c@6vs5b
         all.sort();
         all.dedup();
         let more = all.len().saturating_sub(SHOWN);
@@ -173,7 +173,7 @@ pub(super) fn placement_of(
     old: &Side,
     new: &Side,
 ) -> Result<Option<Placement>> {
-    // § b97mwqfe3@4sx9b
+    // § b97mwqfe3@af628
     if !matches!(change.kind, Kind::Marker | Kind::Drift | Kind::Accepted) {
         return Ok(None);
     }
@@ -259,7 +259,7 @@ pub(super) fn placement_of(
     let (Some(old_path), Some(old_line)) = (change.old_path.as_deref(), change.lines[0]) else {
         return Ok(Some(out));
     };
-    // § b97mwqfe3.a@kvmkp
+    // § b97mwqfe3.a@58qdb
     // A drift holds its span where its marker line was: each side's marker line is read anew.
     let old_text = side_text(files, old, old_path, true)?;
     let bit = |text: &str, line: usize| {
@@ -331,7 +331,7 @@ pub(super) fn placement_of(
     out.left = Listed::of(left);
     out.entered = Listed::of(entered);
     // § end b97mwqfe3.a
-    // § b97mwqfe3.d@960hd
+    // § b97mwqfe3.d@gsw26
     let callee_paths: BTreeSet<&str> = then
         .callees
         .iter()
@@ -374,7 +374,7 @@ pub(super) fn sort(
     new: &Side,
     shown: &str,
 ) -> Result<(Vec<Change>, Placements, Vec<Placed>)> {
-    // § b97mwqfe3.d@7k63g
+    // § b97mwqfe3.d@7end5
     // A pin whose law or clause text changed too is read with that text, under its law.
     let worded: BTreeSet<String> = changes
         .iter()

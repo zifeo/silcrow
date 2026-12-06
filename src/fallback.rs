@@ -20,7 +20,7 @@ pub fn language_label(ext: &str) -> String {
 /// The warning for a file whose extension has no tested grammar: its pins are coarse, so it
 /// names the languages that pin a construct and where to ask for one more.
 pub fn notice(path: &Path, ext: &str) -> String {
-    // § k6rfj5k37.e@9gnrj
+    // § k6rfj5k37.e@9jfk6
     let lang = language_label(ext);
     let title = format!("Add tested grammar: {lang}");
     let search = format!("{ISSUES}?q={}", query_encode(&format!("is:issue {title}")));
@@ -70,7 +70,7 @@ pub fn mint_clause(
     punch: &[(usize, usize)],
     clause: &str,
 ) -> String {
-    // § d1bc2zca5.a@y47de
+    // § d1bc2zca5.a@yshmy
     let stream = prepare(ext, source, start_line, end_line, punch);
     span_lang::encode_digest(&format!("{stream}\n§{clause}"))
 }
@@ -85,7 +85,7 @@ pub fn is_empty(
     (start_line, end_line): (usize, usize),
     nested: &[(usize, usize)],
 ) -> bool {
-    // § rr512n5e2.d@bcwd8
+    // § rr512n5e2.d@fx7bd
     // silcrow:follow
     prepare(ext, source, start_line, end_line, nested).is_empty()
 }
@@ -97,7 +97,7 @@ fn prepare(
     end_line: usize,
     punch: &[(usize, usize)],
 ) -> String {
-    // § k6rfj5k37.e@42e0r
+    // § k6rfj5k37.e@qg2q4
     let mut kept = String::new();
     let mut holes = vec![false; punch.len()];
     for (idx, line) in source.lines().enumerate() {
@@ -106,7 +106,7 @@ fn prepare(
             continue;
         }
         if let Some(at) = punched_line(line_no, punch) {
-            // § rr512n5e2.c@sv960
+            // § rr512n5e2.c@gttph
             if !std::mem::replace(&mut holes[at], true) {
                 kept.push_str(HOLE);
                 kept.push('\n');
@@ -161,7 +161,7 @@ enum Comment {
 /// name strips nothing: a wrapper its language does not use may be code there, as `#define`
 /// in C, `n--` in Go or `//` in Nix, its merge operator.
 fn comment_syntax(ext: &str) -> &'static [Comment] {
-    // § k6rfj5k37.e@n2q0v
+    // § k6rfj5k37.e@s7w5q
     use Comment::*;
     match ext {
         "go" | "java" | "kt" | "kts" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
@@ -201,7 +201,7 @@ enum Literal {
 }
 
 fn literal_syntax(ext: &str) -> &'static [Literal] {
-    // § k6rfj5k37.e@grjxy
+    // § k6rfj5k37.e@cm4xg
     use Literal::*;
     match ext {
         "groovy" | "gradle" | "dart" | "ex" | "exs" | "coffee" => &[TripleDouble, TripleSingle],
@@ -290,7 +290,7 @@ fn pieces(ext: &str, input: &str) -> Vec<(Piece, usize, usize)> {
     let mut i = 0;
     while i < input.len() {
         let rest = &input[i..];
-        // § k6rfj5k37.e@8kctc
+        // § k6rfj5k37.e@csast
         // A line that reads as a comment in most languages keeps its apostrophes out of any
         // string where the table names no comment, though it stays code.
         let comment_like = syntax.is_empty()
@@ -500,7 +500,7 @@ struct Quotes {
 /// string rules: a quote whose meaning depends on where it stands, as in YAML or XML, a dialect
 /// that decides what a backslash does, as in SQL, or an extension several languages share.
 fn quote_rules(ext: &str) -> Option<Quotes> {
-    // § k6rfj5k37.e@wc9ee
+    // § k6rfj5k37.e@txpc9
     let (lines, raw): (&[char], &[char]) = match ext {
         "go" | "java" | "kt" | "kts" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
         | "cs" | "swift" | "scala" | "sc" | "dart" | "groovy" | "gradle" | "proto" | "sol"
@@ -522,7 +522,7 @@ fn quote_rules(ext: &str) -> Option<Quotes> {
 /// one its language runs over lines, and any string of a language whose rules are unknown,
 /// runs to its quote, which keeps every byte it may hold.
 fn quoted_len(ext: &str, rest: &str, quote: char) -> usize {
-    // § k6rfj5k37.e@szs09
+    // § k6rfj5k37.e@jzrqv
     let rules = quote_rules(ext);
     let escapes =
         !(ext == "go" && quote == '`') && rules.as_ref().is_none_or(|q| !q.raw.contains(&quote));
@@ -545,7 +545,7 @@ fn quoted_len(ext: &str, rest: &str, quote: char) -> usize {
 /// whose string rules the fallback does not know: neither a marker nor a value can be read
 /// there, so `check` fails them.
 pub fn undecided_lines(ext: &str, text: &str) -> Vec<usize> {
-    // § xs2e8kj86.g@c4m9t
+    // § xs2e8kj86.g@z09ec
     if quote_rules(ext).is_some() || !text.contains('§') {
         return Vec::new();
     }
@@ -598,7 +598,7 @@ mod tests {
     #[test]
     fn the_readme_language_table_and_fallback_warning_match_the_tested_grammars() {
         let readme =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md"))
+            crate::side::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md"))
                 .unwrap();
         let section = readme
             .split("\n## Languages\n")

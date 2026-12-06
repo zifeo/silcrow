@@ -31,9 +31,9 @@ pub struct Notice {
 
 /// `None` when nothing may be printed. The fetch, if due, runs while the command does.
 pub fn begin_release_check(allowed: bool) -> Option<Notice> {
-    // § nfzrg1qsg@9vd23
+    // § nfzrg1qsg@6a91n
     let ci = std::env::var("CI").ok();
-    // § one nfzrg1qsg.b@wmyaf
+    // § one nfzrg1qsg.b@62v27
     if !(allowed && eligible(std::io::stderr().is_terminal(), ci.as_deref())) {
         return None;
     }
@@ -60,7 +60,7 @@ impl Notice {
         now: u64,
         fetch: impl FnOnce() -> Result<String> + Send + 'static,
     ) -> Option<Self> {
-        // § nfzrg1qsg.b@4cgpz
+        // § nfzrg1qsg.b@t7xfk
         let mut ledger = read_ledger(&path);
         let mut handle = None;
         if fetch_due(&ledger, now) {
@@ -78,7 +78,7 @@ impl Notice {
     }
 
     fn close_ledger(mut self, now: u64) -> Option<String> {
-        // § nfzrg1qsg.a@89qbn
+        // § nfzrg1qsg.a@x9vya
         let before = self.ledger.clone();
         if let Some(Ok(Ok(latest))) = self.fetch.take().map(JoinHandle::join) {
             self.ledger.latest = Some(latest);
@@ -95,7 +95,7 @@ impl Notice {
 }
 
 fn eligible(stderr_tty: bool, ci: Option<&str>) -> bool {
-    // § nfzrg1qsg.b@wkxw2
+    // § nfzrg1qsg.b@eph91
     stderr_tty && !ci_job(ci)
 }
 
@@ -122,7 +122,7 @@ fn fetch_due(ledger: &Ledger, now: u64) -> bool {
 }
 
 fn notice_line(ledger: &Ledger, current: &str, now: u64) -> Option<String> {
-    // § nfzrg1qsg@y122k
+    // § nfzrg1qsg@achep
     let latest = ledger.latest.as_deref()?;
     let newer = matches!(
         (Version::parse(latest), Version::parse(current)),
@@ -164,7 +164,7 @@ fn unix_now() -> Option<u64> {
 
 /// A missing or unreadable ledger is an empty one: the next check rebuilds it.
 fn read_ledger(path: &Path) -> Ledger {
-    let Some(value) = std::fs::read_to_string(path)
+    let Some(value) = crate::side::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
     else {

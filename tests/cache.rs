@@ -213,7 +213,7 @@ fn a_block_that_moves_a_file_into_test_code_reads_as_a_fresh_run_reads_it() {
     write(
         root,
         "AGENTS.md",
-        &agents.replace("tests=\"conventions\"", "tests=\"src/fee.rs\""),
+        &agents.replace("<silcrow ", "<silcrow tests=\"src/fee.rs\" "),
     );
     same_as_fresh(root, &["check"]);
 }

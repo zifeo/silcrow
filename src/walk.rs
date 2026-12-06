@@ -183,7 +183,7 @@ const SKIP_DIRS: &[&str] = &["target", "node_modules", ".cargo"];
 /// Whether a walk leaves out the directory at `path`: `.git`, and a directory named in
 /// `SKIP_DIRS` outside git or, in git, holding no file git tracks or does not ignore.
 pub fn skips_dir(path: &Path) -> Result<bool> {
-    // § r4dndth75.b@33zrj
+    // § r4dndth75.b@vca7d
     let name = path.file_name().unwrap_or_default();
     if name == ".git" {
         return Ok(true);
@@ -193,21 +193,24 @@ pub fn skips_dir(path: &Path) -> Result<bool> {
     }
     match git_listed(path)? {
         Some(listed) => Ok(listed.is_empty()),
-        None => Ok(!crate::workspace::root_of(path).join(".git").exists()),
+        None => Ok(!crate::side::exists(
+            crate::workspace::root_of(path).join(".git"),
+        )),
     }
 }
 
 /// A directory is a project when its `AGENTS.md` carries a Silcrow block, under any tag the
 /// harness accepts.
 pub fn is_project(dir: &Path) -> bool {
-    // § r4dndth75.a@vgect
-    std::fs::read_to_string(dir.join("AGENTS.md")).is_ok_and(|text| crate::scheme::has_block(&text))
+    // § r4dndth75.a@h62y4
+    crate::side::read_to_string(dir.join("AGENTS.md"))
+        .is_ok_and(|text| crate::scheme::has_block(&text))
 }
 
 /// A walk from a project never enters a nested project or a nested repository.
 fn is_boundary(dir: &Path) -> bool {
-    // § r4dndth75.b@y629p
-    dir.join(".git").exists() || is_project(dir)
+    // § r4dndth75.b@z2kcy
+    crate::side::exists(dir.join(".git")) || is_project(dir)
 }
 
 pub struct Project {
@@ -215,19 +218,84 @@ pub struct Project {
     pub notes: Notes,
     /// The public documentation, the `docs` list of the block.
     pub docs: Patterns,
+    /// The test code, the `tests` list of the block or each language's convention.
+    pub tests: crate::policy::TestPaths,
+    /// The nested projects a revision holds, relative to the root, or `None` for the worktree,
+    /// whose boundaries are read on disk.
+    nested: Option<BTreeSet<PathBuf>>,
 }
 
 impl Project {
     pub fn at(root: &Path) -> Result<Self> {
-        let agents = std::fs::read_to_string(root.join("AGENTS.md")).ok();
+        let agents = crate::side::read_to_string(root.join("AGENTS.md")).ok();
+        Self::configured(root, agents.as_deref())
+    }
+
+    /// The project at `root` as revision `rev` holds it: the block it held and the nested
+    /// projects it held, nothing read from the worktree.
+    pub fn at_rev(root: &Path, rev: &str) -> Result<Self> {
+        // § f46qcnawn.g@v1khg
+        let agents = crate::published::agents_at(root, rev)?;
+        let mut project = Self::configured(
+            root,
+            agents.as_deref().map(crate::scheme::at_commit).as_deref(),
+        )?;
+        project.nested = Some(
+            crate::published::projects_at(root, rev)?
+                .into_iter()
+                .collect(),
+        );
+        Ok(project)
+    }
+
+    /// `at_rev` of the commit `sha`, read once a run for each set of `AGENTS.md` blobs a commit
+    /// holds: a history whose blocks never change reads them once.
+    pub fn at_commit(root: &Path, sha: &str) -> Result<Arc<Self>> {
+        type Read = HashMap<(PathBuf, Vec<(PathBuf, String)>), Arc<Project>>;
+        static READ: OnceLock<Mutex<Read>> = OnceLock::new();
+        let key = (
+            root.to_path_buf(),
+            crate::published::agents_blobs_at(root, sha)?,
+        );
+        let read = READ.get_or_init(Mutex::default);
+        if let Some(project) = read.lock().expect("project cache").get(&key) {
+            return Ok(project.clone());
+        }
+        let project = Arc::new(Self::at_rev(root, sha)?);
+        read.lock()
+            .expect("project cache")
+            .insert(key, project.clone());
+        Ok(project)
+    }
+
+    fn configured(root: &Path, agents: Option<&str>) -> Result<Self> {
+        let policy =
+            crate::policy::ProjectPolicy::from_agents(agents).map_err(anyhow::Error::msg)?;
         Ok(Self {
             root: root.to_path_buf(),
-            notes: Notes::from_agents(agents.as_deref())
+            notes: Notes::from_agents(agents)
                 .map_err(|e| anyhow::anyhow!("{}: {e}", root.join("AGENTS.md").display()))?,
-            docs: crate::policy::ProjectPolicy::from_agents(agents.as_deref())
-                .map_err(anyhow::Error::msg)?
-                .docs,
+            docs: policy.docs,
+            tests: policy.tests,
+            nested: None,
         })
+    }
+
+    /// Whether the file at `rel` belongs to this project and to no project nested in it, nor to
+    /// a repository nested in the worktree.
+    pub fn owns(&self, rel: &Path) -> bool {
+        let mut dir = rel.parent();
+        while let Some(d) = dir.filter(|d| !d.as_os_str().is_empty()) {
+            let boundary = match &self.nested {
+                Some(nested) => nested.contains(d),
+                None => is_boundary(&self.root.join(d)),
+            };
+            if boundary {
+                return false;
+            }
+            dir = d.parent();
+        }
+        true
     }
 
     /// Whether the file at `rel`, relative to the project root, is public documentation: the
@@ -244,7 +312,7 @@ impl Project {
     /// Whether a file at `rel`, relative to the project root, is code or a documentation
     /// surface by its own path.
     pub fn holds_code(&self, rel: &Path) -> bool {
-        // § r4dndth75.h@5v7v3
+        // § r4dndth75.h@942ed
         let Some(ext) = rel.extension().and_then(|e| e.to_str()) else {
             // A name alone picks a grammar, as `Dockerfile` does.
             return crate::span_lang::lang_for_path(rel).is_some();
@@ -279,14 +347,14 @@ impl Patterns {
     /// The patterns of `list`, the value of the attribute `attr`. A list that includes no path is
     /// `Ok` only when it is empty, and then matches nothing.
     pub fn parse(attr: &str, list: &str) -> Result<Self> {
-        // § r40mp2y8s.a@5wt28
+        // § r40mp2y8s.a@h6dqf
         let mut patterns = Vec::new();
         for raw in list.split_whitespace() {
             let (include, body) = match raw.strip_prefix('!') {
                 Some(rest) => (false, rest),
                 None => (true, raw),
             };
-            // § r40mp2y8s.c@f7f0e
+            // § r40mp2y8s.c@577q1
             if body.starts_with(['/', '\\']) || Path::new(body).is_absolute() {
                 bail!("the `{attr}` pattern `{raw}` is an absolute path: write it relative to the project");
             }
@@ -298,6 +366,23 @@ impl Patterns {
                 bail!("the `{attr}` pattern `{raw}` leaves the project through `..`: write it inside the project");
             }
             // § end r40mp2y8s.c
+            // § r40mp2y8s.f@xv518
+            let (mut depth, mut class) = (0usize, false);
+            for c in body.chars() {
+                match c {
+                    ']' if class => class = false,
+                    _ if class => {}
+                    '[' => class = true,
+                    '{' => depth += 1,
+                    '}' => depth = depth.saturating_sub(1),
+                    ',' if depth == 0 => bail!(
+                        "the `{attr}` pattern `{raw}` holds a comma outside braces: whitespace separates the patterns of a list, so write `{}`, and `[,]` matches a comma in a name",
+                        body.split(',').collect::<Vec<_>>().join(" ")
+                    ),
+                    _ => {}
+                }
+            }
+            // § end r40mp2y8s.f
             if segments.is_empty() {
                 bail!("the `{attr}` pattern `{raw}` names no path");
             }
@@ -345,7 +430,7 @@ pub struct Notes {
 impl Notes {
     /// The list of `agents`, an `AGENTS.md` text, or `DEFAULT_NOTES` when its block omits it.
     pub fn from_agents(agents: Option<&str>) -> Result<Self> {
-        // § r40mp2y8s.b@jbyqy
+        // § mx2v8eyd9.a@16m3p
         match agents.and_then(|text| crate::scheme::attr_from_agents(text, "notes")) {
             Some(list) => Self::parse(&list),
             None => Self::parse(DEFAULT_NOTES),
@@ -359,7 +444,7 @@ impl Notes {
     }
 
     pub fn parse(list: &str) -> Result<Self> {
-        // § r40mp2y8s.b@er2bh
+        // § r40mp2y8s.e@xf1c9
         let patterns = Patterns::parse("notes", list)?;
         if patterns.is_empty() {
             bail!("the `notes` list `{list}` includes no path: name the decision notes, or omit the attribute for `{DEFAULT_NOTES}`");
@@ -369,7 +454,7 @@ impl Notes {
 
     /// Whether `rel`, relative to the project root, is a Markdown file the list matches.
     pub fn holds(&self, rel: &Path) -> bool {
-        // § r40mp2y8s.a@eh1qv
+        // § r40mp2y8s.a@q5zkb
         rel.extension().and_then(|e| e.to_str()) == Some("md") && self.patterns.matches(rel)
     }
 
@@ -399,7 +484,7 @@ impl Notes {
 }
 
 pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § r40mp2y8s@4npp4
+    // § r40mp2y8s@q088w
     walked("notes", root, || {
         let project = Project::at(root)?;
         let mut out = Vec::new();
@@ -411,7 +496,7 @@ pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@vjhx9
+    // § xs2e8kj86.f@tfc2n
     let project = Project::at(root)?;
     Ok(code_files(root)?
         .into_iter()
@@ -420,7 +505,7 @@ pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub fn code_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@wgrnh
+    // § xs2e8kj86.f@xs16h
     walked("code", root, || {
         read_each(code_candidates(root)?, ReadAs::Text)
     })
@@ -472,8 +557,8 @@ enum ReadAs {
 /// Silcrow parses and that holds no line shaped as a marker. Fails, naming it, on any other
 /// file that is not UTF-8 text or cannot be read.
 fn read_as(path: &Path) -> Result<ReadAs> {
-    // § r4dndth75.f@7dhr2
-    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    // § r4dndth75.f@bqe1e
+    let bytes = crate::side::read(path).with_context(|| format!("read {}", path.display()))?;
     if std::str::from_utf8(&bytes).is_ok() {
         return Ok(ReadAs::Text);
     }
@@ -485,7 +570,7 @@ fn read_as(path: &Path) -> Result<ReadAs> {
     let shown = path
         .ancestors()
         .skip(1)
-        .find(|dir| dir.join(".git").exists())
+        .find(|dir| crate::side::exists(dir.join(".git")))
         .and_then(|root| path.strip_prefix(root).ok())
         .unwrap_or(path)
         .display();
@@ -541,28 +626,13 @@ pub fn files_outside_projects(root: &Path) -> Result<Vec<PathBuf>> {
 /// Whether a file at `rel` in the project, one git tracks at some revision and present on disk
 /// or not, is one `code_files` walks.
 pub fn walks_to(project: &Project, rel: &Path) -> bool {
-    let mut dir = rel.parent();
-    while let Some(d) = dir.filter(|d| !d.as_os_str().is_empty()) {
-        if is_boundary(&project.root.join(d)) {
-            return false;
-        }
-        dir = d.parent();
-    }
-    project.holds_code(rel)
-}
-
-/// Whether a file at `rel` in the project now lies in a nested project that a run checks: one
-/// no nested repository holds, since a project behind a `.git` is never checked.
-pub fn in_checked_nested_project(project: &Project, rel: &Path) -> bool {
-    // § j44p1s9z8.a@h0ya4
-    !behind_nested_repo(&project.root, rel)
-        && dirs_of(rel).any(|d| is_project(&project.root.join(d)))
+    project.owns(rel) && project.holds_code(rel)
 }
 
 /// Whether a file at `rel` in the project lies behind a repository nested in `root`, which no
 /// run reads.
 pub fn behind_nested_repo(root: &Path, rel: &Path) -> bool {
-    dirs_of(rel).any(|d| root.join(d).join(".git").exists())
+    dirs_of(rel).any(|d| crate::side::exists(root.join(d).join(".git")))
 }
 
 /// The directories between a project root and the file at `rel`, innermost first.
@@ -573,7 +643,7 @@ fn dirs_of(rel: &Path) -> impl Iterator<Item = &Path> {
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
-    if !dir.is_dir() {
+    if !crate::side::is_dir(dir) {
         return Ok(());
     }
     let listed = git_listed(dir)?;
@@ -587,8 +657,31 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Res
 /// The files under `dir` that git tracks or that are untracked and not ignored, none outside
 /// git, where every file counts.
 fn git_listed(dir: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@ahe5e
+    // § r4dndth75.c@xsv55
     git_ls_files(dir, &["--cached", "--others", "--exclude-standard"])
+}
+
+/// Every directory at or below `root` that holds a file git tracks or does not ignore, `None`
+/// outside a git repository git can read, where every directory counts.
+pub fn listed_dirs(root: &Path) -> Result<Option<HashSet<PathBuf>>> {
+    // § r4dndth75.c@t0eyn
+    if !crate::side::in_git(root) {
+        return Ok(None);
+    }
+    let Some(files) = git_listed(root)? else {
+        return Ok(None);
+    };
+    let mut dirs = HashSet::new();
+    for file in &files {
+        for dir in file.ancestors().skip(1) {
+            if !dir.starts_with(root) || !dirs.insert(dir.to_path_buf()) {
+                break;
+            }
+        }
+    }
+    // A nested repository git lists as one entry, its path ending in `/`.
+    dirs.extend(files.into_iter().filter(|file| crate::side::is_dir(file)));
+    Ok(Some(dirs))
 }
 
 /// The files under `dir` that git does not track and does not ignore, which the walk reads and
@@ -620,12 +713,12 @@ fn git_ls_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> 
 fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
     let root = crate::workspace::root_of(dir);
     let dot_git = root.join(".git");
-    if !dot_git.exists() {
+    if !crate::side::exists(&dot_git) {
         return Ok(None);
     }
     // The hooks read the index as a tree written inside the git directory itself, with a `.git`
     // file pointing back to it: git cannot list from there, and every file of it is staged.
-    let link = std::fs::read_to_string(&dot_git).unwrap_or_default();
+    let link = crate::side::read_to_string(&dot_git).unwrap_or_default();
     if link
         .trim()
         .strip_prefix("gitdir: ")
@@ -635,7 +728,7 @@ fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
     }
     // From the root: a hook gets GIT_INDEX_FILE relative to the root, which a nested project
     // directory would resolve wrongly.
-    let out = crate::workspace::git(&root)
+    let out = crate::git::git(&root)
         .args(["ls-files", "-z"])
         .args(which)
         .args(["--full-name", "--"])
@@ -661,8 +754,8 @@ fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
 }
 
 fn descend(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        // § d1bc2zca5.d@2pv7p
+    for entry in crate::side::read_dir(dir)? {
+        // § d1bc2zca5.d@9ehsr
         let entry = entry?;
         let path = entry.path();
         if entry.file_name() == ".git" {

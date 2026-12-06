@@ -1,5 +1,5 @@
-//! `accept <id>` on a struck law: its markers go while the published tree holds it active, then
-//! the law itself goes once the strike is published, across a two-project workspace.
+//! `accept <id>` on a struck law takes its markers and keeps its text, wherever it runs, and
+//! `compress <id>` abrogates a published strike, across a two-project workspace.
 use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
@@ -191,6 +191,8 @@ fn struck_and_published(root: &Path, old: &str) {
     git(root, &["checkout", "-q", "-b", "strike"]);
     strike(root);
     run(root, &["accept", old, "--write"]).success();
+    let guide = read(root, "docs/guide.md");
+    assert!(guide.contains(&format!("- ~~§ {old}~~")), "{guide}");
     run(root, &["check", "--all"]).success();
     commit(root, "strike");
     publish(root, "strike");
@@ -214,7 +216,7 @@ fn accept_on_a_law_struck_on_the_branch_deletes_its_markers_and_keeps_its_text()
     let said = out(&done);
     assert!(said.contains("Its struck text stays"), "{said}");
     assert!(
-        said.contains(&format!("REPIN [.] src/lib.rs § {keep}.a")),
+        said.contains(&format!("[.] REPIN src/lib.rs § {keep}.a")),
         "{said}"
     );
     let note = read(root, RULES);
@@ -244,13 +246,13 @@ fn accept_on_a_law_struck_on_the_branch_deletes_its_markers_and_keeps_its_text()
 }
 
 #[test]
-fn accept_removes_a_published_strike_with_everything_that_only_existed_for_it() {
+fn compress_removes_a_published_strike_with_everything_that_only_existed_for_it() {
     let (dir, old, first, keep) = workspace();
     let root = dir.path();
     struck_and_published(root, &old);
-    let done = run(root, &["accept", &old, "--write"]).success();
+    let done = run(root, &["compress", &old, "--write"]).success();
     assert!(
-        out(&done).contains(&format!("✓ Removed § {old}.")),
+        out(&done).contains(&format!("✓ Compressed § {old}.")),
         "{}",
         out(&done)
     );
@@ -265,7 +267,7 @@ fn accept_removes_a_published_strike_with_everything_that_only_existed_for_it() 
     );
     assert_eq!(
         read(root, "docs/guide.md"),
-        format!("# Guide\n\nRead § {keep}.\n")
+        format!("# Guide\n\n- ~~§ {old}~~\n\nRead § {keep}.\n")
     );
     let lib_note = read(root, LIB_NOTE);
     assert!(!lib_note.contains(&old), "{lib_note}");
@@ -308,7 +310,7 @@ fn accept_removes_a_published_strike_with_everything_that_only_existed_for_it() 
 }
 
 #[test]
-fn accept_refuses_a_removal_while_a_law_or_prose_cites_it_and_writes_nothing() {
+fn compress_refuses_while_a_law_or_prose_cites_it_and_writes_nothing() {
     let (dir, old, _, keep) = workspace();
     let root = dir.path();
     struck_and_published(root, &old);
@@ -337,14 +339,14 @@ fn accept_refuses_a_removal_while_a_law_or_prose_cites_it_and_writes_nothing() {
     .iter()
     .map(|rel| read(root, rel))
     .collect();
-    let refused = run(root, &["accept", &old, "--write"]).failure();
+    let refused = run(root, &["compress", &old, "--write"]).failure();
     let said = out(&refused);
     assert!(
         said.contains(&format!("[.] {RULES}:16: § {keep} names it in its text")),
         "{said}"
     );
     assert!(
-        said.contains("[lib] docs/decisions/lib.md:7: names it in prose."),
+        said.contains("[lib] docs/decisions/lib.md:5: names it in prose."),
         "{said}"
     );
     let after: Vec<String> = [
@@ -365,7 +367,7 @@ fn a_removed_id_is_never_minted_again() {
     let (dir, old, _, keep) = workspace();
     let root = dir.path();
     struck_and_published(root, &old);
-    run(root, &["accept", &old, "--write"]).success();
+    run(root, &["compress", &old, "--write"]).success();
     commit(root, "remove");
     publish(root, "remove");
     git(root, &["checkout", "-q", "-b", "again"]);
@@ -494,7 +496,7 @@ fn a_cite_link_in_a_documentation_file_resolves_and_holds_a_removal() {
     assert!(!said.contains("structure"), "{said}");
     write(root, "README.md", "# Readme\n");
     run(root, &["check", "--all"]).success();
-    let refused = run(root, &["accept", &old, "--write"]).failure();
+    let refused = run(root, &["compress", &old, "--write"]).failure();
     let said = out(&refused);
     assert!(
         said.contains("[.] docs/guide.md:9: names it in prose."),
@@ -509,9 +511,10 @@ fn a_cite_link_in_a_documentation_file_resolves_and_holds_a_removal() {
             "",
         ),
     );
-    run(root, &["accept", &old, "--write"]).success();
+    run(root, &["compress", &old, "--write"]).success();
     let guide = read(root, "docs/guide.md");
-    assert!(!guide.contains(&old), "{guide}");
+    assert!(!guide.contains(&format!("[{old}]")), "{guide}");
+    assert!(guide.contains(&format!("- ~~§ {old}~~")), "{guide}");
     assert!(guide.contains(&format!("Read § {keep}.")), "{guide}");
     run(root, &["check", "--all"]).success();
 }
@@ -521,7 +524,7 @@ fn a_removed_id_written_by_hand_or_under_a_moved_docs_base_is_refused() {
     let (dir, old, _, _) = workspace();
     let root = dir.path();
     struck_and_published(root, &old);
-    run(root, &["accept", &old, "--write"]).success();
+    run(root, &["compress", &old, "--write"]).success();
     commit(root, "remove");
     publish(root, "remove");
     git(root, &["checkout", "-q", "-b", "hand"]);
@@ -561,10 +564,7 @@ fn a_removed_id_written_by_hand_or_under_a_moved_docs_base_is_refused() {
     write(
         root,
         "AGENTS.md",
-        &agents.replace(
-            "notes=\"docs/decisions/**/*.md\"",
-            "notes=\"doc/decisions/**/*.md\"",
-        ),
+        &agents.replace("notes=\"docs/decisions/", "notes=\"doc/decisions/"),
     );
     commit(root, "move docs");
     let moved = RULES.replacen("docs/", "doc/", 1);
@@ -720,4 +720,203 @@ fn a_removed_id_stays_taken_after_its_project_moves() {
         "{}",
         out(&refused)
     );
+}
+
+#[test]
+fn accept_keeps_a_published_strike_on_a_branch_and_on_main() {
+    let (dir, old, _, _) = workspace();
+    let root = dir.path();
+    struck_and_published(root, &old);
+    let note = read(root, RULES);
+    let again = run(root, &["accept", &old, "--write"]).success();
+    assert!(
+        out(&again).contains("Its struck text stays"),
+        "{}",
+        out(&again)
+    );
+    assert_eq!(read(root, RULES), note);
+    git(root, &["checkout", "-q", "main"]);
+    let on_main = run(root, &["accept", &old, "--write"]).success();
+    assert!(
+        out(&on_main).contains("carries no marker"),
+        "{}",
+        out(&on_main)
+    );
+    assert_eq!(read(root, RULES), note);
+    run(root, &["check", "--all"]).success();
+}
+
+#[test]
+fn accept_keeps_a_law_born_and_struck_on_the_branch() {
+    let (dir, _, _, _) = workspace();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "born"]);
+    let note = read(root, RULES);
+    write(
+        root,
+        RULES,
+        &format!("{note}\n**§ +born A rule born here holds.**\n"),
+    );
+    let lib = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &format!("{lib}\npub fn born() {{\n    // § +born\n    let _ = born();\n}}\n"),
+    );
+    run(root, &["fix", "--write"]).success();
+    let born = head_id(root, RULES, "A rule born here holds.");
+    let note = read(root, RULES);
+    write(
+        root,
+        RULES,
+        &note.replace("A rule born here holds.", "~~A rule born here holds.~~"),
+    );
+    run(root, &["accept", &born, "--write"]).success();
+    assert!(read(root, RULES).contains("~~A rule born here holds.~~"));
+    assert!(!read(root, "src/lib.rs").contains(&born));
+    run(root, &["check", "--all"]).success();
+}
+
+#[test]
+fn accept_keeps_a_struck_law_with_no_published_tree() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "AGENTS.md", BLOCK);
+    write(root, RULES, "# Rules\n\n**§ +gone The rule holds.**\n");
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn go() {\n    // § +gone\n    let _ = go();\n}\n",
+    );
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    run(root, &["install", "--write"]).success();
+    run(root, &["fix", "--write"]).success();
+    let gone = head_id(root, RULES, "The rule holds.");
+    let note = read(root, RULES);
+    write(
+        root,
+        RULES,
+        &note.replace("The rule holds.", "~~The rule holds.~~"),
+    );
+    run(root, &["accept", &gone, "--write"]).success();
+    assert!(read(root, RULES).contains("~~The rule holds.~~"));
+    assert!(!read(root, "src/lib.rs").contains(&gone));
+}
+
+#[test]
+fn accept_unmarks_a_struck_address_among_others() {
+    let (dir, old, _, keep) = workspace();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "many"]);
+    strike(root);
+    let lib = read(root, "src/lib.rs");
+    write(
+        root,
+        "src/lib.rs",
+        &lib.replace("let _ = keep();", "let _ = keep2();"),
+    );
+    run(root, &["accept", &old, &format!("{keep}.a"), "--write"]).success();
+    assert!(read(root, RULES).contains("~~The old rule still holds.~~"));
+    assert!(!read(root, "src/lib.rs").contains(&old));
+    run(root, &["check", "--all"]).success();
+}
+
+#[test]
+fn compress_tombstones_a_published_struck_clause() {
+    let (dir, old, _, _) = workspace();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "clause"]);
+    let note = read(root, RULES);
+    write(
+        root,
+        RULES,
+        &note.replace("- (b) Second letter.", "- (b) ~~Second letter.~~"),
+    );
+    let b = format!("{old}.b");
+    run(root, &["accept", &b, "--write"]).success();
+    let refused = run(root, &["compress", &b, "--write"]).failure();
+    assert!(
+        out(&refused).contains("does not hold the strike yet"),
+        "{}",
+        out(&refused)
+    );
+    commit(root, "strike b");
+    publish(root, "clause");
+    git(root, &["checkout", "-q", "-b", "compress"]);
+    run(root, &["compress", &b, "--write"]).success();
+    let note = read(root, RULES);
+    assert!(note.contains("- (b) **Retired.**"), "{note}");
+    assert!(!note.contains("| col | col |"), "{note}");
+    assert!(note.contains("- (a) First letter."), "{note}");
+    run(root, &["check", "--all"]).success();
+}
+
+#[test]
+fn compress_refuses_an_active_or_unpublished_address_and_writes_nothing() {
+    let (dir, old, _, keep) = workspace();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "early"]);
+    strike(root);
+    run(root, &["accept", &old, "--write"]).success();
+    let note = read(root, RULES);
+    let refused = run(root, &["compress", &old, &keep, "--write"]).failure();
+    let said = out(&refused);
+    assert!(
+        said.contains(&format!(
+            "§ {old} is struck, and the published tree, the fork point with the default branch, does not hold the strike yet: commit the strike on the default branch, and on a branch take that commit in, before `compress`."
+        )),
+        "{said}"
+    );
+    assert!(said.contains(&format!("§ {keep} is active")), "{said}");
+    assert_eq!(read(root, RULES), note);
+}
+
+#[test]
+fn squash_leaves_a_published_struck_clause_as_written() {
+    let (dir, old, _, _) = workspace();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "clause"]);
+    let note = read(root, RULES);
+    write(
+        root,
+        RULES,
+        &note.replace("- (b) Second letter.", "- (b) ~~Second letter.~~"),
+    );
+    run(root, &["accept", &format!("{old}.b"), "--write"]).success();
+    let struck = read(root, RULES);
+    run(root, &["squash", "--write"]).success();
+    assert_eq!(read(root, RULES), struck);
+}
+
+#[test]
+fn accept_of_two_struck_laws_cuts_a_doc_marker_and_a_mention_in_one_file_in_one_write() {
+    // § a74wk4ecd.d@taa1w
+    let (dir, old, _, keep) = workspace();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "strike"]);
+    let manual = read(root, "docs/manual.md");
+    write(
+        root,
+        "docs/manual.md",
+        &manual.replace(
+            "The old rule.\n",
+            &format!("The old rule.\n\nSee § {keep}.\n"),
+        ),
+    );
+    strike(root);
+    let note = read(root, RULES);
+    write(
+        root,
+        RULES,
+        &note.replace("The kept rule holds.", "~~The kept rule holds.~~"),
+    );
+    run(root, &["accept", &old, &keep, "--write"]).success();
+    assert_eq!(
+        read(root, "docs/manual.md"),
+        format!("# Manual\n\n## Old\n\nThe old rule.\n\nSee ~~§ {keep}~~.\n\n## Keep\n\nThe kept rule.\n")
+    );
+    let guide = read(root, "docs/guide.md");
+    assert!(guide.contains(&format!("- ~~§ {old}~~")), "{guide}");
+    assert!(guide.contains(&format!("Read ~~§ {keep}~~.")), "{guide}");
+    run(root, &["check", "--all"]).success();
 }

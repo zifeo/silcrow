@@ -6,7 +6,7 @@ A law is declared, cited, implemented, and one day retired. The society that edi
 
 There is no verb `apply`. A marker on every function would turn the graph into decoration: a reader could no longer tell which comment is load-bearing, so the bound on markers is stated as one a writer can meet rather than as a ratio. A declaration outside a decision note would put a law where no reader looks for one, so code and documentation may only point at a law.
 
-**§ <a id="p9e62dtvr">p9e62dtvr</a> Four verbs act on the graph: declare, cite, retire, and implement.**
+**§ <a id="p9e62dtvr">p9e62dtvr</a> ~~Four verbs act on the graph: declare, cite, retire, and implement.~~**
 
 - (a) Only a decision note declares a law. An implementation may cite a law and never declares one.
 
@@ -16,6 +16,16 @@ There is no verb `apply`. A marker on every function would turn the graph into d
 
 - (d) A marker sits on code that carries the law or the clause it names.
 
+Its (b) held a letter taken even when `squash` erased a clause only the branch knew, against [p3d0xmb3t.a](grammar.md#p3d0xmb3t), and retiring is no verb of its own: it is a step of the model of a law, [sh08cg85f](model.md#sh08cg85f), of a clause, [pxb8k3rpp](model.md#pxb8k3rpp), and of an id, [n78k6apjw](model.md#n78k6apjw). Its successor keeps the other three.
+
+**§ <a id="v28tpyq3p">v28tpyq3p</a> Three verbs act on the graph: declare, cite and implement.**
+
+- (a) Only a decision note declares a law. An implementation may cite a law and never declares one.
+
+- (b) Implementing is a marker in code or documentation, never a written keyword, and the project policy names which surfaces a law owes.
+
+- (c) A marker sits on code that carries the law or the clause it names.
+
 ## Drafts
 
 A spec is often written before its code, on a branch or on the default branch itself, and a law that owed its markers at once would fail `check` until the code landed. A draft is declared and active, so a cite, a mention or a plan can name it while it waits for its code. The `?` sits where the writer already looks, on the sign of the head or after the letter of a clause, and it is never hashed, so implementing a draft moves no id and no pin. A marker on a draft would pin code to a promise the tree still calls unimplemented, so the marker is what ends the draft: `fix` drops the `?` that a marker names. A draft may land on the default branch, and a promise that lands there without its code is one a person approves. A published law made a draft again loses the duty its markers paid. So a comparing check names both for the person who merges ([j44p1s9z8.g](compare.md#j44p1s9z8)).
@@ -24,7 +34,7 @@ A draft is a promise without its code, and one left waiting for months is forgot
 
 **§ <a id="pxmeee9ra">pxmeee9ra</a> A law head that opens `§?`, or a clause whose letter reads `(<letter>)?`, declares a draft: a law or a clause the tree holds before its code.**
 
-- (a) The draft forms are `**§? <id> <sentence>**`, `**§? +<name> <sentence>**`, the same opened `§!?` for a public promise, `- (<letter>)? <text>` and `- (+)? <text>`, and a `?` anywhere else in a note is text.
+- (a) ~~The draft forms are `**§? <id> <sentence>**`, `**§? +<name> <sentence>**`, the same opened `§!?` for a public promise, `- (<letter>)? <text>` and `- (+)? <text>`, and a `?` anywhere else in a note is text.~~
 
 - (b) Every clause of a draft law is a draft.
 
@@ -36,9 +46,13 @@ A draft is a promise without its code, and one left waiting for months is forgot
 
 - (f) The age of a draft is the date of the earliest commit that adds its head or its clause line as the tree writes it, its `?` included.
 
+Its (a) named no draft form for a row of a table that letters its rows, so `fix` could only implement such a law whole, and wrote the `?` of a row it kept a draft onto the first `§` of the row's text. Its successor, [pxmeee9ra.g](lifecycle.md#pxmeee9ra), adds the row forms.
+
+- (g) The draft forms are `**§? <id> <sentence>**`, `**§? +<name> <sentence>**`, the same opened `§!?` for a public promise, `- (<letter>)? <text>`, `- (+)? <text>`, and a table row whose first cell opens `(<letter>)?` or `(+)?` under a law whose table letters its rows, and a `?` anywhere else in a note is text.
+
 **§ <a id="wy8jqnvbm">wy8jqnvbm</a> The code and documentation duties bind every active law and clause that is not a draft.**
 
-- (a) A marker that names a draft, a clause of a draft law included, fails `check`, and its message says to drop the `?`.
+- (a) ~~A marker that names a draft, a clause of a draft law included, fails `check`, and its message says to drop the `?`.~~
 
 - (b) An adoption owes each address it names once the declaring project drops its `?`.
 
@@ -48,11 +62,11 @@ A draft is a promise without its code, and one left waiting for months is forgot
 
 ## Nothing disappears unseen
 
-Git versions the files, and a law that reached the default branch may already be implemented, cited, or read by someone on another branch. Deleting it while it is active would leave their pointers resolving to nothing, or worse, to a later law under the same letter. Silcrow is a review aid, not a gate on history: `check` reads the tree as it stands and does not refuse a deletion that leaves nothing behind. The strike is how a law retires, and the removal of a published strike is how it leaves the tree. A deletion is shown where a person approves the change: `diff` lists every law, clause, and alias anchor that the comparison point wrote and the change deleted ([n4fbh9vd4.b](diff.md#n4fbh9vd4)), as removed when the comparison point held it struck and as deleted when nothing struck it first, and a pointer left on a deleted id fails `check` as unresolved.
+Git versions the files, and a law that reached the default branch may already be implemented, cited, or read by someone on another branch. Deleting it while it is active would leave their pointers resolving to nothing, or worse, to a later law under the same letter. Silcrow is a review aid, not a gate on history: `check` reads the tree as it stands and does not refuse a deletion that leaves nothing behind. The strike is how a law retires, and its struck text stays where it was declared. A person who abrogates a published strike to shorten a note takes it out of the tree in a change of its own. A deletion is shown where a person approves the change: `diff` lists every law, clause, and alias anchor that the comparison point wrote and the change deleted ([n4fbh9vd4.b](diff.md#n4fbh9vd4)), as removed when the comparison point held it struck and as deleted when nothing struck it first, and a pointer left on a deleted id fails `check` as unresolved.
 
 ## Strike
 
-One form, at the site of the law, on every branch, so the diff shows the withdrawal and the law reads as dead where it was declared. Both ids stay legible in the diff: the struck one is dead, the new one is active, and the marker that pointed at the first moves to the second in the same commit. A struck law that comes back to life is a decision reversed, and it reads as one.
+One form, at the site of the law, on every branch, so the diff shows the withdrawal and the law reads as dead where it was declared. Both ids stay legible in the diff: the struck one is dead, the new one is active, and the marker that pointed at the first moves to the second in the same commit. A decision reversed is a successor law, reworded, declared beside the strike, so the record keeps both.
 
 ```markdown
 **§ 7k2m9x1ab ~~Control plane down: the workload fails open.~~**
@@ -66,11 +80,13 @@ The example is context only.
 
 - (a) A law is struck as `**§ <id> ~~<sentence>~~**` and a clause as `- (<letter>) ~~<text>~~`. A tilde pair inside backticks is no strike.
 
-- (b) A struck carrying sentence retires the law and every clause under it.
+- (b) ~~A struck carrying sentence retires the law and every clause under it.~~
 
-- (c) A marker on a struck or retired clause, a tombstone included, fails `check`.
+- (c) ~~A marker on a struck or retired clause, a tombstone included, fails `check`.~~
 
-- (d) A law that the comparison point held struck and the other side declares active reads in `diff` as revived.
+- (d) ~~A law that the comparison point held struck and the other side declares active reads in `diff` as revived.~~
+
+What a strike does next is written in the models: a struck law retires every clause under it ([sh08cg85f.f](model.md#sh08cg85f), [pxb8k3rpp.e](model.md#pxb8k3rpp)), a marker on a retired address fails ([tavfa9ps9.d](model.md#tavfa9ps9)), and a strike the comparison point holds is terminal: removing its tildes fails a comparing `check`, for a law ([sh08cg85f.g](model.md#sh08cg85f)) as for a clause ([pxb8k3rpp.o](model.md#pxb8k3rpp)), and `diff` shows it revived. A decision reversed is a successor law, reworded. A strike only the branch holds is an edit its writer may undo ([sh08cg85f.h](model.md#sh08cg85f), [pxb8k3rpp.l](model.md#pxb8k3rpp)).
 
 ## Contradictions
 
@@ -86,29 +102,49 @@ Later-wins needs a total order git does not supply, and more-specific-wins needs
 
 ## Squash
 
-On a branch the note is a journal of amendments. On the default branch it is the current law, and git holds the chronology. `squash` gives the notes squash-merge semantics: what only lived on a branch was never published, so it goes, and what was published keeps the record a reader needs. A clause letter stays either way, as a one-line tombstone, since a letter that came back would give an old `id.c` a new meaning. The base is decidable from git, which is what makes the branch-born case safe to delete. Run late on the default branch, the first parent already carries the law, so a late run can leave a tombstone it could have removed, and it never removes a published law. A tree that is not yet squashed is legible, not broken, so nothing runs `squash` behind a person's back.
+On a branch the note is a journal of amendments: designs tried and dropped before anyone else read them. `squash` gives the notes squash-merge semantics: what the default branch never held active was never a rule in force for any reader, so it goes, and what it held active stays exactly as written, struck text included. `squash` erases, it never abrogates: only `compress` retires what the default branch held active. A clause born and struck on the branch goes like a law born there. One with an active compound under it stays, so no compound loses its parent. The rule is one predicate, read from git: the first-parent history of the default branch up to the comparison point, the fork point on a branch and `HEAD` on the default branch. So `squash` leaves the same tree before the merge and after a merge commit or a squash merge, and a comparing `check` takes in review the erasure it would take pushed. A fast-forward is no merge: it lands the branch's commits on the default branch as its own, so what they held active the default branch held, and stays. Only the tokens differ: an id or a letter erased before the merge is free again, since no reader outside the branch held it, and one the default branch held for a commit, even struck, stays taken. A write on the default branch skips the review a pull request gives, so `squash` writes there only when a person asks for it with `--on-default-branch`. A tree that is not yet squashed is legible, not broken, so nothing runs `squash` behind a person's back.
 
-**§ <a id="n5tk6t1rx">n5tk6t1rx</a> `squash` is a step a person runs by hand.**
+**§ <a id="n5tk6t1rx">n5tk6t1rx</a> ~~`squash` is a step a person runs by hand.~~**
 
 - (a) Its base is the fork point with the default branch, or on that branch the first parent of `HEAD`, and it runs on a branch before its merge or on the default branch right after it.
 
+**§ <a id="m2gcm2ckr">m2gcm2ckr</a> `squash` is a step a person runs by hand, and it erases the same before the merge and after it.**
+
+- (a) Its comparison point is `HEAD` on the default branch, and elsewhere the newest commit of the first-parent history of the default branch that the fork point holds, so a detached `HEAD` and a branch at one commit share it.
+
+- (b) On the default branch it writes only with `--on-default-branch`.
+
+- (c) It erases a struck law or clause that the first-parent history of the default branch held active in no commit up to its comparison point, whether the branch bore it or a merge brought it.
+
+Asked by the owner on 2026-11-15 and 2026-12-03: squash-merge semantics, run by hand before the merge, and on the default branch only behind a flag.
+
+What `squash` erases and keeps is the row of `squash` in the models: a struck law the default branch never held active is erased ([sh08cg85f.j](model.md#sh08cg85f)), a struck clause it never held active is erased unless an active compound hangs under it ([pxb8k3rpp.g](model.md#pxb8k3rpp), [pxb8k3rpp.h](model.md#pxb8k3rpp)), though under a struck law it goes even then, and `check` fails the compound it leaves with no parent, a gap between that row and the grammar the model names as a finding, a struck mention of what it erases goes with it, and the id or the letter it frees is free again unless the default branch held it ([n78k6apjw.f](model.md#n78k6apjw)). The words around that mention stay as written: a sentence that led to it, as `see` before it, is the person's to mend.
+
 **§ <a id="mstqr8xqs">mstqr8xqs</a> `squash` deletes what was never published and keeps every letter it leaves taken.**
 
-- (a) A struck law absent from the base is deleted with its body and its clauses. A struck law present at the base stays as it is, for `accept` to remove.
+- (a) ~~A struck law absent from the base is deleted with its body and its clauses. A struck law present at the base stays as it is, for `accept` to remove.~~
 
-- (b) A struck clause becomes the tombstone `(<letter>) **Retired.**` without its body, except one absent from the base with an active compound under it, which stays as written so no compound loses its parent.
+- (b) ~~A struck clause becomes the tombstone `(<letter>) **Retired.**` without its body, except one absent from the base with an active compound under it, which stays as written so no compound loses its parent.~~
 
-- (c) It refuses, and writes nothing, while a marker or a cite outside the removed lines names a clause or a law it would remove or tombstone. It names each one.
+- (c) ~~It refuses, and writes nothing, while a marker or a cite outside the removed lines names a clause or a law it would remove or tombstone. It names each one.~~
 
 - (d) Every id it leaves reads as it did before the squash.
 
-## Removal
+- (e) It erases a law or a clause with its body and the blank line above it.
 
-A strike keeps a published law in its note so that every branch reads it as retired before it goes. Once the published tree holds the strike, the text has done that work, and a note that kept every retired law forever would bury the active ones. The removal is the second half of a retirement, in a change of its own that a person reviews: the law goes with every pointer that only existed for it, and git keeps the record. It waits for the published strike for two reasons. A branch forked before the strike must first read the law as retired. And `diff` can then tell the two apart: what the comparison point held struck and the change dropped is removed, what it held active is deleted. A removal touches only what pointed at the law, and the pins around a deleted marker held before it went, so they are re-pinned with it rather than handed to `accept` as drifts.
+- (f) A struck law the default branch held active stays as written, with each clause it held active, and loses each clause it never held active.
 
-A clause of a law that stays is never removed. Its tombstone is one line, and it is the only reservation of its letter that `check`, which reads the tree alone, can hold against the same letter written again by hand. A clause line carries no id, so git cannot find a letter in history the way it finds an id. A removed law needs no such line: its head carried its id, `git log -S` finds the id in the published history, and the id stays taken ([cmx8g7zp2.b](identity.md#cmx8g7zp2)).
+- (g) It refuses, and writes nothing, while a marker, a cite, a mention, or a struck mention in another project or in the text of a law, outside the erased lines names a clause or a law it would erase, so no erased letter is given again under a name that still points at it. It names each one.
 
-**§ <a id="vw7bmw3s3">vw7bmw3s3</a> `accept <id>` on a struck law removes it from the tree with everything that only existed for it, once the published tree holds it struck or never held it.**
+## Retirement and abrogation
+
+A struck law stays in its note as the record of how the product changed, the way a repealed article stays in a code, and an agent that loads the note reads that history without asking git. So retiring a law deletes what pointed at it and leaves its text: `accept` on a struck law or clause takes its markers, explicit ends and adoptions in every project, and re-pins the pins around them, which held before they went, rather than handing them back as drifts. It does the same on a branch and on the default branch, so its result never depends on what the published tree holds.
+
+A mention of a retired address in the documentation is struck with it, so the guide keeps the history and reads it as history; a cite in the text of another law stays as written, since rewriting it would change that law. A note that keeps every strike grows, and its struck text costs a reader's context while `note-words` counts only active text. Abrogation answers that: `compress` is the explicit step a person takes to shorten a note, in a change of its own that a person reviews, never a routine step of a retirement. A law leaves the tree with every pointer that only existed for it, and git keeps the record. A clause of a law that stays becomes a tombstone, the only reservation of its letter that `check`, which reads the tree alone, can hold against the same letter written again by hand: a clause line carries no id, so git cannot find a letter in history the way it finds an id. A removed law needs no such line: its head carried its id, `git log -S` finds the id in the published history, and the id stays taken ([cmx8g7zp2.b](identity.md#cmx8g7zp2)). `compress` waits for the published strike for two reasons. A branch forked before the strike must first read the law as retired. And `diff` can then tell the two apart: what the comparison point held struck and the change dropped is removed, what it held active is deleted.
+
+The state each step leaves is a row of a model: `accept` of a struck address is [sh08cg85f.i](model.md#sh08cg85f) and [pxb8k3rpp.f](model.md#pxb8k3rpp), `compress` is [sh08cg85f.k](model.md#sh08cg85f) and [pxb8k3rpp.i](model.md#pxb8k3rpp), and what they do to each pointer is [tavfa9ps9](model.md#tavfa9ps9). The laws below keep their refusals, their messages and their re-pins.
+
+**§ <a id="vw7bmw3s3">vw7bmw3s3</a> ~~`accept <id>` on a struck law removes it from the tree with everything that only existed for it, once the published tree holds it struck or never held it.~~**
 
 - (a) It deletes the law with its body, its clauses and its alias anchors, and in every project of the workspace each marker, explicit end and adoption of it and each line that holds nothing but references to it. No other line changes.
 
@@ -121,3 +157,27 @@ A clause of a law that stays is never removed. Its tombstone is one line, and it
 - (e) What it removes reads struck in its note: a struck law, or a struck clause.
 
 - (f) A struck clause, a tombstone or an alias anchor that no law of its note holds fails `check`.
+
+**§ <a id="a74wk4ecd">a74wk4ecd</a> `accept <address>` on a struck law or clause deletes its markers, explicit ends and adoptions in every project of the workspace, and its struck text stays in its note.**
+
+- (a) It acts alike on a branch and on the default branch, whatever the published tree holds.
+
+- (b) A pin that held before, and whose span or followed callee a deleted marker moved, is re-pinned in the same run. A pin that had drifted stays drifted.
+
+- (c) What it unmarks reads struck in its note: a struck law, a struck clause, or a clause of a struck law.
+
+- (d) It strikes in place each mention of that address in the Markdown and MDX documentation of every project, `~~§ <address>~~`, leaves a mention in any other file as written, where it warns, and leaves a cite in the text of a law as written.
+
+**§ <a id="wt9yvd3gw">wt9yvd3gw</a> `compress <address>...` abrogates each struck law or clause it names whose strike the published tree holds.**
+
+- (a) A law leaves the tree with its body, its clauses and its alias anchors, and in every project of the workspace each marker, explicit end and adoption of it and each line that holds nothing but references to it. No other line changes.
+
+- (b) A struck clause of an active law becomes the tombstone `(<letter>) **Retired.**` without its body, and its markers, explicit ends and adoptions go as a law's do.
+
+- (c) It refuses, names each reason, and writes nothing while an address it names is active, its strike is not held by the published tree, or the text of another law or a sentence of prose cites it.
+
+- (d) A pin that held before, and whose span or followed callee the abrogation moved, is re-pinned in the same run. A pin that had drifted stays drifted.
+
+- (e) A struck clause, a tombstone or an alias anchor that no law of its note holds fails `check`.
+
+- (f) Its base is the fork point with the default branch. On the default branch it writes only with `--on-default-branch`, and its base is then `HEAD`.

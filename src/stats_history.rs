@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use crate::diff::{Moved, PinAt, Tree};
 use crate::marker::MarkerAddr;
 use crate::parse::{Clause, Law};
-use crate::policy::TestPaths;
 use crate::span::{self, CodeFile};
 use crate::walk;
 
@@ -53,7 +52,7 @@ impl Cause {
     }
 
     fn of(moved: &Moved) -> Self {
-        // § bx4hdwv3s.a@8qt6j
+        // § bx4hdwv3s.a@rydmn
         [
             (moved.span, Cause::Span),
             (moved.prefix || moved.above, Cause::Prefix),
@@ -107,7 +106,7 @@ struct FilePatch {
 impl FilePatch {
     /// Whether every line the patch removes or adds is blank, a marker, an end or a follow mark.
     fn annotations_only(&self) -> bool {
-        // § bx4hdwv3s.f@j172y
+        // § bx4hdwv3s.f@311vr
         self.patch
             .lines()
             .skip_while(|line| !line.starts_with("@@ "))
@@ -189,15 +188,20 @@ impl Floor {
     }
 }
 
-pub fn run(root: &Path, range: Option<&str>, since: Option<&str>, json: bool) -> Result<()> {
-    // § bx4hdwv3s@vp4mr
-    crate::published::require_history(root)?;
-    let rev = match range {
-        Some(range) => range.to_string(),
-        None => crate::published::tip(root, &[root])?,
-    };
-    let history = read(root, &rev, since)?;
-    // § v0nc7pmm7@6ycy5
+/// The history of the project at `root` over `range`, the first-parent history of the default
+/// branch without one. Its laws and code are read from `end`, the project as the right end of
+/// the range holds it, `None` when that end holds none.
+pub fn run(
+    root: &Path,
+    end: Option<&Path>,
+    range: &Range,
+    since: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    // § bx4hdwv3s@nn4dm
+    let mut history = read(root, end, &range.rev, since)?;
+    history.rev = range.shown.clone();
+    // § v0nc7pmm7@dsh4n
     if json {
         println!("{}", serde_json::to_string_pretty(&history.json())?);
     } else {
@@ -207,8 +211,15 @@ pub fn run(root: &Path, range: Option<&str>, since: Option<&str>, json: bool) ->
     Ok(())
 }
 
-fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
-    // § bx4hdwv3s@s6k6a
+/// The revisions `stats --history` walks, and the name its report gives them: the range as
+/// typed, or the default branch by its name, whichever ref holds it.
+pub struct Range {
+    pub rev: String,
+    pub shown: String,
+}
+
+fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Result<History> {
+    // § bx4hdwv3s@bttcg
     let since_arg = since.map(|date| format!("--since={date}"));
     let mut args = vec![
         "--first-parent",
@@ -220,16 +231,11 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
     args.extend(since_arg.as_deref());
     args.extend([rev, "--"]);
     let commits = parse_walk(&crate::meta::patch_walk(root, &args)?)?;
-    let project = walk::Project::at(root)?;
     let mut weeks: BTreeMap<String, Week> = BTreeMap::new();
     let mut repins: Vec<Repin> = Vec::new();
     let mut renamed: BTreeMap<String, String> = BTreeMap::new();
-    for (commit, facts) in
-        commits
-            .iter()
-            .zip(weigh_all(root, &project, &TestPaths::at(root)?, &commits)?)
-    {
-        // § bx4hdwv3s.c@80hmg
+    for (commit, facts) in commits.iter().zip(weigh_all(root, &commits)?) {
+        // § bx4hdwv3s.c@e7k15
         let week = weeks.entry(commit.week.clone()).or_default();
         week.commits += 1;
         week.governed += usize::from(facts.governed);
@@ -246,7 +252,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
         renamed.extend(facts.renamed);
         repins.extend(facts.repins);
     }
-    // § bx4hdwv3s.e@r6zpt
+    // § bx4hdwv3s.e@bgvj0
     let current = |addr: &MarkerAddr| {
         let mut addr = addr.clone();
         // A remint never names an id twice, and the bound guards a hand-written cycle.
@@ -263,7 +269,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
     let mut touched: BTreeSet<(String, Option<String>)> = BTreeSet::new();
     for repin in &repins {
         let addr = current(&repin.addr);
-        // § bx4hdwv3s.b@tgfrf
+        // § bx4hdwv3s.b@0pysf
         let counts = addresses.entry(addr.display()).or_default();
         counts.causes.add(repin.cause);
         counts.with_test += usize::from(repin.with_test);
@@ -274,13 +280,16 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
             touched.insert((addr.id.clone(), addr.letter.clone()));
         }
     }
-    // § bx4hdwv3s.f@xwvws
+    // § bx4hdwv3s.f@ntaea
     let floor = Floor {
         repins: repins.iter().filter(|r| r.cause != Cause::Remint).count(),
         unedited: repins.iter().filter(|r| r.unedited).count(),
     };
     // § end bx4hdwv3s.f
-    let scan = crate::parse::scan_root(root)?;
+    let (scan, code) = match end {
+        Some(end) => (crate::parse::scan_root(end)?, CodeFile::read_all(end)?),
+        None => (crate::parse::Scan::default(), Vec::new()),
+    };
     Ok(History {
         rev: rev.to_string(),
         since: since.map(str::to_string),
@@ -288,7 +297,7 @@ fn read(root: &Path, rev: &str, since: Option<&str>) -> Result<History> {
         addresses,
         weeks,
         never: never_repinned(&scan.laws, &touched),
-        overhead: overhead(&CodeFile::read_all(root)?),
+        overhead: overhead(&code),
         floor,
     })
 }
@@ -380,12 +389,7 @@ struct Touched<'a> {
 /// The facts of each of `commits`, in order. Building the follow index of a tree is the cost
 /// of the walk, and a commit reuses the tree of the one before it, so the walk runs in a few
 /// stretches of consecutive commits side by side, each tree already parallel within.
-fn weigh_all(
-    root: &Path,
-    project: &walk::Project,
-    test_paths: &TestPaths,
-    commits: &[Commit],
-) -> Result<Vec<Facts>> {
+fn weigh_all(root: &Path, commits: &[Commit]) -> Result<Vec<Facts>> {
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get() / 4)
         .clamp(1, commits.len().max(1));
@@ -398,7 +402,7 @@ fn weigh_all(
                     let mut last = None;
                     stretch
                         .iter()
-                        .map(|commit| weigh(root, project, test_paths, commit, &mut last))
+                        .map(|commit| weigh(root, commit, &mut last))
                         .collect()
                 })
             })
@@ -418,22 +422,32 @@ fn weigh_all(
     Ok(out)
 }
 
-fn weigh(
-    root: &Path,
-    project: &walk::Project,
-    test_paths: &TestPaths,
-    commit: &Commit,
-    last: &mut Option<(String, Tree)>,
-) -> Result<Facts> {
+fn weigh(root: &Path, commit: &Commit, last: &mut Option<(String, Tree)>) -> Result<Facts> {
     let mut facts = Facts::default();
-    let held = |rel: &str| {
-        let rel = Path::new(rel);
-        walk::walks_to(project, rel) || project.is_note(rel)
+    // Each side of the commit is read under the block it holds, the parent's and its own.
+    let projects = [
+        match &commit.parent {
+            Some(parent) => Some(walk::Project::at_commit(root, parent)?),
+            None => None,
+        },
+        Some(walk::Project::at_commit(root, &commit.sha)?),
+    ];
+    let side_is =
+        |side: usize, file: &FilePatch, what: &dyn Fn(&walk::Project, &Path) -> bool| match (
+            &projects[side],
+            &file.paths[side],
+        ) {
+            (Some(project), Some(path)) => what(project, Path::new(path)),
+            _ => false,
+        };
+    let held = |project: &walk::Project, rel: &Path| {
+        walk::walks_to(project, rel) || (project.owns(rel) && project.is_note(rel))
     };
+    let is_note = |project: &walk::Project, rel: &Path| project.owns(rel) && project.is_note(rel);
     let patches: Vec<&FilePatch> = commit
         .files
         .iter()
-        .filter(|file| file.paths.iter().flatten().any(|p| held(p)))
+        .filter(|file| (0..2).any(|side| side_is(side, file, &held)))
         .collect();
     let mut texts: [Vec<Option<String>>; 2] = Default::default();
     let revs = [commit.parent.as_deref(), Some(commit.sha.as_str())];
@@ -456,11 +470,7 @@ fn weigh(
     let mut notes: [Vec<Law>; 2] = Default::default();
     let mut notes_patch = String::new();
     for ((patch, old), new) in patches.into_iter().zip(old_texts).zip(new_texts) {
-        let note = patch
-            .paths
-            .iter()
-            .flatten()
-            .any(|p| project.is_note(Path::new(p)));
+        let note = (0..2).any(|side| side_is(side, patch, &is_note));
         if note {
             for (side, text) in [&old, &new].into_iter().enumerate() {
                 if let (Some(path), Some(text)) = (&patch.paths[side], text) {
@@ -514,8 +524,10 @@ fn weigh(
                 continue;
             };
             let tests = code.cfg_test_rows();
-            // § kwxna1ebv.c@b4gxt
-            let in_tests = test_paths.holds(Path::new(path));
+            // § kwxna1ebv.c@c9jyp
+            let in_tests = projects[side]
+                .as_ref()
+                .is_some_and(|project| project.tests.holds(Path::new(path)));
             for row in span::marker_rows(&code.rel, &code.text, code.tree()) {
                 if !file.patch.lines[side].contains(&(row.idx + 1)) {
                     continue;
@@ -544,7 +556,7 @@ fn weigh(
     let mut moved: Vec<(&String, &Pin)> = Vec::new();
     for (address, pins) in &added {
         let before = removed.get(address).map_or(0, Vec::len);
-        // § bx4hdwv3s.c@nftkd
+        // § bx4hdwv3s.c@pfd6b
         facts.markers_added += pins.len().saturating_sub(before);
         // § end bx4hdwv3s.c
         let old = digests(removed.get(address));
@@ -574,7 +586,7 @@ fn weigh(
     if repinned.is_empty() {
         return Ok(facts);
     }
-    // § bx4hdwv3s.a@venrm
+    // § bx4hdwv3s.a@j3meb
     let scheme = crate::log::is_scheme_remint(root, &commit.sha)?;
     let needs_trees = !scheme && repinned.iter().any(|(old, new)| old.addr.id == new.addr.id);
     let trees = match (needs_trees, &commit.parent) {
@@ -588,7 +600,7 @@ fn weigh(
         }
         _ => None,
     };
-    // § bx4hdwv3s.aa@m2gwb
+    // § bx4hdwv3s.aa@ddeec
     let recorded = match (&trees, &commit.parent) {
         (Some(_), Some(parent)) => Some((
             crate::scheme::recorded_at(root, parent)?,
@@ -634,7 +646,7 @@ fn weigh(
             cause => cause,
         };
         // § end bx4hdwv3s.a
-        // § bx4hdwv3s.f@85rq2
+        // § bx4hdwv3s.f@f9mf1
         let unedited = cause != Cause::Remint
             && read.as_ref().is_some_and(|read| {
                 !read.text
@@ -674,7 +686,7 @@ fn tested(
     removed: &BTreeMap<String, Vec<Pin>>,
     key: &dyn Fn(&MarkerAddr) -> String,
 ) -> bool {
-    // § bx4hdwv3s.b@drfye
+    // § bx4hdwv3s.b@0q0gb
     let law = |pin: &Pin| {
         key(&MarkerAddr {
             letter: None,
@@ -701,7 +713,7 @@ fn pin_at<'a>(pin: &'a Pin, text: &'a str) -> PinAt<'a> {
 
 /// Whether the commit changed a line inside the span of a marker, on either side of `file`.
 fn governs(file: &Touched) -> bool {
-    // § bx4hdwv3s.c@7d4pq
+    // § bx4hdwv3s.c@sepxs
     (0..2).any(|side| {
         let Some(code) = &file.files[side] else {
             return false;
@@ -723,7 +735,7 @@ fn governs(file: &Touched) -> bool {
 /// The laws and clauses the notes a commit touched declare and strike, `renames` pairing each
 /// reminted id with its successor.
 fn note_facts(old: &[Law], new: &[Law], renames: &BTreeMap<&str, &str>, facts: &mut Facts) {
-    // § bx4hdwv3s.c@xk3kt
+    // § bx4hdwv3s.c@ae5f8
     let mut before: BTreeMap<&str, &Law> = BTreeMap::new();
     for law in old {
         before.insert(&law.id, law);
@@ -763,7 +775,7 @@ fn note_facts(old: &[Law], new: &[Law], renames: &BTreeMap<&str, &str>, facts: &
 /// The laws and clauses of the tree, drafts aside, that no re-pin of `touched` reached: a law
 /// with none of its own markers or of its clauses re-pinned, a clause with none of its own.
 fn never_repinned(laws: &[Law], touched: &BTreeSet<(String, Option<String>)>) -> Vec<String> {
-    // § bx4hdwv3s.d@3s0tq
+    // § bx4hdwv3s.d@f26da
     let hit = |id: &str, letter: Option<&String>| {
         touched
             .iter()
@@ -792,9 +804,12 @@ fn never_repinned(laws: &[Law], touched: &BTreeSet<(String, Option<String>)>) ->
 
 /// Per language, the code lines of the tree beside its marker and end lines.
 fn overhead(files: &[CodeFile]) -> BTreeMap<&'static str, Overhead> {
-    // § bx4hdwv3s.d@99fvn
+    // § bx4hdwv3s.d@hrchv
     let mut out: BTreeMap<&'static str, Overhead> = BTreeMap::new();
-    for file in files {
+    for file in files
+        .iter()
+        .filter(|file| !crate::harness::writes(&file.rel))
+    {
         let entry = out
             .entry(file.lang.map_or("other", |lang| lang.id))
             .or_default();
@@ -926,7 +941,7 @@ impl History {
                 counts.neither
             );
         }
-        // § bx4hdwv3s.f@g5bmp
+        // § bx4hdwv3s.f@vt880
         let _ = writeln!(
             out,
             "\nFalse-positive floor: {} of {} re-pins other than remints ({}) followed no edit of the code or law text their pin reads and gave it no code it had not read",

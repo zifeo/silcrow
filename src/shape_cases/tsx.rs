@@ -94,7 +94,7 @@ fn spanned(lang: &LangSpec, src: &str, line: usize) -> Option<String> {
 
 #[test]
 fn a_jsx_marker_spans_the_child_right_below_it() {
-    // § rr512n5e2.k@rgcp9
+    // § rr512n5e2.k@y6ysa
     assert_eq!(
         spanned(&TSX, CARD, 4).as_deref(),
         Some("<Approve user={user} limit={500} />")

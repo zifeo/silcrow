@@ -37,7 +37,7 @@ pub fn decide_follow(
     call: Option<CallMark>,
     boundary: bool,
 ) -> FollowDecision {
-    // § jncrstyg1.d@8k7nm
+    // § jncrstyg1.d@6q5q8
     if !in_tree {
         return FollowDecision::Stop;
     }
@@ -53,7 +53,7 @@ pub fn decide_follow(
     if decl == Some(DeclMark::Functional) {
         return FollowDecision::Follow;
     }
-    // § one jncrstyg1.a@7dc0w
+    // § one jncrstyg1.a@sn04k
     if boundary {
         return FollowDecision::Stop;
     }
@@ -61,7 +61,7 @@ pub fn decide_follow(
 }
 
 pub fn parse_decl_mark(line: &str) -> Option<DeclMark> {
-    // § jncrstyg1.c@8sq9g
+    // § jncrstyg1.c@erkyc
     let payload = mark_payload(line)?;
     match payload {
         "technical" => Some(DeclMark::Technical),
@@ -77,7 +77,7 @@ pub fn is_annotation(line: &str) -> bool {
 }
 
 pub fn parse_call_mark(line: &str) -> Option<CallMark> {
-    // § jncrstyg1.e@tc8rq
+    // § jncrstyg1.e@t07xj
     let payload = mark_payload(line)?;
     match payload {
         "skip" => Some(CallMark::Skip),
@@ -87,7 +87,7 @@ pub fn parse_call_mark(line: &str) -> Option<CallMark> {
 }
 
 fn mark_payload(line: &str) -> Option<&str> {
-    // § jncrstyg1.e@x7vz4
+    // § jncrstyg1.e@c1bwr
     let trimmed = line.trim();
     let body = trimmed
         .strip_prefix("//")
@@ -351,7 +351,7 @@ const STD_ROOTS: [&str; 3] = ["std", "core", "alloc"];
 /// Whether the follow index reads the file at `rel`: a code file a tested grammar reads, or a
 /// `Cargo.toml`, whose crate names tell a workspace path from a dependency's.
 pub fn reads_path(rel: &Path) -> bool {
-    // § d1bc2zca5.d@9hssv
+    // § d1bc2zca5.d@30156
     // A data file the code reads at run time is none of these, so no call reaches it.
     span_lang::lang_for_path(rel).is_some()
         || rel
@@ -430,13 +430,13 @@ pub struct Broken {
 impl FollowIndex {
     /// Every file of the tree the index reads, with its text.
     pub fn sources(root: &Path) -> Result<Vec<(PathBuf, String)>> {
-        // § pyw49tg9j.h@4wptp
+        // § pyw49tg9j.h@sy70z
         let mut files = Vec::new();
         for path in walk::code_files(root)? {
             if !reads_path(&path) {
                 continue;
             }
-            let text = std::fs::read_to_string(&path)?;
+            let text = crate::side::read_to_string(&path)?;
             let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
             files.push((rel, text));
         }
@@ -461,14 +461,14 @@ impl FollowIndex {
     /// The index, reading the calls of every file when `every` asks, and otherwise only those a
     /// pin reads: both answer alike for every span of the tree.
     fn build(files: &[CodeFile], tests: &TestPaths, every: bool) -> Self {
-        // § d1bc2zca5@a0b5k
+        // § d1bc2zca5@ctz1r
         let test_rows = crate::span::test_rows(files);
         let cfg_rows = crate::span::cfg_rows(files);
         let rows = |table: &BTreeMap<PathBuf, Vec<(usize, usize)>>, f: &CodeFile| {
             table.get(&f.rel).cloned().unwrap_or_default()
         };
         let analyse = |(f, calls): (&CodeFile, bool)| {
-            // § faq86xmas.a@fn6pj
+            // § faq86xmas.a@h9b50
             let (test, cfg, in_tests) =
                 (rows(&test_rows, f), rows(&cfg_rows, f), tests.holds(&f.rel));
             f.memo(&("file nodes", &test, &cfg, in_tests, calls), || {
@@ -702,7 +702,7 @@ impl FollowIndex {
                 }
             }
         };
-        // § kv22y3ap6.d@2ye0g
+        // § kv22y3ap6.d@zvtsx
         // A function owns the calls it holds outside the functions nested in it, and those of
         // its attributes; a class every call in what it reads; a constant or an enum those of
         // its declaration alone, so two constants one statement names do not join one cycle.
@@ -747,7 +747,7 @@ impl FollowIndex {
         for (idx, &scc) in scc_of.iter().enumerate() {
             members[scc].push(idx);
         }
-        // § d1bc2zca5.a@4p4gp
+        // § d1bc2zca5.a@g6t4e
         for group in &mut members {
             group.sort_by_key(|&i| (path_key(&functions[i].path), functions[i].start));
         }
@@ -842,7 +842,7 @@ impl FollowIndex {
     /// The shape of the body `idx`, the walk of the stretches it reads with every followed
     /// call named by its callee's supernode hash.
     fn record_shape(&self, file: &CodeFile, idx: usize) -> String {
-        // § faq86xmas.a@hpgj9
+        // § faq86xmas.a@86kwh
         let Some(lang) = file.lang.filter(|_| file.parsed()) else {
             return String::new();
         };
@@ -856,7 +856,7 @@ impl FollowIndex {
             let calls = self.span_calls(&rec.path, start, end, &[]);
             tokens.extend(self.tokens_in(calls, own, reach));
         }
-        // § k6rfj5k37.c@zq6ht
+        // § k6rfj5k37.c@zskaj
         if rec.lang != "bash" {
             for &at in &rec.names_at {
                 tokens.insert(at, "declared".to_string());
@@ -906,11 +906,11 @@ impl FollowIndex {
         own: Option<usize>,
         reach: Option<&BTreeSet<usize>>,
     ) -> HashMap<usize, String> {
-        // § k6rfj5k37.c@zwgwj
+        // § k6rfj5k37.c@v3a0t
         let mut out = HashMap::new();
         for call in calls {
             let followed = self.followed_by(call);
-            // § jncrstyg1.f@3m7cv
+            // § jncrstyg1.f@0hmkp
             let inside = followed.iter().any(|&c| Some(self.scc_of[c]) == own);
             let reached =
                 reach.is_none_or(|r| followed.iter().all(|c| r.contains(&self.scc_of[*c])));
@@ -957,7 +957,7 @@ impl FollowIndex {
     /// The imports of the file of `call` that name one of the names it writes, followed or
     /// not: an import that rebinds a followed call changes what it runs as well.
     fn import_lines_of(&self, call: &CallRec) -> Vec<String> {
-        // § kv22y3ap6.h@e5n1k
+        // § kv22y3ap6.h@9mq8w
         let mut out: Vec<String> = self
             .imports
             .get(&call.path)
@@ -994,7 +994,7 @@ impl FollowIndex {
     /// The names a span of the project, or a body it follows, calls or reads, resolved or not:
     /// a declaration of one of them elsewhere changes what the call reads.
     pub fn read_names(&self) -> BTreeSet<String> {
-        // § pga7yfvm9.d@wbrt6
+        // § pga7yfvm9.d@ecm53
         let mut out = BTreeSet::new();
         for z in &self.spans {
             out.extend(
@@ -1041,7 +1041,7 @@ impl FollowIndex {
         end: usize,
         punch: &[(usize, usize)],
     ) -> BTreeMap<String, PathBuf> {
-        // § z0xqn70bp.c@cz1v0
+        // § z0xqn70bp.c@cpd0x
         in_file(&self.calls_in, path)
             .iter()
             .map(|&i| &self.calls[i])
@@ -1075,7 +1075,7 @@ impl FollowIndex {
         name: &str,
         member: bool,
     ) -> Vec<(PathBuf, usize, Option<String>)> {
-        // § b97mwqfe3@q5brq
+        // § b97mwqfe3@4748e
         self.functions
             .iter()
             .filter(|rec| {
@@ -1092,7 +1092,7 @@ impl FollowIndex {
     /// Whether the call whose name starts at byte `at` of `path` names a local binding of a
     /// function around it.
     pub fn calls_local(&self, path: &Path, at: usize) -> bool {
-        // § b97mwqfe3@7mdqg
+        // § b97mwqfe3@n1r0q
         in_file(&self.calls_in, path)
             .iter()
             .any(|&i| self.calls[i].name_at == at && self.calls[i].local)
@@ -1131,7 +1131,7 @@ impl FollowIndex {
     /// it through followed calls. A span that follows the boundary fails its own pin instead.
     /// Sorted by path and line.
     pub fn caller_laws(&self, path: &Path, line: usize) -> Vec<String> {
-        // § jncrstyg1.b@zn092
+        // § jncrstyg1.b@58t7n
         let here = in_file(&self.spans_in, path);
         let Some(boundary) = here
             .iter()
@@ -1301,7 +1301,7 @@ impl FollowIndex {
         punch: &[(usize, usize)],
         prefix: &[span_lang::Stretch],
     ) -> Option<Broken> {
-        // § d1bc2zca5.c@pj363
+        // § d1bc2zca5.c@bza1w
         let self_fn = innermost_fn(&self.functions, &self.fns_in, path, start, end);
         let mut stack: Vec<usize> = self
             .followed_from(path, start, end, punch, prefix)
@@ -1376,7 +1376,7 @@ impl FollowIndex {
     /// Whether the project declares a function, class or constant named `name` in the language
     /// family of `lang`.
     pub fn declares(&self, lang: &LangSpec, name: &str) -> bool {
-        // § rr512n5e2.g@c409g
+        // § rr512n5e2.g@8erap
         let family = family(lang);
         self.functions
             .iter()
@@ -1414,7 +1414,7 @@ impl FollowIndex {
         punch: &[(usize, usize)],
         addr: &crate::marker::MarkerAddr,
     ) -> bool {
-        // § rr512n5e2.ga@yp2g2
+        // § rr512n5e2.ga@wqwhk
         let of_law = |callee: usize| {
             self.spans.iter().any(|z| {
                 z.boundary_of == Some(callee) && z.law.0 == addr.project && z.law.1 == addr.id
@@ -1449,7 +1449,7 @@ impl FollowIndex {
         punch: &'a [(usize, usize)],
         prefix: &'a [span_lang::Stretch],
     ) -> impl Iterator<Item = &'a CallRec> + 'a {
-        // § kv22y3ap6.g@0mtpq
+        // § kv22y3ap6.g@fs16m
         let constant = |call: &CallRec| {
             call.value
                 && call
@@ -1477,7 +1477,7 @@ impl FollowIndex {
         punch: &[(usize, usize)],
         prefix: &[span_lang::Stretch],
     ) -> String {
-        // § m6v1vwnh0@atjzp
+        // § m6v1vwnh0@p6qty
         let self_fn = innermost_fn(&self.functions, &self.fns_in, path, span_start, span_end);
         let self_scc = self_fn.map(|idx| self.scc_of[idx]);
         let mut outgoing = BTreeSet::new();
@@ -1541,7 +1541,7 @@ enum Place<'a> {
 fn callees_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
     let functions = lookup.functions;
     let mut out = candidates_of(lookup, call);
-    // § jncrstyg1.d@nn95q
+    // § jncrstyg1.d@y7jwp
     // A method on a value names no owner, so a follow mark reads the one method of its name.
     if out.is_empty() && call.mark == Some(CallMark::Follow) && !call.scope.is_empty() {
         out = methods_named(lookup, call);
@@ -1550,7 +1550,7 @@ fn callees_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         }
     }
     // § end jncrstyg1.d
-    // § pyw49tg9j.f@qr781
+    // § pyw49tg9j.f@rc6p9
     let twins = out
         .iter()
         .all(|&i| functions[i].lang == "rust" && functions[i].cfg);
@@ -1558,7 +1558,7 @@ fn callees_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         out.clear();
     }
     // § end pyw49tg9j.f
-    // § jncrstyg1.g@kpwm7
+    // § jncrstyg1.g@ygezp
     out.retain(|&i| {
         in_cone(&call.path, &functions[i].path)
             || call.mark == Some(CallMark::Follow)
@@ -1585,12 +1585,12 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         imports,
         outside,
     } = *lookup;
-    // § pyw49tg9j.a@9p4sq
+    // § pyw49tg9j.a@qcx4f
     if call.local {
         return Vec::new();
     }
     // § end pyw49tg9j.a
-    // § pyw49tg9j.c@edd3r
+    // § pyw49tg9j.c@7k2vh
     let capital = call
         .scope
         .last()
@@ -1603,7 +1603,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         None => capital.map_or(Place::Free, Place::Owner),
     };
     // § end pyw49tg9j.c
-    // § pyw49tg9j.g@w3mgf
+    // § pyw49tg9j.g@6akjp
     // A function never stands in a pattern, which only a constant makes a match.
     let kind_fits = |rec: &FnRec| match rec.kind {
         Kind::Class => !call.value && !call.pattern,
@@ -1631,7 +1631,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
             .collect()
     };
     let mut out = homonyms(place);
-    // § pyw49tg9j.ba@mc6wc
+    // § pyw49tg9j.ba@mm6fn
     // Bash defines a nested function for the whole program once its outer one runs.
     let holds_call = |&i: &usize| {
         functions[i].path == call.path
@@ -1651,7 +1651,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         }
     }
     // § end pyw49tg9j.ba
-    // § pyw49tg9j.b@nx716
+    // § pyw49tg9j.b@82zv6
     // A bare name its own file declares outside any function and class is that declaration,
     // unless an import line of the file spells the name, which may bind it elsewhere.
     let bare = call.scope.is_empty() && call.receiver.is_none();
@@ -1674,7 +1674,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
     if call.receiver.is_none() && outside.holds(call) {
         return Vec::new();
     }
-    // § pyw49tg9j.j@w8b7q
+    // § pyw49tg9j.j@by96t
     if call.lang == "rust" && call.receiver.is_none() {
         let lines = imports
             .get(&call.path)
@@ -1691,7 +1691,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         }
     }
     // § end pyw49tg9j.j
-    // § pyw49tg9j.k@9fsqj
+    // § pyw49tg9j.k@nseqm
     if bare {
         let targets: BTreeSet<PathBuf> = imports
             .get(&call.path)
@@ -1713,7 +1713,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         }
     }
     // § end pyw49tg9j.k
-    // § pyw49tg9j.d@jv225
+    // § pyw49tg9j.d@7traw
     // A qualifier names a module by its own text: the homonyms of the files it names, when one
     // of them declares the name.
     let by_qualifier = |out: &mut Vec<usize>, q: &str| {
@@ -1726,7 +1726,7 @@ fn candidates_of(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
         by_qualifier(&mut out, q);
     }
     // § end pyw49tg9j.d
-    // § pyw49tg9j.e@xsv2k
+    // § pyw49tg9j.e@89vj9
     // A qualifier that names no member of that name restricts to nothing: the call names
     // every homonym instead, those of the module a capitalised qualifier names first. A read
     // through a receiver is an instance attribute, read by none.
@@ -1881,7 +1881,7 @@ impl Outside {
     /// that bind that head when they agree: the caller's own for `crate`, each that declares the
     /// name otherwise.
     fn crates_named(&self, call: &CallRec, lines: &[ImportLine]) -> Vec<&Path> {
-        // § pyw49tg9j.j@qrbnm
+        // § pyw49tg9j.j@asyds
         let head = call.scope.first().unwrap_or(&call.name);
         let bound: BTreeSet<&String> = lines
             .iter()
@@ -2009,7 +2009,7 @@ fn mark_boundaries(
     fns_in: &HashMap<PathBuf, Vec<usize>>,
     spans: Vec<(PathBuf, (SpanMarker, Vec<span_lang::Stretch>))>,
 ) -> Vec<SpanRec> {
-    // § jncrstyg1.a@xqrzk
+    // § jncrstyg1.a@rcnnm
     spans
         .into_iter()
         .map(|(path, (z, prefix))| {
@@ -2050,7 +2050,7 @@ fn pass_marks(
     calls_in: &HashMap<PathBuf, Vec<usize>>,
     carriers: &[(PathBuf, usize, usize)],
 ) -> Vec<String> {
-    // § jncrstyg1.h@71sxa
+    // § jncrstyg1.h@7x31g
     let texts: HashMap<&Path, &str> = files
         .iter()
         .map(|f| (f.rel.as_path(), f.text.as_str()))
@@ -2076,7 +2076,7 @@ fn pass_marks(
             Some(i) if !calls[i].callees.is_empty() => true,
             _ => reach(lookup, calls, in_path, (start, end)),
         };
-        // § z0xqn70bp.d@g42n1
+        // § z0xqn70bp.d@6qmj2
         let (named, why) = match idx {
             Some(i) => (spelled_call(&calls[i]), refusal(lookup, &calls[i])),
             None => (
@@ -2141,7 +2141,7 @@ fn reach(
     in_path: &[usize],
     (start, end): (usize, usize),
 ) -> bool {
-    // § jncrstyg1.h@s2f7h
+    // § jncrstyg1.h@zjnr3
     let inside = |c: &CallRec, (s, e): (usize, usize)| {
         s <= c.start && c.end <= e && (c.start, c.end) != (s, e)
     };
@@ -2188,7 +2188,7 @@ fn spelled_call(call: &CallRec) -> String {
 
 /// Why the `silcrow:follow` call `call` denotes no single body, and the form that would.
 fn refusal(lookup: &Lookup<'_>, call: &CallRec) -> String {
-    // § z0xqn70bp.d@h3ne7
+    // § z0xqn70bp.d@8mgbw
     let Lookup {
         functions,
         by_name,
@@ -2315,7 +2315,7 @@ fn refusal(lookup: &Lookup<'_>, call: &CallRec) -> String {
 /// The methods a call on a value may name for a follow mark: each member function of its name,
 /// language and side of test code, other than one around the call.
 fn methods_named(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
-    // § jncrstyg1.d@gy89p
+    // § jncrstyg1.d@1x000
     lookup
         .by_name
         .get(call.name.as_str())
@@ -2338,7 +2338,7 @@ fn methods_named(lookup: &Lookup<'_>, call: &CallRec) -> Vec<usize> {
 /// module, `crate_a::ensure(..)` or `rates.fee(..)`, and in Rust a `use` line when the crate the
 /// path starts at tells it apart.
 fn resolving_forms(lookup: &Lookup<'_>, call: &CallRec, target: usize) -> Vec<String> {
-    // § z0xqn70bp.d@mwjsp
+    // § z0xqn70bp.d@ykvrb
     let rec = &lookup.functions[target];
     let denotes = |scope: &[String]| {
         let mut named = call.clone();
@@ -2407,7 +2407,7 @@ fn resolving_forms(lookup: &Lookup<'_>, call: &CallRec, target: usize) -> Vec<St
 /// A call-site mark attaches to each call or read that starts on the line below it and lies in
 /// no other marked one, so a call nested in the arguments or the callee of another is unmarked.
 fn outermost_marks(calls: &mut [CallRec], row_of: impl Fn(usize) -> usize) {
-    // § jncrstyg1.e@f0v6e
+    // § jncrstyg1.e@tabvc
     let marked: Vec<(usize, usize, usize)> = calls
         .iter()
         .filter(|c| c.mark.is_some())
@@ -2477,7 +2477,7 @@ impl SourceTree<'_> {
 
     /// The kind of test code 0-based `row` is, as the code duty counts it, none for other code.
     fn is_test(&self, row: usize) -> Option<TestCode> {
-        // § pyw49tg9j@aqvve
+        // § pyw49tg9j@w8x8g
         if self.in_tests {
             return Some(TestCode::Dir);
         }
@@ -2489,7 +2489,7 @@ impl SourceTree<'_> {
 
     /// The mark `parse` reads on the line above 1-based `line`, recorded as attached.
     fn mark<T>(&self, line: usize, parse: fn(&str) -> Option<T>) -> Option<T> {
-        // § xs2e8kj86.a@64nhx
+        // § xs2e8kj86.a@k07s1
         let literal = line >= 2 && self.literal.get(line - 2).copied().unwrap_or(false);
         let found = (line >= 2)
             .then(|| self.lines.get(line - 2).copied())
@@ -2504,7 +2504,7 @@ impl SourceTree<'_> {
 
     /// The declaration mark of `item`, above its doc comments, attributes and decorators.
     fn decl_mark(&self, item: Node<'_>) -> Option<DeclMark> {
-        // § jncrstyg1.e@47swe
+        // § jncrstyg1.e@85g2z
         let mut head = item;
         if let Some(parent) = item.parent().filter(|p| p.kind() == "decorated_definition") {
             head = parent;
@@ -2526,7 +2526,7 @@ impl SourceTree<'_> {
     /// Each follow mark the file writes that no declaration or call took, or that names no
     /// mark, as a `check` error.
     fn stray_marks(&self, root: Node<'_>) -> Vec<String> {
-        // § jncrstyg1.e@7mdzv
+        // § jncrstyg1.e@td5ap
         let mut out = Vec::new();
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
@@ -2542,7 +2542,7 @@ impl SourceTree<'_> {
             };
             const MARKS: [&str; 4] = ["technical", "functional", "skip", "follow"];
             if !MARKS.contains(&payload) {
-                // § z0xqn70bp.d@ytptm
+                // § z0xqn70bp.d@hzbm9
                 let near = MARKS
                     .iter()
                     .find(|mark| edits(mark, payload) <= 2)
@@ -2667,7 +2667,7 @@ impl FileNodes {
             false => Vec::new(),
         };
         let src = SourceTree {
-            // § pyw49tg9j@rmx1b
+            // § pyw49tg9j@sat7k
             path,
             source,
             lines: &lines,
@@ -2710,7 +2710,7 @@ impl FileNodes {
             let newlines: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
             let row_of = |at: usize| newlines.partition_point(|&n| n < at);
             outermost_marks(&mut out.calls, row_of);
-            // § jncrstyg1.h@30czp
+            // § jncrstyg1.h@xycxt
             let held = |(s, e): (usize, usize), (start, end): (usize, usize)| {
                 row_of(s) == row_of(start) && s <= start && end <= e && (s, e) != (start, end)
             };
@@ -2813,7 +2813,7 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
             out.functions.push(rec);
         }
     }
-    // § kv22y3ap6.e@10p6k
+    // § kv22y3ap6.e@enyed
     match (family(file.lang), kind) {
         ("rust", "const_item" | "static_item") => {
             if let Some(name) = named_field(node, "name").filter(|n| n.kind() == "identifier") {
@@ -2857,7 +2857,7 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
                     .push(file.record(node, name, Kind::Value, (owner, member), reads));
             }
         }
-        // § kv22y3ap6.d@68z4g
+        // § kv22y3ap6.d@r0dk7
         ("python", "class_definition")
         | ("javascript", "class_declaration" | "abstract_class_declaration") => {
             if let Some(name) = name_field(node, source) {
@@ -2870,7 +2870,7 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
         _ => {}
     }
     // § end kv22y3ap6.e
-    // § pyw49tg9j@zcw7m
+    // § pyw49tg9j@y09zv
     let call = file.calls.then(|| {
         jsx_component(file.lang, node, source).or_else(|| {
             (span_lang::is_call_kind(kind) && kind != "macro_invocation")
@@ -2885,7 +2885,7 @@ fn collect_nodes(file: &SourceTree<'_>, node: Node<'_>, context: &Context, out: 
         set_receiver(file, &mut call, head, method);
         out.calls.push(call);
     } else if file.calls && span_lang::is_call_kind(kind) && kind != "macro_invocation" {
-        // § jncrstyg1.h@mzth4
+        // § jncrstyg1.h@metya
         let follow = |line: &str| parse_call_mark(line).filter(|&m| m == CallMark::Follow);
         if file.mark(node.start_position().row + 1, follow).is_some() {
             out.carriers.push((node.start_byte(), node.end_byte()));
@@ -2928,7 +2928,7 @@ fn set_receiver(file: &SourceTree<'_>, call: &mut CallRec, head: usize, method: 
         call.receiver = Some(file.class_at(call.start).flatten());
         return;
     }
-    // § pyw49tg9j.a@y2vtg
+    // § pyw49tg9j.a@dg4pn
     // Bash has no local function names, and a Rust path never starts at a local.
     let checked = match file.lang.id {
         "bash" => false,
@@ -2946,7 +2946,7 @@ fn set_receiver(file: &SourceTree<'_>, call: &mut CallRec, head: usize, method: 
 /// a `const`, `let` or `var`, at any depth of the top-level statements outside any function and
 /// class.
 fn top_level_values(file: &SourceTree<'_>, root: Node<'_>, out: &mut FileNodes) {
-    // § kv22y3ap6.e@dep2g
+    // § kv22y3ap6.e@rfsqj
     let lang = family(file.lang);
     if !matches!(lang, "python" | "javascript") {
         return;
@@ -3061,7 +3061,7 @@ fn holds_a_body(node: Node<'_>) -> bool {
 /// class, an `impl`, a trait or a module body. Every spelling of the name there is what it
 /// declares.
 fn value_reads(file: &SourceTree<'_>, root: Node<'_>, functions: &mut [FnRec]) {
-    // § kv22y3ap6.f@b8qww
+    // § kv22y3ap6.f@e0k09
     let mut statements: Vec<(usize, usize, BTreeMap<String, Vec<usize>>)> = Vec::new();
     let mut cursor = root.walk();
     // A Rust item at the top level declares and never changes another: only its declaration
@@ -3150,7 +3150,7 @@ fn collect_reads(file: &SourceTree<'_>, tree: &tree_sitter::Tree, calls: &mut Ve
         rec.mark = file.mark(node.start_position().row + 1, parse_call_mark);
         rec
     };
-    // § kv22y3ap6.d@wxpdk
+    // § kv22y3ap6.d@623vy
     // The callee of a bare call is that call, which a mark may skip, not a read of its own.
     let mut taken: BTreeSet<usize> = calls
         .iter()
@@ -3164,7 +3164,7 @@ fn collect_reads(file: &SourceTree<'_>, tree: &tree_sitter::Tree, calls: &mut Ve
             .map(|c| c.name_at),
     );
     if lang.id == "rust" {
-        // § kv22y3ap6.e@dvfyh
+        // § kv22y3ap6.e@zxyt1
         rust_paths(root, source, &mut |name, scope, node| {
             let mut rec = read(name, scope, node);
             if rec.scope == ["Self"] {
@@ -3180,7 +3180,7 @@ fn collect_reads(file: &SourceTree<'_>, tree: &tree_sitter::Tree, calls: &mut Ve
             calls.push(rec);
         });
     }
-    // § pyw49tg9j.b@rmay7
+    // § pyw49tg9j.b@11wpd
     if matches!(family(lang), "python" | "javascript") {
         module_reads(root, source, &mut |name, scope, node, head| {
             let mut rec = read(name, scope, node);
@@ -3348,7 +3348,7 @@ fn module_reads<'a>(
 /// `from` import, a JavaScript or TypeScript `import`, and a `const`, `let` or `var` whose
 /// value is a `require(..)` call.
 fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine> {
-    // § kv22y3ap6.h@6bbxr
+    // § kv22y3ap6.h@zt5jv
     let kinds: &[&str] = match family(lang) {
         "rust" => &["use_declaration"],
         "python" => &[
@@ -3405,7 +3405,7 @@ fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine
 /// quotes of a JavaScript specifier and its `;` are then formatting. A `require` line is one
 /// import.
 fn import_units(lang: &LangSpec, node: Node<'_>, source: &str) -> Vec<ImportUnit> {
-    // § kv22y3ap6.h@yk78v
+    // § kv22y3ap6.h@agr52
     let leaves = |n: Node<'_>| {
         let mut out = Vec::new();
         import_tokens(n, source, &mut out);
@@ -3712,7 +3712,7 @@ struct Alias {
 /// `imports` among `files`: a `<prefix>/*` key with one `<path>/*` target, or a `<prefix>/` key
 /// with a relative `<path>/` value. A file that is not plain JSON maps nothing.
 fn aliases(files: &[CodeFile]) -> Vec<Alias> {
-    // § pyw49tg9j.i@zesac
+    // § pyw49tg9j.i@rtrr5
     let segments = |text: &str| -> Vec<String> {
         text.split('/')
             .filter(|s| !s.is_empty())
@@ -3778,7 +3778,7 @@ fn aliases(files: &[CodeFile]) -> Vec<Alias> {
 /// Each JavaScript or TypeScript import from a specifier an alias of `files` maps, rewritten to
 /// the project path it maps to, so the name it binds is a name of the project.
 fn resolve_aliases(files: &[CodeFile], imports: &mut HashMap<PathBuf, Vec<ImportLine>>) {
-    // § pyw49tg9j.i@z6mbn
+    // § pyw49tg9j.i@mb6dn
     let aliases = aliases(files);
     if aliases.is_empty() {
         return;
@@ -3911,7 +3911,7 @@ fn requires<'a>(node: Node<'a>, source: &str) -> Vec<(Node<'a>, Node<'a>)> {
 /// `__init__`, `__new__` and `__post_init__` in Python and `constructor` in JavaScript and
 /// TypeScript.
 fn class_reads(node: Node<'_>, source: &str) -> Vec<(usize, usize)> {
-    // § kv22y3ap6.d@4hgej
+    // § kv22y3ap6.d@1a2sn
     let body = node.child_by_field_name("body");
     let start = with_attributes(node);
     let mut out = vec![(start, body.map_or(node.end_byte(), |b| b.start_byte()))];
@@ -3958,7 +3958,7 @@ fn jsx_component(
     node: Node<'_>,
     source: &str,
 ) -> Option<(String, Vec<String>, usize, usize, bool)> {
-    // § kv22y3ap6.d@p0e91
+    // § kv22y3ap6.d@csw8z
     if family(lang) != "javascript"
         || !matches!(
             node.kind(),
@@ -4043,7 +4043,7 @@ fn named_field<'a>(node: Node<'a>, field: &str) -> Option<Node<'a>> {
 fn callee_ident(node: Node<'_>, source: &str) -> Option<(String, Vec<String>, usize, usize, bool)> {
     let text = |n: Node<'_>| Some(n.utf8_text(source.as_bytes()).ok()?.trim().to_string());
     let callee = if node.kind() == "command" {
-        // § pyw49tg9j.a@c4h2d
+        // § pyw49tg9j.a@m3cze
         named_field(node, "name")?
             .named_child(0)
             .filter(|n| n.kind() == "word")?
@@ -4166,7 +4166,7 @@ fn supernode_hash(
     functions: &[FnRec],
     supernode: &[String],
 ) -> String {
-    // § d1bc2zca5.a@9cj7b
+    // § d1bc2zca5.a@js2c6
     let mut parts: Vec<String> = members
         .iter()
         .map(|&i| functions[i].shape.clone())
@@ -4189,7 +4189,7 @@ struct Tarjan {
 }
 
 fn tarjan(n: usize, adj: &[Vec<usize>]) -> Vec<usize> {
-    // § d1bc2zca5.a@67g91
+    // § d1bc2zca5.a@ng7jc
     let mut state = Tarjan {
         index: 0,
         stack: Vec::new(),
@@ -4875,7 +4875,7 @@ mod tests {
 
     #[test]
     fn an_import_formatter_rewrite_stays_and_another_import_moves() {
-        // § kv22y3ap6.h@myzg1
+        // § kv22y3ap6.h@10rdx
         type Case<'a> = (
             &'a str,
             &'a str,
@@ -6742,7 +6742,7 @@ fn caller() {
         )];
         assert!(!moves_span(&called, "go(amount);", ("{ 3 }", "{ 4 }")));
         assert!(moves_span(&called, "go(amount);", ("limit", "cap")));
-        // Audit 10, /tmp/sx10i1: a call bound to a local before the span is text, a constant
+        // Audit 10: a call bound to a local before the span is text, a constant
         // there is followed. A marker in the block instead spans the block, the call in it.
         let i1 = [(
             "m.py",

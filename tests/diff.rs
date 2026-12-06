@@ -94,6 +94,28 @@ fn a_nested_checkout_is_left_out_of_the_changes_under_no_law() {
     assert_eq!(paths, ["notes.txt"], "{out}");
 }
 
+/// A changed file whose path holds a space is listed under no law like any other.
+#[test]
+fn a_changed_path_with_a_space_is_listed_under_no_law() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    write(root, "c/sp ace.rs", "pub fn a() {}\n");
+    write(root, "c/plain.rs", "pub fn b() {}\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "c"]);
+    write(root, "c/sp ace.rs", "pub fn a() { let _ = 1; }\n");
+    write(root, "c/plain.rs", "pub fn b() { let _ = 1; }\n");
+    let out = json(root, &["diff", "--json"]);
+    let mut paths: Vec<&str> = out["ungoverned"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["path"].as_str().unwrap())
+        .collect();
+    paths.sort();
+    assert_eq!(paths, ["c/plain.rs", "c/sp ace.rs"], "{out}");
+}
+
 /// `closed_tree` with a second pin of clause (a), over `extra`, whose span differs from the
 /// first.
 fn second_pin(root: &Path, id: &str) {
@@ -238,6 +260,45 @@ fn a_range_reads_its_right_end_and_not_the_worktree() {
     let diff = json(root, &["diff", "HEAD~1..HEAD", "--json"]).to_string();
     assert!(diff.contains("Retry for 40s."), "{diff}");
     assert!(!diff.contains("Retry for 50s."), "{diff}");
+}
+
+/// cme63msgx.a, g4vqb5q5m.b: a range whose ends `HEAD` names reads the same two commits as the
+/// range of their hashes, in each spelling `git diff` takes.
+#[test]
+fn a_range_relative_to_head_reads_the_commits_head_names() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    for secs in [40, 50, 60] {
+        let note = read(root, "docs/decisions/graph.md");
+        let next = note.replacen(
+            &format!("Retry for {}s.", secs - 10),
+            &format!("Retry for {secs}s."),
+            1,
+        );
+        write(root, "docs/decisions/graph.md", &next);
+        run(root, &["accept", &format!("{id}.a"), "--write"]).success();
+        commit(root, &format!("{secs}"));
+    }
+    let sha = |rev: &str| {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", rev])
+            .current_dir(root)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let by_hash = json(
+        root,
+        &["diff", &format!("{}..{}", sha("HEAD~2"), sha("HEAD~1"))],
+    );
+    let text = by_hash.to_string();
+    assert!(
+        text.contains("Retry for 40s.") && text.contains("Retry for 50s."),
+        "{text}"
+    );
+    assert!(!text.contains("Retry for 60s."), "{text}");
+    assert_eq!(json(root, &["diff", "HEAD~2..HEAD~1"]), by_hash);
+    assert_eq!(json(root, &["diff", "HEAD~2", "HEAD~1"]), by_hash);
 }
 
 #[test]
@@ -514,7 +575,7 @@ fn diff_of_a_revision_git_cannot_resolve_fails_with_gits_own_message() {
     run(dir.path(), &["diff", "no-such-ref"])
         .failure()
         .stderr(predicate::str::contains(
-            "fatal: bad revision 'no-such-ref'",
+            "`no-such-ref`: bad revision 'no-such-ref'",
         ));
 }
 
@@ -573,6 +634,194 @@ fn a_vanished_nested_project_shows_its_laws_deleted_and_a_comparing_check_names_
         .stdout(predicates::str::contains(format!(
             "§ lib:{id} was published at"
         )));
+}
+
+/// j44p1s9z8.a, j44p1s9z8.c: a nested project whose whole directory left the tree still reads
+/// at the point, and one that moved is no vanished project: it reads what it published at its
+/// old path, and none of its pins drifts, as a pin hashes no path of its own project.
+#[test]
+fn a_nested_project_removed_whole_or_moved_reads_at_the_point() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let block = read(root, "AGENTS.md");
+    write(root, "lib/AGENTS.md", &block);
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        "**§ +lib Lib law holds.**\n\n- (a) Lib clause.\n",
+    );
+    write(
+        root,
+        "lib/src/l.rs",
+        "fn l() {\n    // § +lib.a\n    go();\n}\n\nfn go() {}\n",
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    commit(root, "nested project");
+    let note = read(root, "lib/docs/decisions/lib.md");
+    let id = note.split("id=\"").nth(1).unwrap()[..9].to_string();
+    git(root, &["checkout", "-q", "-b", "gone"]);
+    git(root, &["rm", "-q", "-r", "lib"]);
+    commit(root, "drop the whole project");
+    run(root, &["check", "--all", "--base", "main"])
+        .success()
+        .stdout(predicates::str::contains(format!(
+            "§ lib:{id}.a was pinned @"
+        )))
+        .stdout(predicates::str::contains(format!(
+            "§ lib:{id} was published at"
+        )));
+    git(root, &["checkout", "-q", "main"]);
+    git(root, &["checkout", "-q", "-b", "moved"]);
+    fs::create_dir_all(root.join("apps")).unwrap();
+    git(root, &["mv", "lib", "apps/lib"]);
+    commit(root, "move the project");
+    run(root, &["check", "--all", "--base", "main"])
+        .success()
+        .stdout(predicates::str::contains("no longer exists").not())
+        .stdout(predicates::str::contains("changed since its pin").not());
+    // n4fbh9vd4.f: the review pairs the moved project with itself, as moved and not as removed
+    // plus added.
+    let out = stdout(&run(root, &["diff", "main", "--all", "--md"]).success());
+    for gone in ["deleted", "new", "lib/AGENTS.md", &format!("§ lib:{id}")] {
+        assert!(!out.contains(gone), "{gone}: {out}");
+    }
+    let o = run(root, &["diff", "main", "--md"]).success();
+    let err = String::from_utf8_lossy(&o.get_output().stderr).into_owned();
+    assert!(err.contains("Nested project(s) `apps/lib` differ"), "{err}");
+}
+
+/// g4vqb5q5m.t, d0ta3jafx.a: a move of a nested project in the worktree is hidden to `log`,
+/// which reads revisions: the law it names through `diff --law` has the log it had before.
+#[test]
+fn log_reads_a_nested_project_moved_in_the_worktree_where_head_holds_it() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let block = read(root, "AGENTS.md");
+    write(root, "lib/AGENTS.md", &block);
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        "**§ +lib Lib law holds.**\n",
+    );
+    write(root, "lib/src/l.rs", "// § +lib\nfn l() {}\n");
+    run(root, &["fix", "--all", "--write"]).success();
+    commit(root, "nested project");
+    let note = read(root, "lib/docs/decisions/lib.md");
+    let id = note.split("id=\"").nth(1).unwrap()[..9].to_string();
+    // The age is read after the result, so the lines that carry it are set aside.
+    let log = |dir: &Path, addr: &str| {
+        stdout(&run(dir, &["log", addr]).success())
+            .lines()
+            .filter(|line| !line.contains(" ago)"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let before = log(root, &format!("lib:{id}"));
+    assert!(before.contains("declare, test"), "{before}");
+    fs::create_dir_all(root.join("apps")).unwrap();
+    git(root, &["mv", "lib", "apps/lib"]);
+    let addr = format!("apps/lib:{id}");
+    run(root, &["diff", "--law", &addr]).success();
+    assert_eq!(log(root, &addr), before);
+    assert_eq!(log(&root.join("apps/lib"), &id), before);
+}
+
+/// sh08cg85f.j, wt9yvd3gw: a law a nested project published struck keeps its text through
+/// `squash` after the project moved on the branch, and `compress` abrogates it there.
+#[test]
+fn a_moved_project_keeps_what_it_published_struck_until_compress() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let block = read(root, "AGENTS.md");
+    write(root, "lib/AGENTS.md", &block);
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        "**§ +keep Lib law holds.**\n\n**§ +old Lib law goes.**\n",
+    );
+    write(
+        root,
+        "lib/src/l.rs",
+        "fn l() {\n    // § +keep\n    go();\n}\n\nfn m() {\n    // § +old\n    go();\n}\n\nfn go() {}\n",
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    commit(root, "nested project");
+    let note = read(root, "lib/docs/decisions/lib.md");
+    let old = note.split("id=\"").nth(2).unwrap()[..9].to_string();
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        &note.replace("Lib law goes.", "~~Lib law goes.~~"),
+    );
+    run(&root.join("lib"), &["accept", &old, "--write"]).success();
+    commit(root, "strike on main");
+    git(root, &["checkout", "-q", "-b", "moved"]);
+    fs::create_dir_all(root.join("apps")).unwrap();
+    git(root, &["mv", "lib", "apps/lib"]);
+    commit(root, "move the project");
+    let lib = root.join("apps/lib");
+    run(&lib, &["squash", "--write"])
+        .success()
+        .stdout(predicates::str::contains("Nothing to squash"));
+    assert!(read(&lib, "docs/decisions/lib.md").contains("~~Lib law goes.~~"));
+    run(&lib, &["compress", &old, "--write"]).success();
+    assert!(!read(&lib, "docs/decisions/lib.md").contains("Lib law goes."));
+}
+
+/// m2gcm2ckr.c, n4fbh9vd4.j, n4fbh9vd4.k: a `git mv` of a nested project not yet committed reads
+/// as the move it stages: `squash` keeps what the project published struck and `diff` pairs its
+/// laws, and a range whose end holds the moved project reads it from a checkout of that end.
+#[test]
+fn an_uncommitted_move_of_a_nested_project_reads_as_a_move() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let block = read(root, "AGENTS.md");
+    write(root, "lib/AGENTS.md", &block);
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        "**§ +keep Lib law holds.**\n\n**§ +old Lib law goes.**\n",
+    );
+    write(
+        root,
+        "lib/src/l.rs",
+        "fn l() {\n    // § +keep\n    go();\n}\n\nfn m() {\n    // § +old\n    go();\n}\n\nfn go() {}\n",
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    commit(root, "nested project");
+    let note = read(root, "lib/docs/decisions/lib.md");
+    let keep = note.split("id=\"").nth(1).unwrap()[..9].to_string();
+    let old = note.split("id=\"").nth(2).unwrap()[..9].to_string();
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        &note.replace("Lib law goes.", "~~Lib law goes.~~"),
+    );
+    run(&root.join("lib"), &["accept", &old, "--write"]).success();
+    commit(root, "strike on main");
+    git(root, &["checkout", "-q", "-b", "moved"]);
+    fs::create_dir_all(root.join("apps")).unwrap();
+    git(root, &["mv", "lib", "apps/lib"]);
+    let lib = root.join("apps/lib");
+    run(&lib, &["squash", "--write"])
+        .success()
+        .stdout(predicates::str::contains("Nothing to squash"));
+    assert!(read(&lib, "docs/decisions/lib.md").contains("~~Lib law goes.~~"));
+    write(
+        &lib,
+        "src/l.rs",
+        &read(&lib, "src/l.rs").replace("fn go() {}", "fn go() { let _ = 1; }"),
+    );
+    run(&lib, &["accept", &keep, "--write"]).success();
+    let out = stdout(&run(root, &["diff", "main", "--all", "--md"]).success());
+    assert!(out.contains(&format!("§ apps/lib:{keep}")), "{out}");
+    for gone in ["deleted", &format!("§ lib:{keep}")] {
+        assert!(!out.contains(gone), "{gone}: {out}");
+    }
+    commit(root, "move the project");
+    git(root, &["checkout", "-q", "main"]);
+    let out = stdout(&run(root, &["diff", "main..moved", "--all", "--md"]).success());
+    assert!(out.contains(&format!("§ apps/lib:{keep}")), "{out}");
 }
 
 /// A recursive checkout of a branch that turned pinned code into a submodule reads that code
@@ -1118,10 +1367,8 @@ fn diff_reads_the_notes_of_each_side_from_its_own_decisions_list() {
     let root = dir.path();
     git(root, &["init", "-b", "main", "--template="]);
     run(root, &["install", "--write"]).success();
-    let block = read(root, "AGENTS.md").replace(
-        "notes=\"docs/decisions/**/*.md\"",
-        "notes=\"decisions/**/*.md\"",
-    );
+    let block =
+        read(root, "AGENTS.md").replace("<silcrow ", "<silcrow notes=\"decisions/**/*.md\" ");
     write(root, "AGENTS.md", &block);
     run(root, &["install", "--write"]).success();
     write(
@@ -1415,7 +1662,7 @@ fn a_shared_cause_in_a_nested_project_names_its_readers_with_their_project() {
     assert_eq!(shared.len(), 1, "{diff}");
     assert_eq!(
         shared[0]["accept"],
-        serde_json::json!([format!("silcrow -C lib accept {lib}.a {lib}.b")]),
+        serde_json::json!([format!("silcrow accept lib:{lib}.a lib:{lib}.b")]),
         "{diff}"
     );
     run(
@@ -1514,7 +1761,7 @@ fn a_branch_that_names_itself_the_default_branch_is_held_to_the_branch_it_left()
     write(
         root,
         "AGENTS.md",
-        &agents.replace("default-branch=\"main\"", "default-branch=\"evil\""),
+        &agents.replace("<silcrow ", "<silcrow default-branch=\"evil\" "),
     );
     commit(root, "publish to the branch itself");
     let lib = read(root, "src/lib.rs");
@@ -1562,7 +1809,7 @@ fn a_change_of_default_branch_lands_only_where_the_branch_it_leaves_holds_it() {
     write(
         root,
         "AGENTS.md",
-        &agents.replace("default-branch=\"main\"", "default-branch=\"feat\""),
+        &agents.replace("<silcrow ", "<silcrow default-branch=\"feat\" "),
     );
     commit(root, "publish feat");
     let clone = tempdir().unwrap();
@@ -1580,11 +1827,14 @@ fn a_change_of_default_branch_lands_only_where_the_branch_it_leaves_holds_it() {
         ],
     );
     let single = clone.path().join("c");
+    // The advice names only what works without the default branch.
     run(&single, &["diff", "--json"])
         .failure()
         .stderr(predicates::str::contains(
             "the default branch `main` is neither a local branch nor `origin/main`",
-        ));
+        ))
+        .stderr(predicates::str::contains("check --base").not());
+    run(&single, &["diff", "HEAD"]).success();
     git(root, &["branch", "-D", "main"]);
     run(root, &["diff", "--json"])
         .failure()
@@ -1763,6 +2013,11 @@ fn a_revision_git_cannot_resolve_fails_with_git_s_message_and_the_arguments_diff
                 "`silcrow diff` takes revisions as `git diff` does",
             ));
     }
+    run(root, &["diff", "HEAD^!"])
+        .failure()
+        .stderr(predicates::str::contains(
+            "`HEAD^!`: Needed a single revision",
+        ));
     run(root, &["diff", "--json", "main"]).success();
     run(root, &["diff", "--json", "main..HEAD"]).success();
 }
@@ -1776,7 +2031,7 @@ fn a_comparing_check_names_a_weakened_block_attribute() {
     write(
         root,
         "AGENTS.md",
-        &agents.replace("code=\"**/*\"", "code=\"src/**\""),
+        &agents.replace("<silcrow ", "<silcrow code=\"src/**\" "),
     );
     run(root, &["check", "--base", "main"])
         .success()
@@ -2085,7 +2340,7 @@ fn refunds_review() -> (tempfile::TempDir, [String; 3]) {
     write(
         root,
         "AGENTS.md",
-        &agents.replace("docs=\"\"", "docs=\"docs/guide/**/*.md\""),
+        &agents.replace("<silcrow ", "<silcrow docs=\"docs/guide/**/*.md\" "),
     );
     run(root, &["fix", "--write"]).success();
     run(root, &["check"]).success();
@@ -2492,7 +2747,7 @@ fn check_names_what_moved_under_a_drifted_pin_since_the_commit_that_holds_it() {
             "§ {id}.a changed since its pin @"
         )))
         .stdout(predicate::str::contains(
-            "its span, a followed callee, its law or clause text or its project path reads otherwise.",
+            "one of what it reads moved: its span, the code before it, a followed callee, an import line, its law or clause text, its project path or a part of the scheme.",
         ));
 }
 
@@ -2553,16 +2808,10 @@ fn a_comparison_across_the_rename_reads_the_base_block_in_its_old_names() {
     fs::rename(root.join("docs/decisions"), root.join("rules")).unwrap();
     let agents = read(root, "AGENTS.md");
     let renamed = |notes: &str, branch: &str, markers: &str| {
-        agents
-            .replace(
-                "notes=\"docs/decisions/**/*.md\" default-branch=\"main\"",
-                &format!("{notes}=\"rules/**/*.md\" {branch}"),
-            )
-            .replace(
-                " docs=\"\">",
-                &format!(" docs=\"\" test-markers=\"{markers}\">"),
-            )
-            .replace("`docs/decisions/**/*.md`", "`rules/**/*.md`")
+        agents.replace(
+            "<silcrow ",
+            &format!("<silcrow {notes}=\"rules/**/*.md\" {branch} test-markers=\"{markers}\" "),
+        )
     };
     write(
         root,

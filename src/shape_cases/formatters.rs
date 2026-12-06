@@ -50,12 +50,12 @@ fn corpus_shapes(path: &str, text: &str, lines: &[usize]) -> Vec<Option<String>>
 #[test]
 #[ignore]
 fn formatter_corpus() {
-    let pairs = std::fs::read_to_string(std::env::var("SX_FMT_PAIRS").unwrap()).unwrap();
+    let pairs = crate::side::read_to_string(std::env::var("SX_FMT_PAIRS").unwrap()).unwrap();
     let mut rows = String::new();
     for pair in pairs.lines() {
         let (before, after) = pair.split_once('\t').unwrap();
-        let a = std::fs::read_to_string(before).unwrap();
-        let b = std::fs::read_to_string(after).unwrap();
+        let a = crate::side::read_to_string(before).unwrap();
+        let b = crate::side::read_to_string(after).unwrap();
         let (ma, mb) = (corpus_markers(&a), corpus_markers(&b));
         if ma.len() != mb.len() {
             rows.push_str(&format!(

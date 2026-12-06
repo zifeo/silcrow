@@ -176,3 +176,117 @@ fn an_edit_of_a_config_entry_drifts_its_pin_and_one_of_a_later_entry_does_not() 
     every_byte_reaches_the_walk(&KCL, CONFIG, 7);
     every_byte_reaches_the_walk(&KCL, CONFIG, 17);
 }
+
+const DECORATED: &str = concat!(
+    "schema Policy:\n",
+    "    @info(polarity=\"widen\")\n",
+    "    cedar: str\n",
+    "\n",
+    "# pin\n",
+    "@info(name=\"config\", order=1)\n",
+    "schema Config:\n",
+    "    \"\"\"Settings.\"\"\"\n",
+    "    @info(polarity=\"widen\", hidden=False)\n",
+    "    network: Network\n",
+    "    @info(polarity=\"mixed\", tags=['a', 'b'], weight=0.5)\n",
+    "    @deprecated(\"use rules\")\n",
+    "    policies: {str:Policy}\n",
+    "    # § one abcdefgh1\n",
+    "    @info(polarity=\"narrow\")\n",
+    "    port?: int = 8080\n",
+);
+
+/// Decorators on a schema and on its attributes parse, a marker above the schema spans it with
+/// its decorators, and a `§ one` above a decorated attribute spans the attribute with its own.
+#[test]
+fn a_marker_spans_a_decorated_schema_and_a_one_marker_a_decorated_attribute() {
+    assert!(!parse(&KCL, DECORATED).unwrap().root_node().has_error());
+    assert!(spanned(DECORATED, 5).is_some_and(|s| s
+        .starts_with("@info(name=\"config\", order=1)\nschema Config:")
+        && s.ends_with("port?: int = 8080")));
+    assert_eq!(
+        spanned(DECORATED, 14),
+        Some("@info(polarity=\"narrow\")\n    port?: int = 8080")
+    );
+}
+
+/// The arguments of a decorator carry the decision it records, so an edit of one drifts the
+/// pin of the schema, as an exchange of two attributes' decorators does.
+#[test]
+fn an_edit_or_a_swap_of_a_decorator_drifts_the_pin_of_its_schema() {
+    for (from, to) in [
+        ("order=1", "order=2"),
+        ("\"widen\", hidden", "\"narrow\", hidden"),
+        ("hidden=False", "hidden=True"),
+        ("['a', 'b']", "['a', 'c']"),
+        ("weight=0.5", "weight=0.7"),
+        ("\"use rules\"", "\"use policies\""),
+        ("@deprecated(\"use rules\")\n", ""),
+        ("\"narrow\"", "\"wide\""),
+    ] {
+        moves(&KCL, DECORATED, &DECORATED.replace(from, to), 5);
+    }
+    stays(
+        &KCL,
+        DECORATED,
+        &DECORATED.replace(
+            "@info(polarity=\"widen\")\n    cedar",
+            "@info(polarity=\"mixed\")\n    cedar",
+        ),
+        5,
+    );
+    stays(
+        &KCL,
+        DECORATED,
+        &DECORATED.replace(
+            "polarity=\"widen\", hidden",
+            "polarity = \"widen\",  hidden",
+        ),
+        5,
+    );
+    moves(
+        &KCL,
+        DECORATED,
+        &DECORATED.replace("\"narrow\"", "\"wide\""),
+        14,
+    );
+    let one = |a: &str, b: &str| {
+        DECORATED
+            .replace("@info(polarity=\"widen\", hidden=False)", a)
+            .replace("@info(polarity=\"mixed\", tags=['a', 'b'], weight=0.5)\n    @deprecated(\"use rules\")", b)
+    };
+    let (widen, mixed) = ("@info(polarity=\"widen\")", "@info(polarity=\"mixed\")");
+    moves(&KCL, &one(widen, mixed), &one(mixed, widen), 5);
+    moves(&KCL, &one(widen, mixed), &one(mixed, widen), 14);
+    every_byte_reaches_the_walk(&KCL, DECORATED, 5);
+    every_byte_reaches_the_walk(&KCL, DECORATED, 14);
+}
+
+/// Decorated schema attributes parse since the grammar took them, and a file that parsed before
+/// hashes as it did: each digest below is the one the grammar before that change minted.
+#[test]
+fn a_file_that_parsed_before_decorated_attributes_hashes_as_it_did() {
+    let decorated = SHOP.replace(
+        "\nschema Shop:",
+        "\n# pin\n@deprecated(reason=\"x\", since=2)\nschema Shop:",
+    );
+    for (src, line, complete, shape) in [
+        (SHOP, 6, "pbt9d", "abr2h"),
+        (SHOP, 11, "2ze6m", "ca1cn"),
+        (SHOP, 15, "4prc0", "4prc0"),
+        (SHOP, 21, "rx9sf", "9sfcq"),
+        (decorated.as_str(), 3, "2hg9h", "2hg9h"),
+        (CONFIG, 1, "4tx4w", "4tx4w"),
+        (CONFIG, 5, "src6t", "6tqfj"),
+        (CONFIG, 7, "bw3wx", "w98ny"),
+        (CONFIG, 10, "q1pzf", "s49cm"),
+        (CONFIG, 17, "7httm", "jwfn0"),
+    ] {
+        let digests = pair(&KCL, src, line);
+        assert_eq!(
+            (digests.complete.as_str(), digests.shape.as_str()),
+            (complete, shape),
+            "line {line} of {src:?}"
+        );
+    }
+}

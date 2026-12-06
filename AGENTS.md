@@ -1,8 +1,8 @@
 # AGENTS, Silcrow
 
-<silcrow notes="docs/decisions/**/*.md" default-branch="main" code="**/*" docs="" tests="conventions" test-markers="allow" note-words="error:3000" scheme="25 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26">
+<silcrow test-markers="allow" scheme="25 core=26 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26">
 This repo follows [Silcrow](https://github.com/zifeo/silcrow).
-Decisions: `docs/decisions/**/*.md`. Usage: `silcrow help`.
+Decisions: the notes the `notes` list matches, `docs/decisions/**/*.md` by default. Before any change, run `silcrow agent` and follow its output.
 Engineering principles:
 - Locality: keep behavior, data, and decisions close to where they are used, and fix a shared defect once at its source.
 - Explicitness: make inputs, outputs, dependencies, and failure modes visible.
@@ -15,13 +15,13 @@ Engineering principles:
 
 This is Silcrow's own repo. Interactive sessions here may modify the framework's own laws (in `docs/decisions/`), not just a project's.
 
-Every Silcrow invocation here is `cargo run -q -- <command>` (e.g. `cargo run -q -- list`). Do not call a `silcrow` binary on PATH. This tree is a development build: writes default to dry-run unless `--write` is passed. A project repo uses the installed `silcrow` binary. The contract is [docs/decisions/dev-mode.md](docs/decisions/dev-mode.md): read it before running a writing verb (`fix`, `accept`, `squash`, `install`, `eject`) with `--write`.
+Every Silcrow invocation here is `cargo run -q -- <command>` (e.g. `cargo run -q -- list`). Do not call a `silcrow` binary on PATH. This tree is a development build: writes default to dry-run unless `--write` is passed. A project repo uses the installed `silcrow` binary. The contract is [docs/decisions/dev-mode.md](docs/decisions/dev-mode.md): read it before running a writing verb (`fix`, `accept`, `squash`, `compress`, `install`, `eject`) with `--write`.
 
 ## Design talk is not bound by the laws
 
 This tree is the framework itself. When a session is exploring, comparing technologies, or arguing a design, the laws are material to read, not a constraint on the argument. That mode is explore: `cargo run -q -- agent explore`. Do not refuse an idea because a current law would forbid it. Do not steer a brainstorm toward what the graph already allows. A law that would block a better design is a candidate to amend, not a reason to stop.
 
-Laws apply when the session starts changing the product: declaring, citing, retiring, or writing code and docs that must carry a marker. At that point the graph is live, as for any project.
+Laws apply when the session starts changing the product: declaring, citing, striking, or writing code and docs that must carry a marker. At that point the graph is live, as for any project.
 
 A brainstorm that later becomes an implementation is two phases. The first may contradict today's law. The second amends or implements.
 

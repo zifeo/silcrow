@@ -4,8 +4,8 @@ use std::path::Path;
 /// Each part of the hashing scheme and the version this binary hashes it with, in the order the
 /// `scheme` attribute of a Silcrow block names them.
 pub const PARTS: [(&str, u32); 19] = [
-    // § d1bc2zca5.h@6wsav
-    ("core", 25),
+    // § d1bc2zca5.h@1n8c4
+    ("core", 26),
     ("md", 25),
     ("rust", 26),
     ("js", 26),
@@ -39,10 +39,20 @@ impl Scheme {
         Scheme(PARTS.map(|(_, version)| version))
     }
 
+    /// Whether this scheme hashes a law of the pin's own project under its project key, as
+    /// `core` did before 26, rather than under no path.
+    pub fn keys_own_laws(&self) -> bool {
+        let at = PARTS
+            .iter()
+            .position(|(name, _)| *name == "core")
+            .expect("core part");
+        self.0[at] < 26
+    }
+
     /// The scheme a `scheme` attribute writes. A part this binary does not know concerns none of
     /// its pins and is passed over.
     pub fn parse(value: &str) -> anyhow::Result<Self> {
-        // § sz5rb62rg.d@bn2f7
+        // § sz5rb62rg.d@7w8v4
         let bad = || {
             anyhow::anyhow!(
                 "`scheme=\"{value}\"` is not a hashing scheme: a version, then `<part>=<version>` for each part at another"
@@ -75,11 +85,16 @@ impl Scheme {
     pub fn moved_all(&self, to: &Scheme) -> Vec<Move> {
         self.moved(to, &PARTS.map(|(name, _)| name))
     }
+
+    /// Whether `self` writes some part above `other`: a newer release wrote it.
+    pub fn newer_than(&self, other: &Scheme) -> bool {
+        self.0.iter().zip(other.0.iter()).any(|(a, b)| a > b)
+    }
 }
 
 impl std::fmt::Display for Scheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // § sz5rb62rg.d@3sc2z
+        // § sz5rb62rg.d@44w1j
         let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
         let base = self
             .0
@@ -99,7 +114,7 @@ impl std::fmt::Display for Scheme {
 
 /// The parts of the scheme a pin in the file at `path` reads.
 pub fn parts_of(path: &Path) -> Vec<&'static str> {
-    // § d1bc2zca5.h@7egmj
+    // § d1bc2zca5.h@7em8r
     let language: &[&'static str] = match crate::span_lang::lang_for_path(path) {
         None => &["fallback"],
         Some(lang) => match lang.id {
@@ -156,7 +171,7 @@ pub fn join_and<S: AsRef<str>>(items: &[S]) -> String {
 /// The hashing scheme the Silcrow block of `text`, an `AGENTS.md`, records, `None` when it
 /// records none.
 pub fn recorded(text: &str) -> anyhow::Result<Option<Scheme>> {
-    // § sz5rb62rg.e@k3hb2
+    // § sz5rb62rg.e@a6zq7
     attr_from_agents(text, "scheme")
         .map(|value| Scheme::parse(&value))
         .transpose()
@@ -164,7 +179,7 @@ pub fn recorded(text: &str) -> anyhow::Result<Option<Scheme>> {
 
 /// The hashing scheme the block of the project at `dir` records in the worktree.
 pub fn recorded_in(dir: &Path) -> anyhow::Result<Option<Scheme>> {
-    match std::fs::read_to_string(dir.join("AGENTS.md")) {
+    match crate::side::read_to_string(dir.join("AGENTS.md")) {
         Ok(text) => recorded(&text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
@@ -173,7 +188,7 @@ pub fn recorded_in(dir: &Path) -> anyhow::Result<Option<Scheme>> {
 
 /// The hashing scheme the block of the project at `dir` records at `rev`, read from its tree.
 pub fn recorded_at(dir: &Path, rev: &str) -> anyhow::Result<Option<Scheme>> {
-    // § sz5rb62rg.e@n7g11
+    // § sz5rb62rg.e@cc5g5
     match crate::published::agents_at(dir, rev)? {
         Some(text) => recorded(&text),
         None => Ok(None),
@@ -220,6 +235,58 @@ pub fn attr_names(text: &str) -> Vec<String> {
     out
 }
 
+/// Each piece of the opening tag of the block that is no attribute written `name="value"`,
+/// and each attribute written twice, as a message that names it.
+pub fn malformed_attrs(text: &str) -> Vec<String> {
+    // § qmvyyezgg.c@f58t6
+    let Some(open) = opening_tag(text) else {
+        return Vec::new();
+    };
+    let body = open["<silcrow".len()..open.len() - 1].trim_end_matches('/');
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rest = body;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        let token_end = rest
+            .find(|c: char| c.is_whitespace() || c == '=')
+            .unwrap_or(rest.len());
+        let name = &rest[..token_end];
+        let after = &rest[token_end..];
+        let Some(value) = after.strip_prefix("=\"") else {
+            let word_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            out.push(format!(
+                "`{}`, which is not written `name=\"value\"`",
+                &rest[..word_end]
+            ));
+            rest = &rest[word_end..];
+            continue;
+        };
+        let Some(close) = value.find('"') else {
+            out.push(format!(
+                "`{name}`, whose value opens a quote it never closes"
+            ));
+            break;
+        };
+        if !seen.insert(name) {
+            out.push(format!("`{name}` twice"));
+        }
+        rest = &value[close + 1..];
+        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+            let word_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            out.push(format!(
+                "`{}` right after the value of `{name}`",
+                &rest[..word_end]
+            ));
+            rest = &rest[word_end..];
+        }
+    }
+    out
+}
+
 pub fn attr_from_agents(text: &str, key: &str) -> Option<String> {
     let open = opening_tag(text)?;
     attr_in_tag(open, key)
@@ -232,7 +299,7 @@ const RENAMED: [(&str, &str); 2] = [("decisions", "notes"), ("published", "defau
 /// binary reads: a renamed attribute under its new name, unless the block writes that one too,
 /// and `test-markers="true"` as `allow`. The block held its commit to the names of its time.
 pub fn at_commit(text: &str) -> Cow<'_, str> {
-    // § yymjgaqr0.g@89vda
+    // § yymjgaqr0.g@vmn9b
     let (Some(open), Some(start)) = (opening_tag(text), text.find("<silcrow")) else {
         return Cow::Borrowed(text);
     };
@@ -256,6 +323,28 @@ pub fn at_commit(text: &str) -> Cow<'_, str> {
     ))
 }
 
+/// `text`, an `AGENTS.md`, with the attribute `key` dropped from the opening tag of its block,
+/// with the whitespace before it. `None` when it holds no block.
+pub fn without_attr(text: &str, key: &str) -> Option<String> {
+    let open = opening_tag(text)?;
+    let start = text.find("<silcrow")?;
+    let needle = format!("{key}=\"");
+    let tag = open
+        .match_indices(&needle)
+        .find(|(at, _)| open[..*at].ends_with(char::is_whitespace))
+        .and_then(|(at, _)| {
+            let close = at + needle.len() + open[at + needle.len()..].find('"')?;
+            let from = open[..at].trim_end_matches(char::is_whitespace).len();
+            Some(format!("{}{}", &open[..from], &open[close + 1..]))
+        })
+        .unwrap_or_else(|| open.to_string());
+    Some(format!(
+        "{}{tag}{}",
+        &text[..start],
+        &text[start + open.len()..]
+    ))
+}
+
 /// `tag` with the attribute `old`, a name after whitespace, written `new`.
 fn rename_attr(tag: &str, old: &str, new: &str) -> String {
     let needle = format!("{old}=\"");
@@ -272,7 +361,7 @@ fn rename_attr(tag: &str, old: &str, new: &str) -> String {
 }
 
 fn opening_tag(text: &str) -> Option<&str> {
-    // § yymjgaqr0.a@8gee6
+    // § yymjgaqr0.l@t282n
     let start = text.find("<silcrow")?;
     text[start..].find("</silcrow>")?;
     let end = text[start..].find('>')? + start;

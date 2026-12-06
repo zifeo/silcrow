@@ -1,4 +1,6 @@
-//! What a run derived from a file, kept for a later run that reads the same inputs.
+//! What a run derived from a file, kept for a later run that reads the same inputs. Its store
+//! lies under `.git/silcrow`, no project file, so it reads the disk itself.
+#![allow(clippy::disallowed_methods)]
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
@@ -28,7 +30,7 @@ const KEPT_BUILDS: usize = 2;
 /// Marks the entries of this build as used now, and removes those of every build but the
 /// `KEPT_BUILDS` other ones a run used last.
 fn drop_other_builds(store: &Store) {
-    // § faq86xmas.h@ks4vr
+    // § faq86xmas.h@tt69k
     let used = store.dir.join("used");
     if std::fs::create_dir_all(&store.dir).is_err() || std::fs::write(&used, b"").is_err() {
         return;
@@ -61,13 +63,13 @@ static ENTRIES: OnceLock<Mutex<HashMap<blake3::Hash, Arc<Entry>>>> = OnceLock::n
 /// Opens the store of the repository that holds `root`, once per run. A run outside git, one
 /// with `SILCROW_CACHE=off` keep no store.
 pub fn open(root: &Path) {
-    // § faq86xmas.b@1kbz8
+    // § faq86xmas.b@6hga6
     STORE.get_or_init(|| {
-        // § one faq86xmas.f@qz675
+        // § one faq86xmas.f@kpdk5
         if std::env::var_os("SILCROW_CACHE").is_some_and(|v| v == "off") {
             return None;
         }
-        let out = crate::workspace::git(root)
+        let out = crate::git::git(root)
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .output()
             .ok()?;
@@ -108,7 +110,7 @@ impl std::fmt::Debug for Entry {
 /// The entry of the file at `rel` holding `text`, shared by every reader of the run, or none
 /// without a store.
 pub fn entry(rel: &Path, text: &str) -> Option<Arc<Entry>> {
-    // § faq86xmas.a@6jsyp
+    // § faq86xmas.a@abfpj
     let key = key(&store()?.build, rel, text);
     let entries = ENTRIES.get_or_init(Default::default);
     let mut entries = entries.lock().expect("cache entries");
@@ -163,7 +165,7 @@ impl Entry {
     }
 
     fn stored(&self) -> &HashMap<Vec<u8>, Vec<u8>> {
-        // § faq86xmas.c@yq98p
+        // § faq86xmas.c@vvrw3
         self.stored.get_or_init(|| {
             store()
                 .and_then(|store| std::fs::read(self.path(store)).ok())
@@ -191,7 +193,7 @@ impl Entry {
             .or_else(|| self.stored().get(&at).cloned());
         if let Some(value) = found.and_then(|bytes| bincode::deserialize::<T>(&bytes).ok()) {
             self.used.lock().expect("cache entry").insert(at);
-            // § faq86xmas.f@nem2e
+            // § faq86xmas.f@ye1cg
             if store().is_some_and(|store| store.verify) {
                 let fresh = derive();
                 assert!(
@@ -215,7 +217,7 @@ impl Entry {
     /// so an answer no later run asks for again leaves with the next write.
     /// Whether the run derived something new for this entry, which it then writes.
     fn write(&self, store: &Store) -> bool {
-        // § faq86xmas.d@r30r3
+        // § faq86xmas.d@6ptkq
         let derived = self.derived.lock().expect("cache entry");
         if derived.is_empty() {
             return false;
@@ -241,7 +243,7 @@ const KEPT_UNUSED: std::time::Duration = std::time::Duration::from_secs(7 * 24 *
 /// holds several times what the run used: a file edited many times leaves one entry per text.
 /// An entry another run still reads is derived again by it, which costs it time only.
 fn collect_garbage(store: &Store, live: &HashSet<String>) {
-    // § faq86xmas.h@z0mkx
+    // § faq86xmas.h@atgbw
     let Ok(dirs) = std::fs::read_dir(&store.dir) else {
         return;
     };
@@ -275,7 +277,7 @@ fn collect_garbage(store: &Store, live: &HashSet<String>) {
 /// What an earlier run of this binary left under `name` to start from, which a run only uses
 /// where any start gives the same result, none without a store or such a run.
 pub fn hint(name: &str) -> Option<Vec<u8>> {
-    // § faq86xmas.g@93m4e
+    // § faq86xmas.g@6vkb5
     let store = store()?;
     let key = hint_key(store, name);
     decode(&std::fs::read(hint_path(store, &key)).ok()?, &key)?.remove(name.as_bytes())
@@ -305,7 +307,7 @@ fn hint_path(store: &Store, key: &blake3::Hash) -> PathBuf {
 
 /// Writes the pairs `body` as the whole entry `key` at `path`, replacing it at once.
 fn write_whole<K: Serialize, V: Serialize>(path: &Path, key: &blake3::Hash, body: &[(K, V)]) {
-    // § faq86xmas.d@xr0df
+    // § faq86xmas.d@p0y35
     let Ok(body) = bincode::serialize(body) else {
         return;
     };
