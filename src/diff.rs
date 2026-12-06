@@ -871,7 +871,7 @@ impl ProjectMove {
     }
 }
 
-// § one cme63msgx.b@570mf, cme63msgx.c@4fyb0
+// § one cme63msgx.b@9mqad, cme63msgx.c@eprcn
 fn changed_paths(root: &Path, base: &str) -> Result<Vec<Touched>> {
     // A project below the toplevel reads its own paths, relative to its own directory, and one
     // the point held elsewhere reads its old side relative to where the point held it.

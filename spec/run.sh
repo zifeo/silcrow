@@ -118,7 +118,8 @@ lines() {
   local n
   for n in "$@"; do
     case $n in
-    [A-Z]*) printf '%s=%s\n' "$n" "${!n}" ;;
+    # Not [A-Z]: bash 3.2 on macOS matches lowercase names with it under a UTF-8 locale.
+    [[:upper:]]*) printf '%s=%s\n' "$n" "${!n}" ;;
     *)
       awk -v head="$n() {" '$0 == head { p = 1 } p { print } p && $0 == "}" { exit } END { if (!p) exit 1 }' run.sh ||
         { echo "run.sh: no function $n() in run.sh" >&2; return 1; }

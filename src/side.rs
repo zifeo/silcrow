@@ -192,13 +192,13 @@ pub fn worktree_tree(root: &Path) -> Result<String> {
             ]),
             "rev-parse",
         )?;
-        let seeded = std::fs::copy(&real, &index).is_ok()
+        let seeded = copy_dated(Path::new(&real), &index).is_ok()
             && git(&["read-tree", "-m", "HEAD"]).output()?.status.success();
         if !seeded {
             run(&mut git(&["read-tree", "HEAD"]), "read-tree")?;
         }
     }
-    // § r4dndth75.g@ds59r
+    // § r4dndth75.g@6kfmw
     // Git lists an untracked nested checkout as its directory, and no verb reads behind its
     // `.git`: the tree leaves it out.
     let nested: Vec<String> = run(
@@ -220,6 +220,19 @@ pub fn worktree_tree(root: &Path) -> Result<String> {
     add.args(&nested);
     run(&mut add, "add")?;
     run(&mut git(&["write-tree"]), "write-tree")
+}
+
+/// Copies the index at `from` to `to` with its modification time. Git hashes again a file whose
+/// mtime is not older than its index file's, an edit within the clock's granularity of the last
+/// index write, coarse on Linux: a copy dated now would trust the stat data of such a file and
+/// miss a same-size edit.
+fn copy_dated(from: &Path, to: &Path) -> std::io::Result<()> {
+    let modified = std::fs::metadata(from)?.modified()?;
+    std::fs::copy(from, to)?;
+    std::fs::File::options()
+        .write(true)
+        .open(to)?
+        .set_modified(modified)
 }
 
 /// The workspace as one commit holds it: a linked worktree of the repository, detached at that
@@ -338,6 +351,46 @@ mod tests {
         let stderr = b"fatal: bad revision 'x'\n\nerror: pathspec\n  hint: use --\n";
         assert_eq!(git_says(stderr), "bad revision 'x' pathspec hint: use --");
         assert_eq!(git_says(b""), "");
+    }
+
+    #[test]
+    fn the_worktree_tree_holds_a_same_size_edit_dated_as_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let out = crate::git::git(root)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let date = |path: &Path, at: std::time::SystemTime| {
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(at).unwrap();
+        };
+        git(&["init", "-q", "-b", "main", "--template="]);
+        // A coarse clock, as on Linux: the edit and both index writes fall in one tick, so the
+        // stat data of the edited file reads as the index holds it.
+        git(&["config", "core.trustctime", "false"]);
+        let file = root.join("a.txt");
+        std::fs::write(&file, "30\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "--no-verify", "-m", "init"]);
+        let tick = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::fs::write(&file, "60\n").unwrap();
+        date(&file, tick);
+        date(&root.join(".git/index"), tick);
+        assert_ne!(
+            worktree_tree(root).unwrap(),
+            git(&["rev-parse", "HEAD^{tree}"])
+        );
     }
 
     #[test]

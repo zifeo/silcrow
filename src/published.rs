@@ -927,7 +927,7 @@ impl Located {
 /// the rename git reads between the two, so a moved project reads what it published before the
 /// move and what a later revision holds after it.
 fn locate(root: &Path, rev: &str) -> Result<Located> {
-    // § cmx8g7zp2.c@stg3f
+    // § cmx8g7zp2.c@qpy1r
     let top = crate::workspace::root_of(root);
     let rel = root.strip_prefix(&top).unwrap_or(Path::new(""));
     let dir = match rel.to_string_lossy() {

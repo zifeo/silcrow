@@ -4035,7 +4035,7 @@ pub fn fork_point(
 /// The absolute paths of the files changed since `base`, in a commit, the index or the worktree,
 /// untracked files included.
 fn changed_since(ws: &Workspace, base: &str) -> std::result::Result<BTreeSet<PathBuf>, String> {
-    // § j7vy53sbp.a@fs5z3
+    // § j7vy53sbp.a@grqsd
     let root = ws.root.as_path();
     let hidden = unlanded_block_edits(ws, base).map_err(|e| format!("{e:#}"))?;
     let lines = |args: &[&str]| -> std::result::Result<Vec<String>, String> {
@@ -4189,7 +4189,7 @@ pub fn read_structure(
     untagged: &Path,
     report: &mut CheckReport,
 ) {
-    // § j7vy53sbp.e@yy6et
+    // § j7vy53sbp.e@qj6kw
     let Ok((base, _)) = fork else {
         return;
     };
