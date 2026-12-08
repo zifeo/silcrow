@@ -12,8 +12,8 @@ pub const DEFAULT_NOTE_WORDS: usize = 3000;
 
 /// The attributes of the block that decide what the tree is held to, in the order the block
 /// writes them, each with the value a block that omits it reads.
-pub const DEFAULTS: [(&str, &str); 7] = [
-    // § mx2v8eyd9.a@cs6r1
+pub const DEFAULTS: [(&str, &str); 8] = [
+    // § mx2v8eyd9.c@j3exm
     ("notes", crate::walk::DEFAULT_NOTES),
     ("default-branch", "main"),
     ("code", DEFAULT_CODE),
@@ -21,6 +21,7 @@ pub const DEFAULTS: [(&str, &str); 7] = [
     ("tests", TESTS_CONVENTIONS),
     ("test-markers", "error"),
     ("note-words", "error:3000"),
+    ("drafts", "allow"),
 ];
 
 /// The attributes of the block a pin reads, which say what is a note, code, documentation and
@@ -30,7 +31,7 @@ const READ_BY_PINS: [&str; 4] = ["notes", "code", "docs", "tests"];
 /// The value of each attribute of the block of `text` a pin reads, a default written and one
 /// omitted alike. `None` when `text` holds no block.
 pub fn read_by_pins(text: Option<&str>) -> Option<Vec<String>> {
-    // § z0xqn70bp.a@wcta4
+    // § z0xqn70bp.a@hqyvg
     let text = text?;
     READ_BY_PINS
         .iter()
@@ -79,6 +80,23 @@ impl Verdict {
             "warn" => Some(Self::Warn),
             "allow" => Some(Self::Allow),
             _ => None,
+        }
+    }
+}
+
+/// What a comparing `check` does with a draft the tree holds: admits it, or fails on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drafts {
+    Allow,
+    Error,
+}
+
+impl Drafts {
+    /// The value as `install` writes it.
+    pub fn attr(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Error => "error",
         }
     }
 }
@@ -182,6 +200,8 @@ pub struct ProjectPolicy {
     pub test_markers: TestMarkers,
     /// The words a decision note of the project holds at most.
     pub note_words: NoteWords,
+    /// What a comparing `check` does with a draft of the project.
+    pub drafts: Drafts,
     note_words_attr: String,
     code_list: String,
     docs_list: String,
@@ -212,7 +232,7 @@ impl ProjectPolicy {
         Ok(policy)
     }
 
-    // § one xs2e8kj86.o@ehnn7, qmvyyezgg.c@nhhwg
+    // § one xs2e8kj86.o@czs5a, qmvyyezgg.c@jrmf6
     pub fn from_agents(text: Option<&str>) -> Result<Self, String> {
         let Some(text) = text else {
             return Ok(Self::defaults());
@@ -240,6 +260,7 @@ impl ProjectPolicy {
         let note_words = note_words(note_words_attr.as_deref())?;
         let tests = tests(scheme::attr_from_agents(text, "tests").as_deref())?;
         let test_markers = test_markers(scheme::attr_from_agents(text, "test-markers").as_deref())?;
+        let drafts = drafts(scheme::attr_from_agents(text, "drafts").as_deref())?;
         let policy = Self::of(&code, docs.as_deref().unwrap_or(""))
             .map_err(|e| format!("AGENTS.md: {e}"))?;
         let tests_list = scheme::attr_from_agents(text, "tests")
@@ -252,6 +273,7 @@ impl ProjectPolicy {
                 .unwrap_or_default(),
             tests,
             test_markers,
+            drafts,
             tests_list,
             ..policy
         })
@@ -267,6 +289,7 @@ impl ProjectPolicy {
                 warn: false,
             },
             note_words_attr: String::new(),
+            drafts: drafts(None).map_err(anyhow::Error::msg)?,
             tests: TestPaths::conventions(),
             test_markers: test_markers(None).map_err(anyhow::Error::msg)?,
             code_list: words(code),
@@ -318,7 +341,7 @@ fn tests(value: Option<&str>) -> Result<TestPaths, String> {
 
 /// Fails on each attribute the block writes that this binary does not know.
 fn refuse_unknown(text: &str) -> Result<(), String> {
-    // § xs2e8kj86.d@2q8nz
+    // § xs2e8kj86.d@f0028
     let unknown: Vec<String> = scheme::attr_names(text)
         .into_iter()
         .filter(|attr| !DEFAULTS.iter().any(|(name, _)| name == attr) && attr != "scheme")
@@ -331,7 +354,7 @@ fn refuse_unknown(text: &str) -> Result<(), String> {
 
 /// What a block's `test-markers` does with a marker in test code, `error` when it omits it.
 fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
-    // § xs2e8kj86.p@ygf0w
+    // § xs2e8kj86.p@xtnb8
     let value = value.unwrap_or(default_of("test-markers"));
     let (first, rest) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
     let Some(default) = Verdict::read(first) else {
@@ -363,17 +386,29 @@ fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
     })
 }
 
+/// What a block's `drafts` does with a draft at the merge, `allow` when it omits it.
+fn drafts(value: Option<&str>) -> Result<Drafts, String> {
+    // § k4b5m9ywj.a@njwec
+    match value.unwrap_or(default_of("drafts")) {
+        "allow" => Ok(Drafts::Allow),
+        "error" => Ok(Drafts::Error),
+        other => Err(format!(
+            "AGENTS.md: `drafts=\"{other}\"` is neither `allow` nor `error`. Write `drafts=\"allow\"` to admit a draft at the merge, or `drafts=\"error\"` to fail a comparing `check` while the tree holds one."
+        )),
+    }
+}
+
 /// The `note-words` limit a block writes, or the default when it omits it.
 fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
     // § ht00zbbhg.b@fte5g
-    // § mx2v8eyd9.a@xmbvr
+    // § mx2v8eyd9.c@ydjpf
     let Some(value) = value else {
         return Ok(NoteWords {
             limit: DEFAULT_NOTE_WORDS,
             warn: false,
         });
     };
-    // § end mx2v8eyd9.a
+    // § end mx2v8eyd9.c
     let written = value.trim();
     let (warn, count) = match written.split_once(':') {
         Some(("error", count)) => (false, Some(count)),
@@ -417,7 +452,7 @@ pub fn require_scheme(dir: &std::path::Path) -> anyhow::Result<()> {
 
 fn unknown_attrs(attrs: &[String]) -> String {
     let known =
-        "The block reads `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words` and `scheme`, and a newer Silcrow may read more: if one wrote the block, upgrade this binary, `silcrow upgrade`, rather than remove what it wrote";
+        "The block reads `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words`, `drafts` and `scheme`, and a newer Silcrow may read more: if one wrote the block, upgrade this binary, `silcrow upgrade`, rather than remove what it wrote";
     let names: Vec<String> = attrs.iter().map(|attr| format!("`{attr}`")).collect();
     match names.as_slice() {
         [one] => format!("AGENTS.md: {one} is not an attribute of the block. {known}."),
@@ -444,7 +479,7 @@ mod tests {
 
     #[test]
     fn a_block_writing_each_default_reads_as_one_that_omits_them() {
-        // § mx2v8eyd9.a@w4by6
+        // § mx2v8eyd9.c@zhxyt
         let written: String = DEFAULTS
             .iter()
             .map(|(attr, value)| format!(" {attr}=\"{value}\""))
@@ -461,6 +496,7 @@ mod tests {
                 p.test_markers.at(Path::new("tests/a.rs")).0,
                 p.note_words,
                 p.note_words_attr(),
+                p.drafts,
             )
         };
         assert_eq!(read(&full), read(empty));
@@ -621,6 +657,31 @@ mod tests {
             let err = read(&format!(" test-markers=\"{value}\"")).unwrap_err();
             assert!(
                 err.contains("is neither `error`, `warn` nor `allow`"),
+                "{value}: {err}"
+            );
+        }
+    }
+
+    /// k4b5m9ywj.a: `drafts` is `allow` or `error`, `allow` when omitted, and any other value
+    /// fails, naming both forms.
+    #[test]
+    fn drafts_is_allow_or_error_and_allow_when_omitted() {
+        let read = |attrs: &str| {
+            ProjectPolicy::from_agents(Some(&format!("<silcrow{attrs}>\n</silcrow>\n")))
+        };
+        for (attrs, drafts) in [
+            ("", Drafts::Allow),
+            (" drafts=\"allow\"", Drafts::Allow),
+            (" drafts=\"error\"", Drafts::Error),
+        ] {
+            assert_eq!(read(attrs).unwrap().drafts, drafts, "{attrs}");
+        }
+        for value in ["", "warn", "true", "Error", " error"] {
+            let err = read(&format!(" drafts=\"{value}\"")).unwrap_err();
+            assert!(
+                err.contains("is neither `allow` nor `error`")
+                    && err.contains("`drafts=\"allow\"`")
+                    && err.contains("`drafts=\"error\"`"),
                 "{value}: {err}"
             );
         }

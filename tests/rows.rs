@@ -67,8 +67,9 @@ fn a_provisional_public_head_fails_check_until_fix_mints_it() {
     assert!(!o.text.contains("must be resolved"), "{}", o.text);
 }
 
-/// sh08cg85f.e, tavfa9ps9.g, tavfa9ps9.m: a remint rewrites a pointer after a double-backtick code
-/// span and leaves one inside it, and `eject` turns a cite into its text alike.
+/// sh08cg85f.e, tavfa9ps9.g, tavfa9ps9.o, qeka6zh48.o: a remint rewrites a pointer after a
+/// double-backtick code span and leaves one inside it, and `eject` deletes a cite that is an id
+/// alike.
 #[test]
 fn a_remint_and_eject_read_double_backtick_code_spans_as_markdown_does() {
     let r = fresh(&[]);
@@ -97,7 +98,7 @@ fn a_remint_and_eject_read_double_backtick_code_spans_as_markdown_does() {
     r.ok("", &["eject", "--write"]);
     assert_eq!(
         r.read("docs/decisions/y.md"),
-        format!("# Y\n\nLiteral ``[{new}](x.md#{new})`` and after `` ` `` {new}.\n")
+        format!("# Y\n\nLiteral ``[{new}](x.md#{new})`` and after `` ` ``.\n")
     );
 }
 
@@ -757,9 +758,8 @@ fn a_name_that_is_not_utf8_leaves_a_base_read_whole() {
 }
 
 /// qmvyyezgg.f: a block that differs fails `check`, warns under `CI`, and is reported by another
-/// verb on stderr; one written with CRLF endings differs in nothing. An empty skill pointer, as
-/// one an older release wrote, fails `check` until `install` deletes it, and a skill of another
-/// tool at its path is no business of Silcrow.
+/// verb on stderr; one written with CRLF endings differs in nothing. A skill pointer an older
+/// release wrote is a file like any other.
 #[test]
 fn a_differing_block_fails_check_and_crlf_differs_in_nothing() {
     let r = fresh(&[]);
@@ -781,19 +781,14 @@ fn a_differing_block_fails_check_and_crlf_differs_in_nothing() {
         o.text
     );
     r.ok("", &["install", "--write"]);
-    let skill = ".agents/skills/silcrow/SKILL.md";
     let text = r.read("AGENTS.md").replace('\n', "\r\n");
     r.write("AGENTS.md", &text);
     r.ok("", &["check"]);
+    let skill = ".agents/skills/silcrow/SKILL.md";
     r.write(skill, "");
-    assert!(!r.sx("", &["check"]).ok);
-    r.ok("", &["install", "--write"]);
-    assert!(!r.path(skill).exists());
     r.ok("", &["check"]);
-    r.write(skill, "# A skill of another tool\n");
     r.ok("", &["install", "--write"]);
-    r.ok("", &["check"]);
-    assert_eq!(r.read(skill), "# A skill of another tool\n");
+    assert!(r.path(skill).exists());
 }
 
 /// qmvyyezgg.g, qmvyyezgg.h, sz5rb62rg.f: a block that records no scheme fails `check`, and
@@ -1196,9 +1191,9 @@ fn a_deleted_law_or_clause_is_named() {
     assert!(!o.ok && o.text.contains(other), "{}", o.text);
 }
 
-/// sh08cg85f.n, pxb8k3rpp.m, zrsmexfjm.h: `eject` leaves an active sentence in bold, a struck one
-/// struck in bold, a clause as written, deletes a tombstone, and deletes an adoption with its
-/// body.
+/// sh08cg85f.q, pxb8k3rpp.p, zrsmexfjm.h, qeka6zh48.r: `eject` leaves an active sentence in bold
+/// and a clause as written, deletes a struck law with its clauses and a tombstone, and deletes an
+/// adoption with its body.
 #[test]
 fn eject_leaves_prose() {
     let tpl = Template::mono();
@@ -1215,10 +1210,8 @@ fn eject_leaves_prose() {
         note.contains("**The gateway rejects an unsigned request.**"),
         "{note}"
     );
-    assert!(
-        note.contains("**~~The gateway signs each response.~~**"),
-        "{note}"
-    );
+    assert!(!note.contains("The gateway signs each response."), "{note}");
+    assert!(!note.contains("~~"), "{note}");
     assert!(
         note.contains("- (a) The gateway logs each rejection."),
         "{note}"
@@ -1532,6 +1525,81 @@ fn external(r: &Repo, sentence: &str) -> String {
     id_of(r, "vendor/ext/docs/decisions/e.md", sentence)
 }
 
+/// z0xqn70bp.h, z0xqn70bp.b, d0ta3jafx.a: the `diff --law`, the `accept` and the `accept`
+/// placeholder of a drifted pin of an external project's law name the project that marks it with
+/// `-C :/<path>`, and run as printed from the root project, a directory below it and another
+/// project; the project that marks it names it bare.
+#[test]
+fn the_accept_of_an_external_pin_names_its_project_from_the_root() {
+    let r = fresh(&["packages/app", "packages/web"]);
+    let eid = external(&r, "An external rule.");
+    r.write(
+        "packages/app/src/lib.rs",
+        &format!("pub fn e() {{\n    // § vendor/ext:{eid}\n    let _ = 1;\n}}\n"),
+    );
+    r.write("packages/web/src/lib.rs", "pub fn w() {}\n");
+    r.write("src/lib.rs", "pub fn f() {}\n");
+    r.ok("", &["fix", "--all", "--write"]);
+    r.commit("pins");
+    r.replace("packages/app/src/lib.rs", "let _ = 1;", "let _ = 2;");
+    let call = format!("`silcrow -C :/packages/app accept vendor/ext:{eid}`");
+    let bare = r.sx("packages/app/src", &["check", "--all"]);
+    assert!(
+        bare.text
+            .contains(&format!("`silcrow accept vendor/ext:{eid}`")),
+        "{}",
+        bare.text
+    );
+    let review = format!("`silcrow -C :/packages/app diff --law vendor/ext:{eid}`");
+    for dir in ["", "src", "packages/web"] {
+        let o = r.sx(dir, &["check", "--all"]);
+        assert!(!o.ok && o.text.contains(&call), "{dir}: {}", o.text);
+        assert!(o.text.contains(&review), "{dir}: {}", o.text);
+        let shown = r.sx(
+            dir,
+            &[
+                "-C",
+                ":/packages/app",
+                "diff",
+                "--law",
+                &format!("vendor/ext:{eid}"),
+            ],
+        );
+        assert!(
+            shown.ok && shown.text.contains("+    let _ = 2;"),
+            "{dir}: {}",
+            shown.text
+        );
+        r.ok(
+            dir,
+            &[
+                "-C",
+                ":/packages/app",
+                "accept",
+                &format!("vendor/ext:{eid}"),
+                "--dry-run",
+            ],
+        );
+        // The placeholder of the drift line, filled with the address, runs as printed.
+        let placeholder = "`silcrow -C :/packages/app accept vendor/ext:<address>...`";
+        assert!(o.text.contains(placeholder), "{dir}: {}", o.text);
+        let filled = placeholder.trim_matches('`').replace("<address>...", &eid);
+        let args: Vec<&str> = filled.split(' ').skip(1).chain(["--dry-run"]).collect();
+        r.ok(dir, &args);
+    }
+    r.ok(
+        "packages/web",
+        &[
+            "-C",
+            ":/packages/app",
+            "accept",
+            &format!("vendor/ext:{eid}"),
+            "--write",
+        ],
+    );
+    r.ok("", &["check", "--all"]);
+}
+
 /// sh08cg85f.i, sh08cg85f.p, zrsmexfjm.g: `accept` of a struck address of an external project
 /// runs alone or with local addresses, and refuses one the external project reworded as it struck
 /// it, naming that project.
@@ -1798,14 +1866,15 @@ fn a_question_mark_in_a_table_of_a_clause_body_is_text() {
     );
 }
 
-/// qeka6zh48.l, sh08cg85f.n, pxb8k3rpp.m: `eject` takes the `§?` of a draft head with its `§`,
-/// and the `?` of a draft clause, an item or a row, which stays the clause it is.
+/// qeka6zh48.l, qeka6zh48.s, sh08cg85f.q, pxb8k3rpp.p: `eject` takes the `§?` of a draft head
+/// with its `§`, and the `?` of a draft clause, an item or a row, which stays the clause it is,
+/// deletes a struck one, and letters the rest in order.
 #[test]
 fn eject_takes_off_the_draft_mark_of_a_clause() {
     let r = fresh(&[]);
     r.write(
         "docs/decisions/x.md",
-        "# X\n\n**§? +draft A draft law.**\n\n- (+) Its clause.\n\n**§ +list Law with items.**\n\n- (a) Active item.\n- (b)? Draft item.\n- (c)? ~~Struck draft item.~~\n\n**§ +tbl Law with a table.**\n\n| row | rule |\n| --- | --- |\n| (a) | Active row. |\n| (b)? | Draft row. |\n",
+        "# X\n\n**§? +draft A draft law.**\n\n- (+) Its clause.\n\n**§ +list Law with items.**\n\n- (a) Active item.\n- (b)? ~~Struck draft item.~~\n- (c)? Draft item.\n\n**§ +tbl Law with a table.**\n\n| row | rule |\n| --- | --- |\n| (a) | Active row. |\n| (b)? | Draft row. |\n",
     );
     r.write(
         "src/lib.rs",
@@ -1814,12 +1883,11 @@ fn eject_takes_off_the_draft_mark_of_a_clause() {
     r.ok("", &["fix", "--write"]);
     r.ok("", &["eject", "--write"]);
     let note = r.read("docs/decisions/x.md");
-    assert!(!note.contains('?'), "{note}");
+    assert!(!note.contains('?') && !note.contains("Struck"), "{note}");
     for line in [
         "\n**A draft law.**\n",
         "\n- (a) Its clause.\n",
-        "\n- (b) Draft item.\n",
-        "\n- (c) ~~Struck draft item.~~\n",
+        "\n- (a) Active item.\n\n- (b) Draft item.\n\n",
         "\n| (a) | Active row. |\n| (b) | Draft row. |\n",
     ] {
         assert!(note.contains(line), "{line:?} in {note}");

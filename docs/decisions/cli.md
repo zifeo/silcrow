@@ -30,7 +30,11 @@ Every verb acts on the project around its working directory. A script or an agen
 
 - (a) A `<dir>` that is not a directory fails before any tree is read.
 
-Asked by the owner on 2026-11-30.
+- (b) Unlike `git -C`, a `<dir>` written `:/<path>` names `<path>` from the root of the git repository the run starts in, and `:/` alone names that root. A `<path>` that is absolute or holds a `..` segment fails before any tree is read.
+
+- (c) If the run starts outside a git repository, then a `<dir>` written `:/<path>` fails before any tree is read and asks for a `<dir>` spelled from the working directory.
+
+Asked by the owner on 2026-11-30, and on 2026-12-06 for `:/`, since an agent copies a printed command verbatim from any directory. Outside git each directory is its own root, so `:/` fails there rather than guess.
 
 ## Fix
 
@@ -74,7 +78,11 @@ An agent acts on what a message says. A message that claims more than the tree s
 
 A merge brought digests of scheme 25 into a branch whose history recorded 24, and an agent resolved their conflicts by taking the other side. `check` blamed every drift on the scheme and `fix --remint` found nothing to remint, leaving no next step. A remint that then said the code of every pin it left had moved sent the reader after edits that were not there: the last commit to change a file a pin reads may change nothing the pin reads, or be a merge, which writes no digest.
 
-A command names an address of another project qualified with that project's path, which reads alike from every directory of the workspace, so a directory below a project prints what the project prints and each command runs there. A command that takes no address, as `install` or `fix --remint`, reaches another project through a `-C` spelled from the project the run stands in, and runs as printed from that project's directory only.
+A command names an address of another project qualified with that project's path, which reads alike from every directory of the workspace, so a directory below a project prints what the project prints and each command runs there. A command that takes no address, as `install` or `fix --remint`, names its project with a `-C` from the root of the repository, and outside git by its absolute path, so it runs as printed from every directory. Decided by the owner on 2026-12-06, since an agent copies a printed command verbatim.
+
+- (h) A command a message names that takes no address, or an address of a third project, reaches a project the run does not stand in through a `-C` written `:/<path>`, `<path>` that project's path from the git root, and outside git through its absolute path.
+
+- (i) A command a message names writes an address of another project, and the placeholder of one, qualified with that project's path, as `<path>:<address>`.
 
 ## Reports
 
@@ -144,24 +152,4 @@ The [theory](theory.md) asks each release for the share of drifts that asked a r
 
 ## Upgrade
 
-A binary installed from a release has no package manager to say that a newer one is out, so the CLI says it, and replaces itself from the same release assets the installer reads. A development build is built from its source and a release would overwrite that work, and a binary swap has no diff a dry run could show. The notice must never cost a command its result: it reads the network at most once a day, gives up fast, and stays silent wherever no person reads stderr.
-
-**§ <a id="g24nqa18j">g24nqa18j</a> `silcrow upgrade` replaces the running binary with the latest GitHub release of `zifeo/silcrow`, or with the release `--version` names.**
-
-- (a) It replaces nothing without a confirm, which `--yes` gives, and it refuses a development build.
-
-- (b) It runs anywhere: the only tree it reads is the project around it, for the steps of [a4wspz4b2.c](git.md#a4wspz4b2), and a tree it cannot read changes neither what it installs nor its exit status.
-
-- (c) It installs only the archive published under the exact name for its platform, and only when the `.sha256` published beside it matches, failing otherwise, as the installer does.
-
-- (d) When GitHub holds no release by the name it asks for, the latest included, it fails naming that release as not published.
-
-Asked by the owner on 2026-09-01 and 2026-11-16: an auto upgrade.
-
-**§ <a id="nfzrg1qsg">nfzrg1qsg</a> When a newer release is out, a command prints one line on stderr that names `silcrow upgrade`.**
-
-- (a) A command keeps its result and its exit code whatever the notice meets, and a fetch that fails or times out stays silent.
-
-- (b) It reads the network at most once a day, and nothing is fetched or printed where no person reads stderr: off a TTY, in CI, in a development build, and for `hook` and `upgrade`.
-
-Asked by the owner on 2026-11-16.
+`silcrow upgrade` and the notice of a newer release are in [cli/upgrade.md](cli/upgrade.md).

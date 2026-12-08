@@ -28,19 +28,27 @@ Silcrow is an overlay on the agent CLI a project already uses, and it replaces n
 
 - (k) Where no block was, `install` writes `default-branch` from `origin/HEAD`, else from the current branch, when that branch is not `main`.
 
-- (l) The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the configuration of the project, each of `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers` and `note-words` it sets, then `scheme`, the hashing scheme its pins were written in.
+- (l) ~~The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the configuration of the project, each of `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers` and `note-words` it sets, then `scheme`, the hashing scheme its pins were written in.~~
 
 - (m) The block names the decision notes, tells any agent to run `silcrow agent` before a change and follow its output, and never copies a law.
 
+- (n) The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the configuration of the project, each of `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words` and `drafts` it sets, and `scheme`, the hashing scheme its pins were written in.
+
 Asked by the owner from 2026-09-01 to 2026-09-20: a minimal configuration in one `AGENTS.md` tag that holds no law, with generic guidelines for agents. Asked by the owner on 2026-12-04: the block points any agent at `silcrow agent`.
+
+Asked by the owner on 2026-12-07: the `drafts` attribute of [k4b5m9ywj](compare.md#k4b5m9ywj), so (n) took the place of (l).
 
 **§ <a id="mx2v8eyd9">mx2v8eyd9</a> An attribute of the configuration that the block omits reads as its default, a value fixed in the binary that a release keeps, so a block written at its defaults and one that omits them hold the tree to the same policy.**
 
-- (a) The defaults are `notes="docs/decisions/**/*.md"`, `default-branch="main"`, `code="**/*"`, `docs=""`, `tests="conventions"`, `test-markers="error"` and `note-words="error:3000"`.
+- (a) ~~The defaults are `notes="docs/decisions/**/*.md"`, `default-branch="main"`, `code="**/*"`, `docs=""`, `tests="conventions"`, `test-markers="error"` and `note-words="error:3000"`.~~
 
 - (b) A comparison reads an omitted attribute at its default, so writing one at its default or dropping it changes no attribute of the block.
 
+- (c) The defaults are `notes="docs/decisions/**/*.md"`, `default-branch="main"`, `code="**/*"`, `docs=""`, `tests="conventions"`, `test-markers="error"`, `note-words="error:3000"` and `drafts="allow"`.
+
 Asked by the owner on 2026-12-03: optional attributes with fixed defaults. Of the blocks of 14 hosts, only `test-markers` and `code` departed from them.
+
+The `drafts` attribute joined them on 2026-12-07, so (c) took the place of (a).
 
 ## The skill
 
@@ -64,11 +72,13 @@ Asked by the owner from 2026-09-01 to 2026-11-17: one skill, a small pointer und
 
 - (a) The block points an agent at `silcrow agent`, which prints the protocol, so no protocol text is a file.
 
-- (b) `install` deletes each skill file an older Silcrow wrote, the pointer under `.agents/skills` and each copy in a native skill directory, recognised by its content as `eject` recognises it, with each directory that deletion leaves empty, and leaves alone a file it did not write.
+- (b) ~~`install` deletes each skill file an older Silcrow wrote, the pointer under `.agents/skills` and each copy in a native skill directory, recognised by its content as `eject` recognises it, with each directory that deletion leaves empty, and leaves alone a file it did not write.~~
 
-- (c) Until `install` deletes it, `check` names each such file as a harness file that differs from this binary, as [xhnqr18y4](git.md#xhnqr18y4) reads one, with `silcrow install` as its repair.
+- (c) ~~Until `install` deletes it, `check` names each such file as a harness file that differs from this binary, as [xhnqr18y4](git.md#xhnqr18y4) reads one, with `silcrow install` as its repair.~~
 
-Asked by the owner on 2026-12-05, for 0.4.0: activation goes through `AGENTS.md` alone, and [k3v7hb6mk](#k3v7hb6mk) gave way. A skill an agent loads is a second door to the same protocol that the block already opens, and one more file to keep current in every repository. An older release wrote that file, so `install` deletes it, recognised by its content as `eject` recognises it, and never a file Silcrow did not write.
+Asked by the owner on 2026-12-05, for 0.4.0: activation goes through `AGENTS.md` alone, and [k3v7hb6mk](#k3v7hb6mk) gave way. A skill an agent loads is a second door to the same protocol that the block already opens, and one more file to keep current in every repository. An older release wrote that file, so `install` deleted it, recognised by its content as `eject` recognised it, and never a file Silcrow did not write.
+
+Decided by the owner on 2026-12-06: since very few projects installed a release that wrote a skill file, (b) and (c) are struck, and the commands read no skill file.
 
 **§ <a id="xyd17m6cv">xyd17m6cv</a> `silcrow agent` prints the index of what an agent can do with this binary, and `silcrow agent <topic>` prints that topic's protocol.**
 
@@ -102,7 +112,7 @@ In a monorepo every agent meets the choice of a project, the names of another pr
 
 Asked by the owner on 2026-09-20: `silcrow agent` lists what an agent can do with Silcrow, from the binary.
 
-Agents that finished an adoption in a host did not know what to do at its end, so each topic that drives work states first the steps to take and the condition that ends them, and keeps the rest as reference.
+Agents that finished an adoption did not know what to do next, so each topic that drives work states its steps and its end condition first.
 
 - (m) Each topic that drives work to an end state, `check`, `fix`, `squash`, `accept`, `eject`, `code`, `author`, `verifier`, `adopt` and `review`, opens with a `## Workflow` of numbered steps and a `## Success` line that states its end condition, above its reference text.
 
@@ -119,6 +129,10 @@ A large spec takes rounds of talk before any code, and a hypothesis written as a
 - (q) After that check, the spec topic sends the implementation to `silcrow agent code` and the change to the loop of `silcrow agent review`, opens with a `## Workflow` and a `## Success` line, and is linked from the index and from the author topic.
 
 Asked by the owner on 2026-12-05: a workflow for research and large specs.
+
+- (r) Each topic with a `## Workflow` draws it as a mermaid `flowchart` above its `## Success` line, its loops and its end included.
+
+Asked by the owner on 2026-12-06: a mermaid diagram of every workflow.
 
 An adoption that checks its own work finds what it already believes: a writer that verified its own laws shipped false ones and pass-through carriers, and an independent review caught them. A verifier that holds the code and not the writer's reasoning cannot be talked into agreeing, and a verifier of the writer's own model shares its blind spots. A sentence written for a law proves nothing, so a law rests on a source that existed before the adoption. The method reads promises before code because code says what happens and only the docs and the tests say what is promised. Only the public docs make a promise to a user, so they alone carry documentation markers, and they come last: a doc duty that drives the laws cuts the business rules a project keeps private, and writes public prose to justify the rest. A hand-kept inventory drifts from the tree, which `list` and `stats` read as it stands. It settles a code and docs gap by rule, since a question the philosophy already answers only waits on the owner.
 

@@ -94,7 +94,7 @@ fn gather(
     laws: &[String],
     verbose: bool,
 ) -> Result<review::Review> {
-    // § cme63msgx.b@0m2qz
+    // § cme63msgx.b@tjsxr
     let Some(first) = projects.first() else {
         bail!("silcrow diff found no project to read");
     };
@@ -2084,7 +2084,7 @@ fn marker_diff(
     [old, new]: [Option<&str>; 2],
     [old_key, new_key]: [Option<&str>; 2],
 ) -> Vec<Change> {
-    // § n4fbh9vd4@mxhe0
+    // § n4fbh9vd4@5jhdf
     let old_map = marker_pins(path, old.unwrap_or(""), old_key);
     let new_map = marker_pins(path, new.unwrap_or(""), new_key);
     let rel = path_of(path);
@@ -2406,12 +2406,12 @@ fn extract_punched(path: &Path, text: &str, marker_line: usize) -> Option<String
 }
 
 fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet<usize>> {
-    // § yjrm4q97t.a@qjfr1
+    // § yjrm4q97t.a@0vytp
     let (start, end) = line_span(path, text, marker_line)?;
     let outer = nest_extent(path, text, marker_line)?;
     let mut keep: BTreeSet<usize> = (start..=end).collect();
     for pin in span::pinned_in_text(path, text, None) {
-        // § rr512n5e2.c@nca4m
+        // § rr512n5e2.c@wf7qn
         if pin.line == marker_line {
             continue;
         }
@@ -2904,7 +2904,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@jyzsh
+        // § n4fbh9vd4.d@bqdya
         let (
             Some(old_path),
             Some(new_path),
@@ -2933,7 +2933,7 @@ impl<'a> SchemeReads<'a> {
     /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
     /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@g29rz
+        // § n4fbh9vd4.d@zcgcd
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -2998,34 +2998,35 @@ impl<'a> AddressTexts<'a> {
 
     /// Whether `address`, `[<projectpath>:]<id>[.<letter>]`, reads the same text on both sides.
     fn unchanged(&self, address: &str) -> Result<bool> {
-        // § n4fbh9vd4.d@y6rkw
+        // § n4fbh9vd4.d@yhzh4
         let (project, local) = match address.rsplit_once(':') {
             Some((project, local)) => (project, local),
             None => ("", address),
         };
         let mut read = self.read.borrow_mut();
         if !read.contains_key(project) {
+            let top = PathBuf::from(git_stdout(self.root, &["rev-parse", "--show-toplevel"])?);
             let dir = match project {
                 "" => self.root.to_path_buf(),
-                project => {
-                    let top =
-                        PathBuf::from(git_stdout(self.root, &["rev-parse", "--show-toplevel"])?);
-                    if project == "." {
-                        top
-                    } else {
-                        top.join(project)
-                    }
+                "." => top.clone(),
+                project => top.join(project),
+            };
+            // An external project keeps its history in its own repository: it is read where it is.
+            let sides = match dir != top && crate::side::exists(dir.join(".git")) {
+                true => {
+                    let laws = parse::scan_root(&dir)?.laws;
+                    [Self::texts(&laws), Self::texts(&laws)]
+                }
+                false => {
+                    let then = crate::published::at(&dir, &self.ends.old_rev)?;
+                    let now = match &self.ends.new_rev {
+                        Some(rev) => crate::published::at(&dir, rev)?.laws().to_vec(),
+                        None => parse::scan_root(&dir)?.laws,
+                    };
+                    [Self::texts(then.laws()), Self::texts(&now)]
                 }
             };
-            let then = crate::published::at(&dir, &self.ends.old_rev)?;
-            let now = match &self.ends.new_rev {
-                Some(rev) => crate::published::at(&dir, rev)?.laws().to_vec(),
-                None => parse::scan_root(&dir)?.laws,
-            };
-            read.insert(
-                project.to_string(),
-                [Self::texts(then.laws()), Self::texts(&now)],
-            );
+            read.insert(project.to_string(), sides);
         }
         let [then, now] = &read[project];
         Ok(then
@@ -4947,7 +4948,7 @@ mod tests {
         let diff = render_diff_with(&changes, &files);
         assert!(diff.contains("+pub fn install"), "{diff}");
         assert!(!diff.contains("// § nvvzsjhp1"), "{diff}");
-        assert!(diff.contains("remove_skills"), "{diff}");
+        assert!(diff.contains("install_block_and_hooks"), "{diff}");
         assert!(!diff.contains("pub fn run"), "{diff}");
     }
 

@@ -366,7 +366,7 @@ pub(crate) fn plain_heads(patch: &str) -> String {
 
 /// A decision note reads the same without the CLI, so it hides nothing in an HTML comment.
 fn reject_html_comments(path: &Path, lines: &[&str], fence: &[bool], scan: &mut Scan) {
-    // § jhee7aqvb.a@37rtx
+    // § jhee7aqvb.b@8kcet
     for (idx, line) in lines.iter().enumerate() {
         if fence[idx] || !mask_inline_code(line).contains("<!--") {
             continue;
@@ -1652,36 +1652,30 @@ pub(crate) fn demark_head(line: &str) -> String {
     HEAD_MARK_RE.replace(line, "${1}").into_owned()
 }
 
-/// A note line with each cite link replaced by its text, outside inline code, as
-/// `extract_pointers` reads them.
-pub(crate) fn uncite(line: &str) -> String {
+/// Each cite link of a line outside inline code, as `extract_pointers` reads them: its byte
+/// range, its text and its url.
+pub(crate) fn cite_links(line: &str) -> Vec<(std::ops::Range<usize>, String, String)> {
     // Masked byte for byte, so a match offset is an offset of `line`.
     let masked = mask_inline_code(line);
-    let mut spans: Vec<(usize, usize, String)> = Vec::new();
-    for m in MD_LINK_RE.find_iter(&masked) {
-        let Some(caps) = MD_LINK_RE.captures(&line[m.start()..m.end()]) else {
-            continue;
-        };
-        if cite_target(&caps[1], &caps[2]).is_some() {
-            spans.push((m.start(), m.end(), caps[1].to_string()));
-        }
-    }
-    if spans.is_empty() {
-        return line.to_string();
-    }
-    spans.sort();
-    let mut out = String::with_capacity(line.len());
-    let mut at = 0;
-    for (start, end, text) in spans {
-        if start < at {
-            continue;
-        }
-        out.push_str(&line[at..start]);
-        out.push_str(&text);
-        at = end;
-    }
-    out.push_str(&line[at..]);
-    out
+    MD_LINK_RE
+        .find_iter(&masked)
+        .filter_map(|m| {
+            let caps = MD_LINK_RE.captures(&line[m.range()])?;
+            cite_target(&caps[1], &caps[2])?;
+            Some((m.range(), caps[1].to_string(), caps[2].to_string()))
+        })
+        .collect()
+}
+
+static CLAUSE_LETTER_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\s*(?:-\s+|\|\s*))\((?:[a-z]+|\+)\)").expect("clause letter regex")
+});
+
+/// A clause item or row with its letter written `letter`.
+pub(crate) fn reletter(line: &str, letter: &str) -> String {
+    CLAUSE_LETTER_RE
+        .replace(line, format!("${{1}}({letter})").as_str())
+        .into_owned()
 }
 
 /// A line that holds nothing but references: once every cite link and `§` mention is taken

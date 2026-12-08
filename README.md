@@ -1,10 +1,10 @@
-# Silcrow
+# § Silcrow
 
 Silcrow is an overlay for your coding agent that binds the code it writes to the decisions behind it. As you discuss the work, the agent extracts each decision, abstracts it into a law and marks the code that carries it. Silcrow pins the law to that code, and no change to either gets past a person unseen: `silcrow diff` shows every change rule by rule.
 
 [Lade](https://github.com/zifeo/lade) and [Substantial](https://github.com/zifeo/substantial) run on it, and Silcrow governs its own code the same way.
 
-It reads Rust, Python, JavaScript, TypeScript, HTML, CSS, Terraform, Bash, YAML and Helm, Dockerfile, Prisma, TOML, Markdown and a few more with tested grammars, listed in [Languages](#languages). Another language works with a coarser fallback until it gets a grammar: [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) to request one.
+It reads Rust, Python, JavaScript, TypeScript, HTML, CSS, Terraform, Bash, Lua, YAML and Helm, Dockerfile, Prisma, TOML, Protobuf, WIT, Markdown and a few more with tested grammars, listed in [Languages](#languages). Another language works with a coarser fallback until it gets a grammar: [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) to request one.
 
 ## Why
 
@@ -25,6 +25,8 @@ Take a step back. Writing code is no longer the slow part. Keeping the decisions
 Silcrow becomes a necessity once the code no longer fits in approximately half the agent's context window. That threshold is an estimate from measurements, not a hard law. Measured on real code, a line runs at about 8 to 17 tokens depending on the tokenizer, so half the window is about 6k to 12k lines in a 200k window and 30k to 60k lines in a 1M window. The half comes from the context-rot studies, which find attention to rules fading well before the window is full: on [NoLiMa](https://arxiv.org/abs/2502.05167), "At 32K, for instance, 11 models drop below 50% of their strong short-length baselines", and [Chroma](https://www.trychroma.com/research/context-rot) measures the same decline with input length across 18 models. Past that size the agent reads the project in slices, and a rule held in a prompt or a rules file is one it may not weigh. Claude Code's own [best practices](https://code.claude.com/docs/en/best-practices) say to turn a rule that cannot bend into a hook. Silcrow is that check for business rules: each rule sits beside the code that carries it, and `check` fails when either side moves. Below that size, Silcrow is worth it for the structure alone: decisions written down, the code of each one marked, and a review per rule.
 
 Silcrow does not prove the code right. It makes sure no change to a rule, or to the code under it, goes unread: a law the agent rewrites shows in `silcrow diff` as a changed law, and the review asks whether a person decided it.
+
+Silcrow does not replace a modular design either. When every change drifts the pins of laws it never meant to touch, or one function carries most of the laws of a feature, the code mixes decisions that belong apart. The answer is to split it into components with clear boundaries, each carrying its own laws, not more markers.
 
 ## Workflows
 
@@ -182,6 +184,8 @@ What fails which pin in these two files:
    ✓ Graph is closed. 3 reference(s) resolved, 0 error(s), 0 warning(s), 1 draft(s).
    ```
 
+   A project that keeps its default branch free of drafts writes `drafts="error"` in its block: the check CI runs before the merge, or `check --base`, then fails on each draft the tree holds, named with its text and its age, while a `check` with no comparison point and the hooks still list them apart.
+
 3. **Weeks later, a change.** "The requester can still approve their own refund when the email case differs." The agent makes `samePerson` compare lowercase. The clause span calls it, so:
 
    ```console
@@ -232,7 +236,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-`VERSION=0.4.0` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
+`VERSION=0.4.1` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
 
 Then, at the root of a git repository:
 
@@ -248,17 +252,12 @@ $ silcrow install
 
 That is the whole setup: one block in `AGENTS.md` and five git hooks. `install` names only the files it writes, so a second run prints nothing. CI is the one line you add yourself, as [CI](#ci) shows.
 
-Your agent reads `AGENTS.md` at the start of a session, and the block tells it: "Before any change, run `silcrow agent` and follow its output." That line is the whole activation. The protocol comes from the binary, so it never goes stale, and Silcrow writes no skill file: `install` deletes the skill pointer an older release wrote, and leaves alone any skill it did not write:
-
-```console
-$ silcrow install
-  DELETE /home/dev/shop/.agents/skills/silcrow/SKILL.md
-```
+Your agent reads `AGENTS.md` at the start of a session, and the block tells it: "Before any change, run `silcrow agent` and follow its output." That line is the whole activation. The protocol comes from the binary, so it never goes stale, and Silcrow writes no skill file.
 
 This is the block, in full. The rest of `AGENTS.md` is yours, and `install` leaves it as it is:
 
 ```html
-<silcrow scheme="25 core=26 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26">
+<silcrow scheme="26 md=25 html=25 css=25 hcl=25 bash=25 helm=27 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25">
 This repo follows [Silcrow](https://github.com/zifeo/silcrow).
 Decisions: the notes the `notes` list matches, `docs/decisions/**/*.md` by default. Before any change, run `silcrow agent` and follow its output.
 Engineering principles:
@@ -272,7 +271,7 @@ Engineering principles:
 </silcrow>
 ```
 
-The principles are guidance for the agent, never parsed or cited. The opening tag holds eight attributes. Seven are the whole configuration of a project, each read as its default when the tag omits it: write one in the tag to set it. The eighth, `scheme`, is no setting: it records the [hashing scheme](#faq) the pins were written in. An unknown attribute, or a value `check` cannot read, fails `check` and `install`. No other file or flag sets a project's policy.
+The principles are guidance for the agent, never parsed or cited. The opening tag holds nine attributes. Eight are the whole configuration of a project, each read as its default when the tag omits it: write one in the tag to set it. The ninth, `scheme`, is no setting: it records the [hashing scheme](#faq) the pins were written in. An unknown attribute, or a value `check` cannot read, fails `check` and `install`. No other file or flag sets a project's policy.
 
 | Attribute | Default | What it decides |
 | --- | --- | --- |
@@ -283,6 +282,7 @@ The principles are guidance for the agent, never parsed or cited. The opening ta
 | `tests` | `conventions` | The test code, by default each language's convention (`tests/`, `*_test.go`, `test_*.py`, `*.test.*`, `src/test/` and so on). |
 | `test-markers` | `error` | Whether a marker in test code fails `check` (`error`), warns (`warn`) or counts (`allow`), with `<glob>:<value>` rules after it. |
 | `note-words` | `error:3000` | The words a note holds at most before `check` fails it, or warns under `warn:`, and asks to split it. |
+| `drafts` | `allow` | Whether the check CI runs before the merge, with `--base` or a merge target, admits a draft (`allow`) or fails on each draft the tree holds (`error`). |
 | `scheme` | none, required | The hashing scheme of the pins, written by `install` in a project with no pin yet and by `silcrow fix --remint`. |
 
 ## Commands
@@ -301,7 +301,7 @@ The principles are guidance for the agent, never parsed or cited. The opening ta
 | `silcrow compress` | Shortens a note by removing published strikes, a person's explicit act. |
 | `silcrow install`, `eject`, `upgrade` | Set up, remove, update. |
 
-`silcrow -C <dir> <verb>` runs a verb as if started in `<dir>`. `list`, `stats`, `diff` and `check` print JSON under `--json`.
+`silcrow -C <dir> <verb>` runs a verb as if started in `<dir>`, and `<dir>` written `:/<path>` names a directory from the root of the git repository. A command Silcrow prints for a project other than the one the run stands in runs as printed from any directory: one that takes an address of that project names it as `<path>:<address>`, and one that takes none, or an address of a third project, reaches that project with `-C :/<path>`, or with its absolute path outside git. `list`, `stats`, `diff` and `check` print JSON under `--json`.
 
 ## Review with `diff`
 
@@ -499,14 +499,17 @@ Tested grammars, parsed with Tree-sitter, Helm templates included under YAML:
 | TOML | `.toml` |
 | INI, systemd units | `.service`, `.mount`, `.socket`, `.timer`, `.path`, `.target` |
 | KCL | `.k` |
+| Lua | `.lua` |
+| Protobuf | `.proto` |
+| WIT | `.wit` |
 | Markdown | `.md`, `.markdown`, `.mdx` |
 
-Some give a marker a construct of its own: a JSX child, a Rust macro entry, a Cedar policy, a Dockerfile instruction, a TOML table or pair, a YAML entry or sequence item.
+Some give a marker a construct of its own: a JSX child, a Rust macro entry, a Cedar policy, a Dockerfile instruction, a TOML table or pair, a YAML entry or sequence item. In Protobuf and WIT the file is a construct, so a marker at its top spans the file, and one above a message, an interface or a world spans that item.
 
 Every other language, Go, Java, Kotlin, C, C++ and Ruby included, gets a fallback pin over the text from the marker to the end of the file, or to its `§ end`, so any edit in that stretch drifts it. `fix` and `check` warn once per such file and link an issue to request the grammar:
 
 ```text
-WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), toml (.toml), ini (.service, .mount, .socket, .timer, .path, .target), kcl (.k), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
+WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), toml (.toml), ini (.service, .mount, .socket, .timer, .path, .target), kcl (.k), lua (.lua), protobuf (.proto), wit (.wit), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
 ```
 
 Avoid the fallback for code that carries laws. To request the grammar of another language, check the [existing requests](https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar) and [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) if yours is missing.
@@ -540,7 +543,7 @@ Accept only the drift your change caused, after reading it with `silcrow diff --
 
 - `closed` is `true` exactly when the exit status is 0, and `filter` names the filter flags, or is `null`.
 - `counts` holds `resolved`, `errors`, `warnings`, `drafts` and `named`.
-- `findings` lists each finding with `kind`, `error`, `warning`, `draft` or `named`, then `project`, `path`, `line` and `address`, each `null` when it names none, `cause`, what moved under a drifted pin or `null`, `text`, the line the text report prints, and `own`, `true` for a finding of your change, `false` for one already at the fork point, `null` when no fork point can be read.
+- `findings` lists each finding with `kind`, `error`, `warning`, `draft` or `named`, a draft that `drafts="error"` refuses in a comparing check being an `error`, then `project`, `path`, `line` and `address`, each `null` when it names none, `cause`, what moved under a drifted pin or `null`, `text`, the line the text report prints, and `own`, `true` for a finding of your change, `false` for one already at the fork point, `null` when no fork point can be read.
 
 A comparing check prints its packet on stderr, so stdout holds the object alone.
 
@@ -562,7 +565,7 @@ The genealogy comes from `git log -S`, with no store beside the tree. It follows
 
 ## Eject
 
-`silcrow eject` removes the markers, the follow marks, the `§` and ids in the notes, the `AGENTS.md` block, a skill an older release wrote, and the hooks. Each active law stays as a bold sentence, and struck ones stay struck, so the notes remain the record of why the code is the way it is. Git history is never touched. Preview it first:
+`silcrow eject` removes the markers, the follow marks, the `§` and ids in the notes, the `AGENTS.md` block, and the hooks. Each active law stays as a bold sentence with its clauses lettered in order, struck laws and clauses go, and a cite that only named an id goes with its parentheses, so the notes remain the record of why the code is the way it is, with nothing that points nowhere. Git history, which keeps what was struck, is never touched. Preview it first:
 
 ```console
 $ silcrow eject --dry-run
@@ -613,13 +616,13 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.0 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.1 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.4.0` with `version: 0.4.0` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.4.0` holds it for a container job.
+`uses: zifeo/silcrow@v0.4.1` with `version: 0.4.1` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.4.1` holds it for a container job.
 
-With `CI` set, `check` compares against the merge-base of `HEAD` and the merge target the forge names (GitHub, GitLab, Bitbucket, Azure Pipelines, Jenkins, Buildkite, Woodpecker), or `--base <ref>`. It prints the `diff --md` packet, appends it to the GitHub job summary where the person who merges reads it, and names each change under it. Those pass: only what breaks the graph fails, so a legitimate `accept` never turns CI red. The check reads the history of the target for the ids a removed law held, so a shallow clone fails: hence `fetch-depth: 0`.
+With `CI` set, `check` compares against the merge-base of `HEAD` and the merge target the forge names (GitHub, GitLab, Bitbucket, Azure Pipelines, Jenkins, Buildkite, Woodpecker), or `--base <ref>`. It prints the `diff --md` packet, appends it to the GitHub job summary where the person who merges reads it, and names each change under it. Those pass: only what breaks the graph fails, so a legitimate `accept` never turns CI red. Under `drafts="error"`, each draft the tree holds fails it too. The check reads the history of the target for the ids a removed law held, so a shallow clone fails: hence `fetch-depth: 0`.
 
 GitLab has no job summary, so `--review-out <file>` writes the packet to a file, empty when there is nothing to review, for the merge request to link as an artifact:
 
@@ -632,7 +635,7 @@ silcrow:
     GIT_DEPTH: 0
   script:
     - apk add --no-cache bash curl git
-    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.0 OUT_DIR=/usr/local/bin bash
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.1 OUT_DIR=/usr/local/bin bash
     - silcrow check --all --review-out silcrow-review.md
   artifacts:
     paths: [silcrow-review.md]
@@ -658,7 +661,7 @@ No. The agent extracts the decisions from what you discuss and writes the notes,
 silcrow: release 0.4.0 is out, this is 0.2.3. Run `silcrow upgrade` to install it.
 ```
 
-`silcrow --version` names the hashing scheme beside the version, `25 core=26 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26`, versioned per part: `core`, `md` and one per language. When a release hashes a part differently from the scheme a block records, the pins that read it drift, and `check` prints the steps: `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read and accept each drift left. A block that a newer release wrote gets `silcrow upgrade` from `check` instead, and `fix --remint` refuses it, so an older binary never moves a project back. A project an older release set up runs `silcrow install` first, which rewrites the block and deletes the old skill pointer.
+`silcrow --version` names the hashing scheme beside the version, `26 md=25 html=25 css=25 hcl=25 bash=25 helm=27 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25`, versioned per part: `core`, `md` and one per language. When a release hashes a part differently from the scheme a block records, the pins that read it drift, and `check` prints the steps: `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read and accept each drift left. A block that a newer release wrote gets `silcrow upgrade` from `check` instead, and `fix --remint` refuses it, so an older binary never moves a project back. A project an older release set up runs `silcrow install` first, which rewrites the block and the hooks and deletes the `commit-msg` hook an older release wrote.
 
 **Does it slow commits?**
 Little. A run caches what it derived from each file in the git directory and parses only the files whose text changed. On a repository of 1,200 files a `check` with nothing changed takes about half a second, and the `pre-commit` hook about a second and a half. The cache never changes what a run prints.
@@ -668,4 +671,4 @@ Only the daily release check at a terminal, and `silcrow upgrade`. Comparisons a
 
 ## License
 
-[MPL-2.0](LICENSE). The KCL grammar vendored under `vendor/tree-sitter-kcl` is [Apache-2.0](vendor/tree-sitter-kcl/LICENSE).
+[MPL-2.0](LICENSE). The KCL grammar vendored under `vendor/tree-sitter-kcl` is [Apache-2.0](vendor/tree-sitter-kcl/LICENSE), and the WIT grammar vendored under `vendor/tree-sitter-wit` is [Apache-2.0 with the LLVM exception](vendor/tree-sitter-wit/LICENSE).

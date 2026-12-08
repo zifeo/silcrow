@@ -1242,3 +1242,70 @@ fn a_clause_pin_reads_the_lines_under_its_law_head() {
             "§ {fee}.b changed since its pin"
         )));
 }
+
+/// A Redis script's stretches, a protobuf law above `syntax` and a WIT law with a clause on its
+/// package line, as a host marks them: each pins with a tested grammar and drifts on its own code.
+#[test]
+fn lua_protobuf_and_wit_spans_pin_with_their_grammars() {
+    let (dir, fee, cap) = tree(REST.trim_start());
+    let lua = "-- The create.\n-- § FEE\nlocal ms = tonumber(ARGV[5])\nif ms == 0 then\n  redis.call('INCR', KEYS[3])\n  -- § CAP\n  redis.call('SET', KEYS[1], ARGV[2], 'NX')\n  -- § end CAP\n  return 1\nend\n-- § end FEE\nreturn 0\n";
+    let proto = "// The layout.\n// § FEE.a\nsyntax = \"proto3\";\n\npackage a.v1;\n\nmessage Start {\n  string workflow = 1;\n}\n";
+    let wit = "// § CAP\n// § FEE.b\npackage a:wasm@0.1.0;\n// § end FEE.b\n\n/// The verbs.\ninterface context {\n    now: func() -> string;\n}\n";
+    let named = |text: &str| text.replace("FEE", &fee).replace("CAP", &cap);
+    write(dir.path(), "redis/create.lua", &named(lua));
+    write(dir.path(), "proto/layout.proto", &named(proto));
+    write(dir.path(), "wit/workflow.wit", &named(wit));
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains("no tested grammar").not());
+    let pinned = |rel: &str| fs::read_to_string(dir.path().join(rel)).unwrap();
+    let (lua, proto, wit) = (
+        pinned("redis/create.lua"),
+        pinned("proto/layout.proto"),
+        pinned("wit/workflow.wit"),
+    );
+    // After the stretch, a comment, and a doc comment move nothing.
+    write(
+        dir.path(),
+        "redis/create.lua",
+        &lua.replace("return 0", "return 2"),
+    );
+    write(
+        dir.path(),
+        "wit/workflow.wit",
+        &wit.replace("/// The verbs.", "/// What the code calls."),
+    );
+    run(dir.path(), &["check"]).success();
+    write(dir.path(), "wit/workflow.wit", &wit);
+    write(dir.path(), "redis/create.lua", &lua.replace("'NX'", "'XX'"));
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "redis/create.lua:6: § {cap} changed since its pin"
+        )))
+        .stdout(predicate::str::contains(format!("redis/create.lua:2: § {fee} changed")).not());
+    write(dir.path(), "redis/create.lua", &lua);
+    write(
+        dir.path(),
+        "proto/layout.proto",
+        &proto.replace("workflow = 1", "workflow = 2"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "proto/layout.proto:2: § {fee}.a changed since its pin"
+        )));
+    write(dir.path(), "proto/layout.proto", &proto);
+    write(
+        dir.path(),
+        "wit/workflow.wit",
+        &wit.replace("-> string", "-> u64"),
+    );
+    run(dir.path(), &["check"])
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "wit/workflow.wit:1: § {cap} changed since its pin"
+        )))
+        .stdout(predicate::str::contains(format!("§ {fee}.b changed")).not());
+}

@@ -109,7 +109,7 @@ pub const AXES: &[Axis] = &[
         hidden: &[Tree, Point, Revs],
         deltas: &[("upstream/<branch> set", delta::remote_tracking)],
     },
-    // § one g4vqb5q5m.k@pss2n
+    // § one g4vqb5q5m.k@bsbyd
     Axis {
         row: 11,
         address: "g4vqb5q5m.k",
@@ -254,7 +254,7 @@ pub const AXES: &[Axis] = &[
             ("log.showSignature=true", delta::show_signature),
         ],
     },
-    // § one d0ta3jafx.t@dyj79
+    // § one d0ta3jafx.t@gtshr
     Axis {
         row: 42,
         address: "d0ta3jafx.t",
@@ -273,7 +273,7 @@ pub const AXES: &[Axis] = &[
             delta::attr_defaults,
         )],
     },
-    // § one d0ta3jafx.v@kaf1f
+    // § one d0ta3jafx.v@zah2v
     Axis {
         row: 44,
         address: "d0ta3jafx.v",

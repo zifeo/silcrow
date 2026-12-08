@@ -1,50 +1,69 @@
 #!/usr/bin/env bash
-# The checks of silcrow.qnt, on a developer's machine (quint and its JVM from this folder's
-# mise.toml). Usage: run.sh check | strawmen | verifyWork | verifyMain | verifyMixed | traces | full [--force]
-# | verified
-#   check     typecheck, the named scenarios, simulation with every invariant, each witness reached,
-#             and the known findings still violated
-#   strawmen  each rule dropped must reach harm (inv_harm)
+# The checks of the spec, on a developer's machine (quint and its JVM from this folder's mise.toml).
+# Usage: run.sh law | clause | id | pointer | traces | check | strawmen | verifyWork | verifyMain
+# | verifyMixed | full [--force] | verified
+# The spec is one model per object of docs/decisions/model.md, each alone in its file over the
+# shared types and branches of silcrowCore.qnt, and the composed model (silcrow.qnt), which runs
+# their rules together:
+#   law, clause, id, pointer
+#             the model of one object (silcrowLaw.qnt, ...): typecheck, simulation with every
+#             invariant, each witness reached and each known finding still violated, each rule
+#             dropped reaching harm, and TLC over every state of one law within ten steps, its
+#             instances in silcrowLawCheck.qnt and TLC's alone in silcrowLawTlc.qnt, ...
+#   traces    regenerate traces/ for the replayer (../tests/replay.rs): the composed model's
+#             scenarios and random runs
+#   check     the composed model: typecheck, the named scenarios, simulation with every invariant
+#             that crosses objects, each witness reached
+#   strawmen  each rule whose harm shows only across objects, dropped, must reach harm (inv_harm)
 #   verifyWork, verifyMain, verifyMixed
-#             TLC over every state of one piece, one law and one work branch: the whole model within
-#             ten steps is out of reach, as edits on main and on the branch multiply its states by
-#             about five a step, 15 million within seven; so the branch edits and merges into a main
-#             that edits nothing (silcrowWork) and main edits alone (silcrowMain), each within ten
-#             steps, and the two mixed within seven (silcrowMixed), each piece with its own record
-#   traces    regenerate traces/ for the replayer (../tests/replay.rs): the scenarios and random runs
+#             TLC over every state of one piece of the composed model, one law and one work branch:
+#             the whole model within ten steps is out of reach, as edits on main and on the branch
+#             multiply its states by about five a step, 15 million within seven; so the branch edits
+#             and merges into a main that edits nothing (silcrowWork) and main edits alone
+#             (silcrowMain), each within ten steps, and the two mixed within seven (silcrowMixed)
 #   full      each stage above whose inputs differ from its record in verified.sha256, then its
 #             new record; full --force runs every stage
 #   verified  CI's check, without quint: every stage's inputs match its record in verified.sha256
-# verified.sha256 holds one line per stage, the digest of what it read when it last passed: its
-# files, its own lines of this script with the settings they use, and for traces what it wrote.
+# verified.sha256 holds one line per stage, the digest of what it read when it last passed: the
+# modules it reads without their comments, its own lines of this script with the settings they
+# use, and for traces what it wrote. An object's model reruns its own stage only, its rules the
+# composed stages too, and a comment or a blank line reruns nothing.
 set -euo pipefail
 cd "$(dirname "$0")"
 # Every quint call goes through quint.sh, so no evaluator outlives a killed run, within its budget.
 quint() { ./quint.sh "$@"; }
-INV="inv_squashKeepsLive inv_noDangling inv_aliasResolves inv_mergeFlagged inv_noStray inv_removedClean inv_letterFresh inv_acceptKeepsText
-  inv_squashKeepsHeld inv_squashErasesUnheld inv_squashThenCompare inv_fixRefusesBurned inv_mintUnique
-  inv_lawModel inv_clauseModel inv_idModel inv_toolKeepsPublished inv_onlyCompressRemoves inv_strikeTerminal
-  inv_heldLetterKept inv_compoundHasParent inv_tombFromPublished inv_takenNotMinted inv_strikeHeld inv_pointersFollow"
-WITNESSES="wit_squashRefused wit_tombstoneBody wit_bornDeleted wit_keptForCompound wit_alias
-  wit_collision wit_aliasChain wit_remintMerged wit_squashOnMain wit_removed wit_unmarked wit_frozen
-  wit_remintBack wit_heldOnce wit_compareFails wit_unmarkedClause wit_erasedHeldStruck wit_editOnMain
-  wit_burnedRefused wit_duplicate wit_aliasTaken wit_compressActive"
-STRAWMEN="silcrowNoBlock silcrowNoDangling silcrowNoAlias silcrowNoJoin silcrowNoBurn
-  silcrowNoPublished silcrowNoKeep silcrowNoParent silcrowNoFrozen silcrowNoFollow silcrowNoCompare
-  silcrowNoHeld silcrowNoExempt silcrowNoRevive silcrowNoDup"
-# Each invariant with a strawman that must break it, so none holds only by being unreachable.
-MODEL_STRAWMEN="silcrowNoKeep:inv_squashKeepsLive silcrowNoDangling:inv_noDangling silcrowNoAlias:inv_aliasResolves
-  silcrowNoJoin:inv_mergeFlagged silcrowNoBlock:inv_noStray silcrowNoPublished:inv_removedClean
-  silcrowNoBurn:inv_letterFresh silcrowNoKeep:inv_acceptKeepsText silcrowNoHeld:inv_squashKeepsHeld
-  silcrowNoPublished:inv_lawModel silcrowNoPublished:inv_onlyCompressRemoves
-  silcrowNoPublished:inv_clauseModel silcrowNoPublished:inv_tombFromPublished silcrowNoAlias:inv_idModel
-  silcrowNoKeep:inv_toolKeepsPublished silcrowNoKeep:inv_strikeTerminal silcrowNoBurn:inv_heldLetterKept
-  silcrowNoParent:inv_compoundHasParent silcrowNoFrozen:inv_takenNotMinted silcrowNoFollow:inv_pointersFollow
-  silcrowNoCompare:inv_strikeHeld silcrowNoHeld:inv_squashErasesUnheld silcrowNoExempt:inv_squashThenCompare
-  silcrowNoRevive:inv_fixRefusesBurned silcrowNoDup:inv_mintUnique"
-# What the tool does today and the model shows wrong, kept out of inv_all: each must still be
-# violated, so a fix shows up here first.
-FINDINGS="fnd_orphanCompound fnd_tombErased fnd_squashAfterOwnMerge"
+
+# Each object: its witnesses, the findings it must still violate, its strawmen, and each of its
+# invariants with a strawman that must break it, so none holds only by being unreachable.
+LAW_WITNESSES="wit_removed wit_erasedHeldStruck wit_squashOnMain wit_compressActive"
+LAW_FINDINGS="fnd_squashAfterOwnMerge"
+LAW_STRAWMEN="lawNoPublished lawNoKeep lawNoCompare lawNoHeld"
+LAW_PAIRS="lawNoPublished:inv_lawModel lawNoPublished:inv_onlyCompressRemoves lawNoKeep:inv_acceptKeepsText
+  lawNoKeep:inv_toolKeepsPublished lawNoKeep:inv_strikeTerminal lawNoHeld:inv_squashKeepsHeld
+  lawNoHeld:inv_squashErasesUnheld lawNoKeep:inv_squashKeepsLive lawNoCompare:inv_strikeHeld"
+CLAUSE_WITNESSES="wit_tombstoneBody wit_bornDeleted wit_keptForCompound wit_keptForHeldCompound wit_burnedRefused"
+CLAUSE_FINDINGS="fnd_tombErased"
+CLAUSE_STRAWMEN="clauseNoBlock clauseNoBurn clauseNoPublished clauseNoKeep clauseNoParent clauseNoCompare
+  clauseNoHeld clauseNoExempt clauseNoRevive"
+CLAUSE_PAIRS="clauseNoPublished:inv_clauseModel clauseNoBurn:inv_letterFresh clauseNoBurn:inv_heldLetterKept
+  clauseNoParent:inv_compoundHasParent clauseNoPublished:inv_tombFromPublished clauseNoRevive:inv_fixRefusesBurned
+  clauseNoBlock:inv_noStray clauseNoExempt:inv_squashThenCompare clauseNoParent:inv_squashKeepsParent
+  clauseNoKeep:inv_squashKeepsLive clauseNoHeld:inv_squashKeepsHeld clauseNoHeld:inv_squashErasesUnheld
+  clauseNoKeep:inv_strikeTerminal clauseNoCompare:inv_strikeHeld"
+ID_WITNESSES="wit_alias wit_aliasChain wit_remintMerged wit_frozen wit_remintBack wit_heldOnce wit_duplicate
+  wit_aliasTaken"
+ID_FINDINGS=""
+ID_STRAWMEN="idNoAlias idNoFrozen idNoDup"
+ID_PAIRS="idNoAlias:inv_idModel idNoDup:inv_mintUnique idNoFrozen:inv_takenNotMinted idNoAlias:inv_aliasResolves"
+POINTER_WITNESSES="wit_squashRefused wit_unmarked wit_unmarkedClause"
+POINTER_FINDINGS=""
+POINTER_STRAWMEN="pointerNoDangling pointerNoPublished pointerNoFollow"
+POINTER_PAIRS="pointerNoDangling:inv_noDangling pointerNoPublished:inv_removedClean pointerNoFollow:inv_pointersFollow"
+# The composed model's.
+WITNESSES="wit_collision wit_compareFails wit_editOnMain"
+STRAWMEN="silcrowNoJoin silcrowNoPublished silcrowNoAlias"
+PAIRS="silcrowNoJoin:inv_mergeFlagged silcrowNoPublished:inv_lawModel silcrowNoPublished:inv_clauseModel
+  silcrowNoAlias:inv_idModel"
 SAMPLES=20000
 # A witness or a finding stops at its first violation, so a high cap costs only one that fails.
 HUNT=200000
@@ -60,6 +79,31 @@ expect_violation() {
   echo "ok, violation as expected: $*"
 }
 
+# The checks of one object's model: its file, its prefix, its witnesses and findings, its strawmen
+# and its pairs.
+object() {
+  local file=$1 name=$2 check=${1%.qnt}Check.qnt w m p
+  quint typecheck "$file"
+  quint typecheck "$check"
+  quint run --verbosity=1 "$check" --main="${name}Sim" --max-samples=$SAMPLES --max-steps=40 --invariant inv_all
+  for w in $3; do
+    expect_violation quint run --verbosity=1 "$check" --main="${name}Sim" --max-samples=$HUNT --max-steps=40 --invariant "$w"
+  done
+  for m in $4; do
+    expect_violation quint run --verbosity=1 "$check" --main="$m" --max-samples=$HUNT --max-steps=40 --invariant inv_harm
+  done
+  for p in $5; do
+    expect_violation quint run --verbosity=1 "$check" --main="${p%%:*}" --max-samples=$HUNT --max-steps=40 --invariant "${p#*:}"
+  done
+  quint typecheck "${file%.qnt}Tlc.qnt"
+  quint verify "${file%.qnt}Tlc.qnt" --main="${name}Tlc" --backend=tlc --invariant=inv_all
+}
+
+law() { object silcrowLaw.qnt law "$LAW_WITNESSES $LAW_FINDINGS" "$LAW_STRAWMEN" "$LAW_PAIRS"; }
+clause() { object silcrowClause.qnt clause "$CLAUSE_WITNESSES $CLAUSE_FINDINGS" "$CLAUSE_STRAWMEN" "$CLAUSE_PAIRS"; }
+id() { object silcrowId.qnt id "$ID_WITNESSES $ID_FINDINGS" "$ID_STRAWMEN" "$ID_PAIRS"; }
+pointer() { object silcrowPointer.qnt pointer "$POINTER_WITNESSES $POINTER_FINDINGS" "$POINTER_STRAWMEN" "$POINTER_PAIRS"; }
+
 check() {
   quint typecheck silcrow.qnt
   quint typecheck silcrowTests.qnt
@@ -68,19 +112,18 @@ check() {
   quint typecheck silcrowMain.qnt
   quint typecheck silcrowMixed.qnt
   quint test silcrowTests.qnt
-  # shellcheck disable=SC2086
-  quint run --verbosity=1 silcrowCheck.qnt --main=silcrowSim --max-samples=$SAMPLES --max-steps=40 --invariants $INV
-  for w in $WITNESSES $FINDINGS; do
+  quint run --verbosity=1 silcrowCheck.qnt --main=silcrowSim --max-samples=$SAMPLES --max-steps=40 --invariant inv_all
+  for w in $WITNESSES; do
     expect_violation quint run --verbosity=1 silcrowCheck.qnt --main=silcrowSim --max-samples=$HUNT --max-steps=40 --invariant "$w"
   done
 }
 
 strawmen() {
   for m in $STRAWMEN; do
-    expect_violation quint run --verbosity=1 silcrowCheck.qnt --main="$m" --max-samples=200000 --max-steps=40 --invariant inv_harm
+    expect_violation quint run --verbosity=1 silcrowCheck.qnt --main="$m" --max-samples=$HUNT --max-steps=40 --invariant inv_harm
   done
-  for p in $MODEL_STRAWMEN; do
-    expect_violation quint run --verbosity=1 silcrowCheck.qnt --main="${p%%:*}" --max-samples=200000 --max-steps=40 --invariant "${p#*:}"
+  for p in $PAIRS; do
+    expect_violation quint run --verbosity=1 silcrowCheck.qnt --main="${p%%:*}" --max-samples=$HUNT --max-steps=40 --invariant "${p#*:}"
   done
 }
 
@@ -106,7 +149,7 @@ traces() {
   find traces -name '*.itf.json' | wc -l
 }
 
-STAGES="traces check strawmen verifyWork verifyMain verifyMixed"
+STAGES="law clause id pointer traces check strawmen verifyWork verifyMain verifyMixed"
 
 sha() {
   if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
@@ -121,23 +164,55 @@ lines() {
     # Not [A-Z]: bash 3.2 on macOS matches lowercase names with it under a UTF-8 locale.
     [[:upper:]]*) printf '%s=%s\n' "$n" "${!n}" ;;
     *)
-      awk -v head="$n() {" '$0 == head { p = 1 } p { print } p && $0 == "}" { exit } END { if (!p) exit 1 }' run.sh ||
+      awk -v head="$n() {" '$0 == head || index($0, head " ") == 1 { p = 1 } p { print } p && ($0 == "}" || $0 ~ /; }$/) { exit } END { if (!p) exit 1 }' run.sh ||
         { echo "run.sh: no function $n() in run.sh" >&2; return 1; }
       ;;
     esac
   done
 }
 
-# What a stage reads. quint.sh runs quint and mise.toml pins its version, so every stage reads them.
+# A spec file as quint reads it, without its comments and blank lines, and with modules named
+# only those modules: a module starts at `module <name> {` and ends at the next `}` alone on a
+# line. A `//` within a string is not a comment.
+code() {
+  local file=$1
+  shift
+  [ -f "$file" ] || { echo "run.sh: no $file" >&2; return 1; }
+  echo "== $file $*"
+  sed -E -e 's#^(([^"/]|"[^"]*"|/[^/"])*)//.*$#\1#' -e 's/[[:space:]]+$//' "$file" |
+    awk -v want=" $* " '
+      NF == 0 { next }
+      want == "  " { print; next }
+      /^module [A-Za-z0-9_]+ \{$/ { p = index(want, " " $2 " ") > 0 }
+      p { print }
+      /^\}$/ { p = 0 }
+    '
+}
+
+# What a stage reads. quint.sh runs quint and mise.toml pins its version, so every stage reads them,
+# and every model reads silcrowCore.qnt. The composed stages read the rules of each object, not
+# its model.
+rules() {
+  code silcrowCore.qnt && code silcrow.qnt && code silcrowLaw.qnt law && code silcrowClause.qnt clause &&
+    code silcrowId.qnt id && code silcrowPointer.qnt pointer
+}
 inputs() {
   case $1 in
-  traces) lines traces SEEDS && sha quint.sh mise.toml silcrow.qnt silcrowTests.qnt silcrowCheck.qnt ;;
-  check)
-    lines check expect_violation INV WITNESSES FINDINGS SAMPLES HUNT &&
-      sha quint.sh mise.toml silcrow.qnt silcrowTests.qnt silcrowCheck.qnt silcrowWork.qnt silcrowMain.qnt silcrowMixed.qnt
+  law | clause | id | pointer)
+    local up file
+    up=$(tr '[:lower:]' '[:upper:]' <<< "$1")
+    file=silcrow$(tr '[:lower:]' '[:upper:]' <<< "${1:0:1}")${1:1}.qnt
+    lines "$1" object expect_violation "${up}_WITNESSES" "${up}_FINDINGS" "${up}_STRAWMEN" "${up}_PAIRS" SAMPLES HUNT &&
+      sha quint.sh mise.toml && code silcrowCore.qnt && code "$file" && code "${file%.qnt}Check.qnt" && code "${file%.qnt}Tlc.qnt"
     ;;
-  strawmen) lines strawmen expect_violation STRAWMEN MODEL_STRAWMEN && sha quint.sh mise.toml silcrow.qnt silcrowCheck.qnt ;;
-  verifyWork | verifyMain | verifyMixed) lines "$1" && sha quint.sh mise.toml silcrow.qnt "silcrow${1#verify}.qnt" ;;
+  traces) lines traces SEEDS && sha quint.sh mise.toml && rules && code silcrowTests.qnt && code silcrowCheck.qnt silcrowSim ;;
+  check)
+    lines check expect_violation WITNESSES SAMPLES HUNT && sha quint.sh mise.toml && rules &&
+      code silcrowTests.qnt && code silcrowCheck.qnt silcrowSim && code silcrowWork.qnt && code silcrowMain.qnt &&
+      code silcrowMixed.qnt
+    ;;
+  strawmen) lines strawmen expect_violation STRAWMEN PAIRS HUNT && sha quint.sh mise.toml && rules && code silcrowCheck.qnt ;;
+  verifyWork | verifyMain | verifyMixed) lines "$1" && sha quint.sh mise.toml && rules && code "silcrow${1#verify}.qnt" ;;
   esac
 }
 
@@ -200,6 +275,7 @@ full() {
   fi
   echo "stages to run:$todo"
   for stage in $todo; do
+    echo "== $stage $(date +%T)"
     before=$(inputs "$stage")
     "$stage"
     after=$(inputs "$stage")
@@ -209,17 +285,17 @@ full() {
     fi
     d=$(digest "$stage")
     record "$stage" "$d"
-    echo "ok, $stage recorded in verified.sha256"
+    echo "ok, $stage recorded in verified.sha256 $(date +%T)"
   done
 }
 
 usage() {
-  echo "usage: run.sh check | strawmen | verifyWork | verifyMain | verifyMixed | traces | full [--force] | verified" >&2
+  echo "usage: run.sh law | clause | id | pointer | traces | check | strawmen | verifyWork | verifyMain | verifyMixed | full [--force] | verified" >&2
   exit 2
 }
 
 case "${1:-}" in
-check | strawmen | verifyWork | verifyMain | verifyMixed | traces | verified) "$1" ;;
+law | clause | id | pointer | traces | check | strawmen | verifyWork | verifyMain | verifyMixed | verified) "$1" ;;
 full)
   shift
   full "$@"

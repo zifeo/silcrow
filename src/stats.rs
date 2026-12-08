@@ -401,7 +401,7 @@ fn coverage(
     tests: &crate::policy::TestPaths,
     project: &crate::walk::Project,
 ) -> BTreeMap<(&'static str, bool), Coverage> {
-    // § a432vkc9m.a@crp7j
+    // § a432vkc9m.a@6xm8d
     let mut zoned: HashMap<&Path, Vec<(usize, usize)>> = HashMap::new();
     let mut read: HashMap<PathBuf, Vec<(usize, usize)>> = HashMap::new();
     for file in code {

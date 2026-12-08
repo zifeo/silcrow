@@ -6,9 +6,13 @@ Output says what to do next, not what went right. A line per resolved reference 
 
 - (a) Every error and every warning is printed. A resolved reference and an absent optional marker print a line only under `--verbose`, and each count of the summary matches the lines it stands for.
 
-- (b) It prints each draft address with its text and its age under a heading of its own, as neither an error nor a warning, since each waits for its code, and the summary line counts the drafts.
+- (b) ~~It prints each draft address with its text and its age under a heading of its own, as neither an error nor a warning, since each waits for its code, and the summary line counts the drafts.~~
 
 - (c) When a parse error keeps pins from being hashed, it prints that error once, at its file and line, then the count of those pins and each pin on a line of its own, and names the conflict markers the file holds as [fcknw57x1.d](../git.md#fcknw57x1) says.
+
+- (d) It prints each draft address with its text and its age under a heading of its own, as neither an error nor a warning, and the summary line counts the drafts, but for each draft that [k4b5m9ywj.b](../compare.md#k4b5m9ywj) names as an error.
+
+A draft waits for its code. Since 2026-12-07 a project may refuse one at the merge, so (d) took the place of (b).
 
 One file that does not parse, often a merge left half done, sits in the closure of hundreds of pins across files that have nothing else in common. A line per pin repeating the same cause buries the one repair, while a pin left out would hide that its rule is unchecked.
 

@@ -3,8 +3,8 @@ use std::path::Path;
 
 /// Each part of the hashing scheme and the version this binary hashes it with, in the order the
 /// `scheme` attribute of a Silcrow block names them.
-pub const PARTS: [(&str, u32); 19] = [
-    // § d1bc2zca5.h@1n8c4
+pub const PARTS: [(&str, u32); 22] = [
+    // § d1bc2zca5.h@bdhey
     ("core", 26),
     ("md", 25),
     ("rust", 26),
@@ -23,6 +23,9 @@ pub const PARTS: [(&str, u32); 19] = [
     ("toml", 26),
     ("ini", 26),
     ("kcl", 26),
+    ("lua", 26),
+    ("protobuf", 26),
+    ("wit", 26),
     ("fallback", 25),
 ];
 pub const SERIALIZATION: &str = "tree-ts-v23";
@@ -52,7 +55,7 @@ impl Scheme {
     /// The scheme a `scheme` attribute writes. A part this binary does not know concerns none of
     /// its pins and is passed over.
     pub fn parse(value: &str) -> anyhow::Result<Self> {
-        // § sz5rb62rg.d@7w8v4
+        // § sz5rb62rg.d@qzzza
         let bad = || {
             anyhow::anyhow!(
                 "`scheme=\"{value}\"` is not a hashing scheme: a version, then `<part>=<version>` for each part at another"
@@ -94,7 +97,7 @@ impl Scheme {
 
 impl std::fmt::Display for Scheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // § sz5rb62rg.d@44w1j
+        // § sz5rb62rg.d@wtj6b
         let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
         let base = self
             .0
@@ -361,7 +364,7 @@ fn rename_attr(tag: &str, old: &str, new: &str) -> String {
 }
 
 fn opening_tag(text: &str) -> Option<&str> {
-    // § yymjgaqr0.l@t282n
+    // § yymjgaqr0.n@sswpb
     let start = text.find("<silcrow")?;
     text[start..].find("</silcrow>")?;
     let end = text[start..].find('>')? + start;

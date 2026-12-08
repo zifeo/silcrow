@@ -18,7 +18,7 @@ pub struct Published {
 /// The branch every project in `projects` names in the `default-branch` attribute of its
 /// `AGENTS.md` block. One workspace publishes to one branch, so they must agree.
 pub fn branch(projects: &[&Path]) -> Result<String> {
-    // § f46qcnawn.f@teg2f
+    // § f46qcnawn.f@ed0nf
     let mut named: Vec<(PathBuf, String)> = Vec::new();
     for dir in projects {
         let path = dir.join("AGENTS.md");
@@ -181,7 +181,7 @@ pub fn on_default_branch(root: &Path, projects: &[&Path]) -> Result<bool> {
     }
 }
 
-// § one f46qcnawn.d@ktk1s, qmvyyezgg.e@08s5s
+// § one f46qcnawn.d@geqej, qmvyyezgg.e@kh6e1
 /// The default branch as the published side holds it. The tree names a branch in
 /// `default-branch`, and the first-parent history of `HEAD` and the worktree may each have changed
 /// that value. A change is landed when the branch named before it holds it at its tip. The oldest
@@ -223,7 +223,7 @@ fn unlanded(dir: &Path, head: Option<&str>) -> Result<Option<(String, String)>> 
     let now = crate::side::read_to_string(dir.join("AGENTS.md"))
         .ok()
         .and_then(|text| crate::policy::attr_or_default(&text, "default-branch"));
-    // § faq86xmas.j@y2fre
+    // § faq86xmas.j@fh22w
     let kept = head.and_then(|head| {
         crate::cache::memo(dir, head, &"default-branch history", || {
             branch_history(dir).ok()
@@ -343,7 +343,7 @@ pub fn written_last(root: &Path, paths: &[PathBuf], pin: &str) -> Result<bool> {
 /// The current branch when it is not shared: neither the default branch the blocks of
 /// `projects` name, nor the name of a remote-tracking ref of any remote.
 pub fn unshared(root: &Path, projects: &[&Path]) -> Result<Option<String>> {
-    // § pga7yfvm9.e@vfa80
+    // § pga7yfvm9.e@js75p
     let Ok(current) = git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]) else {
         return Ok(None);
     };
@@ -1495,7 +1495,7 @@ pub fn short(rev: &str) -> &str {
     }
 }
 
-// § one n4fbh9vd4@ak6q3, qmvyyezgg.d@g3j18, mx2v8eyd9.b@r7kxr
+// § one n4fbh9vd4@vxt4h, qmvyyezgg.d@cvdvs, mx2v8eyd9.b@xddkq
 /// Each attribute of the Silcrow block that `old` and `new`, two texts of one `AGENTS.md`,
 /// write differently, with the value each writes. A side without a block names no change:
 /// the project is new, or gone, and is read as such.

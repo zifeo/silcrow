@@ -6,7 +6,7 @@ Silcrow keeps no store beside the tree, so git is where its guarantees are enfor
 
 A harness that drifts from the binary gives an agent stale instructions, or a hook that no longer runs what this binary checks. A command that repaired it on its own would rewrite files nobody asked it to touch. So every command that reads a tree compares and reports, and one verb writes. A missing hook printed by every verb that only reads was noise an agent learned to filter, hundreds of times a session, so a hook is named where a person acts on it: by the `check` the hooks would run and by `install`, which writes them. A project that sits in a folder of a larger repository shares that repository's hooks, which its owners keep, so `check` reads hooks only where the git root is itself a project.
 
-**§ <a id="xhnqr18y4">xhnqr18y4</a><a id="fgbh1bkcj"></a> The commands that read a tree compare the `AGENTS.md` block with what this binary writes and name each skill file an older release wrote, and `check` and `install` compare the git hooks too, while only `install` writes the block and the hooks and only `eject` deletes them.**
+**§ <a id="xhnqr18y4">xhnqr18y4</a><a id="fgbh1bkcj"></a> ~~The commands that read a tree compare the `AGENTS.md` block with what this binary writes and name each skill file an older release wrote, and `check` and `install` compare the git hooks too, while only `install` writes the block and the hooks and only `eject` deletes them.~~**
 
 - (a) The comparison reads alone, and it prints only what differs.
 
@@ -21,6 +21,22 @@ A harness that drifts from the binary gives an agent stale instructions, or a ho
 - (f) `check` reads the git hooks of a workspace whose git root is a project, since a git root that holds none keeps hooks for code Silcrow does not own.
 
 Asked by the owner on 2026-09-02 and 2026-09-20: commands check silently that the workspace and its skill are current.
+
+Decided by the owner on 2026-12-06, since few projects installed a release that wrote a skill file: [xhnqr18y4](#xhnqr18y4) gave way to [jktfe2atw](#jktfe2atw).
+
+**§ <a id="jktfe2atw">jktfe2atw</a> The commands that read a tree compare the `AGENTS.md` block with what this binary writes, and `check` and `install` compare the git hooks too, while only `install` writes the block and the hooks and only `eject` deletes them.**
+
+- (a) The comparison reads alone, and it prints only what differs.
+
+- (b) A differing `AGENTS.md` block fails `check`, since git versions it, and warns under `CI`, whose binary may be another release than the one that wrote it. A differing git hook warns, since hooks are local to one clone.
+
+- (c) Every other command reports a differing `AGENTS.md` block on stderr and keeps its exit code, and leaves a git hook to `check` and `install`. `log`, `stats --history` and a `diff` of a range, which read commits alone, and `install` and `eject`, which write what it reads, report none, and a hook reports through its `check`.
+
+- (d) In a CI job, with `CI` set to a value that is not false, only `install` reads a git hook, since the checkout has none.
+
+- (e) A git hook another tool wrote is named only by `install`, since no change of the user's clears the report.
+
+- (f) `check` reads the git hooks of a workspace whose git root is a project, since a git root that holds none keeps hooks for code Silcrow does not own.
 
 ## Conflicts
 

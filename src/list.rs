@@ -218,10 +218,14 @@ impl Draft<'_> {
         }
     }
 
+    /// The sentence of the law, or the text of the clause.
+    pub fn text(&self) -> &str {
+        self.clause.map_or(&self.law.name, |c| &c.text)
+    }
+
     /// The address and its text, `§ <id>[.<letter>] <text>`.
     pub fn line(&self) -> String {
-        let text = self.clause.map_or(&self.law.name, |c| &c.text);
-        format!("§ {} {text}", self.address())
+        format!("§ {} {}", self.address(), self.text())
     }
 }
 

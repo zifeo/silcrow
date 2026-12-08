@@ -97,6 +97,9 @@ pub const CODE_EXTS: &[&str] = &[
     "path",
     "target",
     "k",
+    "lua",
+    "proto",
+    "wit",
     "md",
 ];
 
@@ -430,7 +433,7 @@ pub struct Notes {
 impl Notes {
     /// The list of `agents`, an `AGENTS.md` text, or `DEFAULT_NOTES` when its block omits it.
     pub fn from_agents(agents: Option<&str>) -> Result<Self> {
-        // § mx2v8eyd9.a@16m3p
+        // § mx2v8eyd9.c@x0ftv
         match agents.and_then(|text| crate::scheme::attr_from_agents(text, "notes")) {
             Some(list) => Self::parse(&list),
             None => Self::parse(DEFAULT_NOTES),

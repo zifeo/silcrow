@@ -34,7 +34,7 @@ fn published_rewrite(ws: &Workspace) -> Option<String> {
 }
 
 pub fn install(dry_run: bool) -> Result<()> {
-    // § nvvzsjhp1@079s6
+    // § nvvzsjhp1@cp13n
     let cwd = std::env::current_dir()?;
     let ws = Workspace::discover(&cwd)?;
     if !crate::side::exists(ws.root.join(".git")) {
@@ -61,6 +61,5 @@ pub fn install(dry_run: bool) -> Result<()> {
         dry_run_notes(&ws);
     }
     let branch = harness::install_branch(&ws.root, &project)?;
-    harness::remove_skills(&ws.root, dry_run)?;
     harness::install_block_and_hooks(&ws.root, &project, &branch, dry_run)
 }

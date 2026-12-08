@@ -346,7 +346,7 @@ impl CodeFile {
     }
 
     pub fn read_all(root: &Path) -> Result<Vec<Self>> {
-        // § d1bc2zca5.d@2jepr
+        // § d1bc2zca5.d@kegr5
         let mut read = Vec::new();
         for path in crate::walk::code_files(root)? {
             let text = crate::side::read_to_string(&path)?;
@@ -609,6 +609,16 @@ pub fn literal_ranges(rel: &Path, text: &str) -> Vec<(usize, usize)> {
             .map(|tree| span_lang::literal_ranges(lang, &tree))
             .unwrap_or_default(),
         None => fallback::literal_ranges(extension(rel), text),
+    }
+}
+
+/// The byte ranges of the comments of `text`, as its grammar or the fallback reads them.
+pub fn comment_ranges(rel: &Path, text: &str) -> Vec<(usize, usize)> {
+    match span_lang::lang_for_path(rel) {
+        Some(lang) => parse(Some(lang), text)
+            .map(|tree| span_lang::comment_ranges(lang, &tree))
+            .unwrap_or_default(),
+        None => fallback::comment_ranges(extension(rel), text),
     }
 }
 
@@ -1206,13 +1216,15 @@ impl Drift {
         format!(
             concat!(
                 "{}:{}: § {addr} changed since its pin @{pinned}: {reads}",
-                // § z0xqn70bp.b@2w01y
-                "Read it against its law or clause with `silcrow diff --law {addr}`, then accept it with the other drifts you read, in one `silcrow accept <address>...`.",
+                // § z0xqn70bp.b@8kd4k
+                "Read it against its law or clause with `silcrow diff --law {addr}`, then accept it with the other drifts you read, in one `silcrow accept {placeholder}...`.",
                 // § end z0xqn70bp.b
             ),
             self.path.display(),
             self.line,
             addr = addr,
+            // § one z0xqn70bp.b@hgace, z0xqn70bp.i@hg645
+            placeholder = self.pin.placeholder(),
             pinned = pinned,
             reads = reads,
         )
@@ -1542,7 +1554,7 @@ pub fn remint_digests(
             let at = format!("{}:{}: § {addr}", rel.display(), idx + 1);
             drifted.push((at, addr, moved));
         }
-        // § d1bc2zca5.i@03kes
+        // § d1bc2zca5.i@1583k
         let file = CodeFile::new(rel.clone(), text.clone());
         for (idx, addr) in rewritten {
             let extent = crate::stats::extent_at(&file, &now.follow, idx + 1);
@@ -1662,7 +1674,7 @@ fn remint_tested_text(
     texts: &PinTexts,
     only: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Option<String> {
-    // § d1bc2zca5.a@70m2w
+    // § d1bc2zca5.a@8k0tn
     if !any_marker(text, |pin| {
         pin.digest.is_some() && only(pin) && texts.of(pin).is_some()
     }) {
@@ -1709,7 +1721,7 @@ fn remint_fallback_text(
 
 const PLACEHOLDER: &str = "00000";
 
-// § one d1bc2zca5.e@acych, t01d8tt8q.b@q2yej
+// § one d1bc2zca5.e@58ryt, t01d8tt8q.b@xdewe
 /// Pin every bare marker a tested grammar can delimit, then mint the new pins. Existing
 /// pins are left alone: if a new pin carves a hole in one, check reports the outer span.
 pub fn pin_bare(
@@ -1969,7 +1981,7 @@ fn pin_bare_text(
     texts: &PinTexts,
     pin_it: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Option<String> {
-    // § d1bc2zca5.e@spz7g
+    // § d1bc2zca5.e@d5ajz
     if !any_marker(text, |pin| {
         pin.digest.is_none() && texts.of(pin).is_some() && pin_it(pin)
     }) {
@@ -2164,7 +2176,7 @@ pub fn repin_where(
     texts: &PinTexts,
     of_addr: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<WritePlan> {
-    // § d1bc2zca5.e@tbtf9
+    // § d1bc2zca5.e@2ddmq
     let mut writes = Vec::new();
     let follow = lazy_follow(root)?;
     for path in crate::walk::code_files(root)? {
@@ -2499,7 +2511,7 @@ fn callee_blocked(
 /// Each marker of a parsed file under `root` that no span holds, which pins nothing, as the
 /// error `check` names it.
 pub fn spanless(root: &Path) -> Result<Vec<String>> {
-    // § rr512n5e2.e@xcz3r
+    // § rr512n5e2.e@s6kxq
     let mut out = Vec::new();
     for path in crate::walk::code_files(root)? {
         let text = crate::side::read_to_string(&path)?;
@@ -2528,7 +2540,7 @@ pub fn spanless(root: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
-// § one d1bc2zca5.c@w8es1, t01d8tt8q.i@65apd
+// § one d1bc2zca5.c@0ft1t, t01d8tt8q.i@1ryhn
 /// Why each pin `of` accepts cannot be hashed: its file, or the file of a body it follows,
 /// does not parse where that can hide a declaration. `accept` fails on these rather than leave
 /// the old digest standing.

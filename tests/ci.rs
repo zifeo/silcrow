@@ -424,3 +424,181 @@ fn a_comparing_check_names_a_new_law_a_new_clause_and_each_public_transition() {
         assert!(stdout.contains(&named), "{named}\n{stdout}");
     }
 }
+
+/// A law pinned on `main` under a block writing `drafts="<value>"`, or omitting it, and a branch
+/// `work` that adds a draft law and a draft clause of the pinned law.
+fn drafted(value: Option<&str>) -> tempfile::TempDir {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    let attr = value.map_or(String::new(), |value| format!(" drafts=\"{value}\""));
+    write(root, "AGENTS.md", &format!("<silcrow{attr}>\n</silcrow>\n"));
+    common::silcrow()
+        .current_dir(root)
+        .args(["install", "--write"])
+        .assert()
+        .success();
+    write(
+        root,
+        "docs/decisions/fees.md",
+        "# Fees\n\n**§ +fee A fee is charged once.**\n",
+    );
+    write(
+        root,
+        "src/lib.rs",
+        "pub fn fee() -> u32 {\n    // § +fee\n    1\n}\n",
+    );
+    common::silcrow()
+        .current_dir(root)
+        .args(["fix", "--write"])
+        .assert()
+        .success();
+    commit(root, "fees");
+    git(root, &["update-ref", "refs/remotes/origin/main", "main"]);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    let note = fs::read_to_string(root.join("docs/decisions/fees.md")).unwrap();
+    write(
+        root,
+        "docs/decisions/fees.md",
+        &format!("{note}\n- (+)? A fee is waived for staff.\n\n**§? +refund A fee is refunded on request.**\n"),
+    );
+    common::silcrow()
+        .current_dir(root)
+        .args(["fix", "--write"])
+        .assert()
+        .success();
+    commit(root, "a spec before its code");
+    dir
+}
+
+const NOT_IMPLEMENTED: &str = "Not implemented, not pinned:";
+
+/// k4b5m9ywj.b: under `drafts="error"`, a comparing check, by `--base` or by the merge target of
+/// the forge, names each draft the tree holds as an error with its age, and fails.
+#[test]
+fn a_comparing_check_fails_on_each_draft_under_drafts_error() {
+    let dir = drafted(Some("error"));
+    let root = dir.path();
+    for (vars, args) in [
+        (&[][..], &["--base", "main"][..]),
+        (&[][..], &["--all", "--base", "main"][..]),
+        (&[("CI", "true"), ("GITHUB_BASE_REF", "main")][..], &[][..]),
+    ] {
+        let out = check(root, vars, args).failure();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let refused: Vec<&str> = stdout
+            .lines()
+            .filter(|line| line.contains("is a draft, and `drafts=\"error\"` in the `AGENTS.md` block fails a comparing `check`"))
+            .collect();
+        assert_eq!(refused.len(), 2, "{args:?}\n{stdout}");
+        assert!(
+            refused
+                .iter()
+                .all(|line| line.contains("ERR") && line.contains("(since ")),
+            "{stdout}"
+        );
+        assert!(
+            refused
+                .iter()
+                .any(|line| line.ends_with("Its text: A fee is waived for staff.")),
+            "{stdout}"
+        );
+        assert!(
+            refused
+                .iter()
+                .any(|line| line.ends_with("Its text: A fee is refunded on request.")),
+            "{stdout}"
+        );
+        assert!(!stdout.contains(NOT_IMPLEMENTED), "{stdout}");
+        assert!(stdout.contains("2 error(s)"), "{stdout}");
+    }
+    let out = check(root, &[], &["--base", "main", "--json"]).failure();
+    let json: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(json["counts"]["errors"], 2, "{json}");
+    assert_eq!(json["counts"]["drafts"], 0, "{json}");
+    let errors: Vec<&serde_json::Value> = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "error")
+        .collect();
+    assert_eq!(errors.len(), 2, "{json}");
+    assert!(
+        errors
+            .iter()
+            .all(|f| f["path"] == "docs/decisions/fees.md" && f["address"].is_string()),
+        "{json}"
+    );
+}
+
+/// k4b5m9ywj.c, cd5y5pa34.d: under `drafts="error"`, a check with no comparison point, `--all`
+/// or under `CI` with no merge target, lists each draft apart and passes.
+#[test]
+fn a_check_with_no_comparison_point_lists_drafts_apart_under_drafts_error() {
+    let dir = drafted(Some("error"));
+    let root = dir.path();
+    for (vars, args) in [
+        (&[][..], &[][..]),
+        (&[][..], &["--all"][..]),
+        (&[("CI", "true")][..], &["--all"][..]),
+    ] {
+        let out = check(root, vars, args).success();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        assert!(stdout.contains(NOT_IMPLEMENTED), "{args:?}\n{stdout}");
+        assert!(
+            stdout.contains("0 error(s), 0 warning(s), 2 draft(s)"),
+            "{stdout}"
+        );
+        assert!(!stdout.contains("drafts=\"error\"` in the"), "{stdout}");
+    }
+}
+
+/// k4b5m9ywj.a: `drafts="allow"`, written or omitted, admits a draft in a comparing check, which
+/// names each new one for the person who merges and passes.
+#[test]
+fn a_comparing_check_admits_drafts_under_drafts_allow() {
+    for value in [Some("allow"), None] {
+        let dir = drafted(value);
+        let root = dir.path();
+        let out = check(root, &[], &["--base", "main"]).success();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        assert!(stdout.contains(NOT_IMPLEMENTED), "{value:?}\n{stdout}");
+        assert!(
+            stdout.contains("0 error(s), 0 warning(s), 2 draft(s)"),
+            "{value:?}\n{stdout}"
+        );
+        assert!(!stdout.contains("drafts=\"error\"` in the"), "{stdout}");
+    }
+}
+
+/// k4b5m9ywj.a: a `drafts` value other than `allow` and `error` fails `check` and `install`,
+/// naming both forms.
+#[test]
+fn a_drafts_value_other_than_allow_or_error_fails_naming_both() {
+    let dir = drafted(None);
+    let root = dir.path();
+    let agents = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    write(
+        root,
+        "AGENTS.md",
+        &agents.replacen("<silcrow ", "<silcrow drafts=\"warn\" ", 1),
+    );
+    for verb in [&["check"][..], &["install", "--write"][..]] {
+        let out = common::silcrow()
+            .current_dir(root)
+            .args(verb)
+            .assert()
+            .failure();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.get_output().stdout),
+            String::from_utf8_lossy(&out.get_output().stderr)
+        );
+        assert!(
+            text.contains("`drafts=\"warn\"` is neither `allow` nor `error`")
+                && text.contains("`drafts=\"allow\"`")
+                && text.contains("`drafts=\"error\"`"),
+            "{verb:?}: {text}"
+        );
+    }
+}

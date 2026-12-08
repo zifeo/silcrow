@@ -112,6 +112,37 @@ fn install_writes_no_hook_under_a_hook_manager_and_names_the_lines_to_add() {
     }
 }
 
+/// nvvzsjhp1.e: under a hook manager, a hook that holds an older Silcrow script fails `install`,
+/// and `check` names it as that script, never as one that runs no Silcrow script, with the line
+/// to add where the manager runs it.
+#[test]
+fn a_hook_manager_beside_an_older_silcrow_script_names_that_script() {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "--template="]);
+    write_hook(
+        dir.path(),
+        "pre-push",
+        "#!/bin/sh\nset -e\ncd '/elsewhere' && exec silcrow hook pre-push \"$@\"\n",
+    );
+    git(dir.path(), &["config", "hook.lint.command", "make lint"]);
+    com()
+        .current_dir(dir.path())
+        .args(["install", "--write"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "  pre-push: silcrow hook pre-push \"$@\"",
+        ));
+    com()
+        .current_dir(dir.path())
+        .arg("check")
+        .assert()
+        .stdout(predicate::str::contains(
+            "pre-push holds a Silcrow script that differs from this binary's: the git config entry `hook.lint.command` manages this repository's git hooks, so `silcrow install` writes none. Add `silcrow hook pre-push \"$@\"` to that hook",
+        ))
+        .stdout(predicate::str::contains("runs no Silcrow script").not());
+}
+
 /// A manager's configuration file in the tree, with no hook of it installed, is no hook manager:
 /// `install` writes Silcrow's hooks, and `check` then finds them current.
 #[test]
@@ -220,60 +251,6 @@ fn install_fails_on_a_block_with_unknown_attributes_and_writes_nothing() {
     assert!(!fs::read_to_string(dir.path().join("AGENTS.md"))
         .unwrap()
         .contains("default-branch=\""));
-}
-
-/// The skill pointer an older release wrote is named by `check` until `install` deletes it,
-/// recognised by its content; a skill at that path Silcrow did not write is never touched.
-#[test]
-fn install_deletes_the_skill_pointer_an_older_release_wrote_and_leaves_any_other() {
-    let dir = installed();
-    assert!(!dir.path().join(".agents").exists());
-    let skill = dir.path().join(".agents/skills/silcrow/SKILL.md");
-    let old = "---\nname: silcrow\ndescription: Runs `silcrow agent` immediately.\n---\n\nRun `silcrow agent` immediately.\n";
-    fs::create_dir_all(skill.parent().unwrap()).unwrap();
-    fs::write(&skill, old).unwrap();
-    com()
-        .current_dir(dir.path())
-        .args(["check"])
-        .assert()
-        .failure()
-        .stdout(predicate::str::contains(
-            "is a skill pointer an older release of Silcrow wrote. Run `silcrow install`.",
-        ));
-    com()
-        .current_dir(dir.path())
-        .args(["install", "--dry-run"])
-        .assert()
-        .success()
-        .stderr(predicate::str::contains("would DELETE"))
-        .stderr(predicate::str::contains(".agents/skills/silcrow/SKILL.md"))
-        // z50y8eyxx.a: a file it would delete shows against an empty result.
-        .stdout(predicate::str::contains(
-            "--- a/.agents/skills/silcrow/SKILL.md",
-        ))
-        .stdout(predicate::str::contains(
-            "-Run `silcrow agent` immediately.",
-        ));
-    assert_eq!(fs::read_to_string(&skill).unwrap(), old);
-    com()
-        .current_dir(dir.path())
-        .args(["install", "--write"])
-        .assert()
-        .success();
-    assert!(!dir.path().join(".agents").exists());
-    fs::create_dir_all(skill.parent().unwrap()).unwrap();
-    fs::write(&skill, "# mine\n").unwrap();
-    com()
-        .current_dir(dir.path())
-        .args(["install", "--write"])
-        .assert()
-        .success();
-    assert_eq!(fs::read_to_string(&skill).unwrap(), "# mine\n");
-    com()
-        .current_dir(dir.path())
-        .args(["check"])
-        .assert()
-        .success();
 }
 
 #[test]

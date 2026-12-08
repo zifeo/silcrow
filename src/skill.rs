@@ -6,7 +6,7 @@ const TOPICS: &[&str] = &[
 ];
 
 pub fn print(topic: Option<&str>) -> Result<()> {
-    // § xyd17m6cv@fdhr1
+    // § xyd17m6cv@vkkp6
     let text = match topic {
         None => index(),
         Some("explore") => topic_explore(),
@@ -50,15 +50,19 @@ fn cmd(name: &str) -> String {
     format!("{} {name}", run())
 }
 
-/// The `## Workflow` and `## Success` sections a topic that drives work opens with.
-fn workflow(steps: &[String], success: &str) -> String {
-    // § xyd17m6cv.m@ms2qs
+/// The `## Workflow` and `## Success` sections a topic that drives work opens with, its steps
+/// drawn as the flowchart whose lines are `flow`.
+fn workflow(flow: &str, steps: &[String], success: &str) -> String {
+    // § xyd17m6cv.m@qrjt9
     let steps: String = steps
         .iter()
         .enumerate()
         .map(|(i, step)| format!("{}. {step}\n", i + 1))
         .collect();
-    format!("## Workflow\n\n{steps}\n## Success\n\n> **Done when** {success}\n\n")
+    // § xyd17m6cv.r@rhzek
+    let flow = format!("```mermaid\nflowchart TD\n{flow}```\n");
+    // § end xyd17m6cv.r
+    format!("## Workflow\n\n{steps}\n{flow}\n## Success\n\n> **Done when** {success}\n\n")
     // § end xyd17m6cv.m
 }
 
@@ -161,7 +165,7 @@ fn topic_explore() -> String {
 }
 
 fn topic_check() -> String {
-    // § xyd17m6cv.j@te4gv
+    // § xyd17m6cv.j@73z2d
     format!(
         concat!(
             "# check\n\
@@ -198,9 +202,9 @@ fn topic_check() -> String {
              \n\
              ## A check that compares\n\
              \n",
-            // § j44p1s9z8@55ebs
+            // § j44p1s9z8@kg3d7
             "- Without `--base`, and outside CI, it reads the tree as it stands and compares nothing. A deletion that leaves no pointer behind passes, and `diff` lists it as deleted, or as removed when the published tree held it struck. A struck clause, a tombstone or an alias anchor that no law holds fails: it is what a deletion left.\n\
-         - With `--base <ref>`, or under `CI` where the forge names a merge target, it compares every project against that point, the merge-base of `HEAD` and the target in CI, and names each change a person must see before the merge, without failing on it: every pin the point held that now carries another digest, is bare or is gone, every pin added for an address it held, every id reminted, every law deleted, struck or kept only as an alias anchor, every change to the text of a law or of a clause it held, even with no pin moved, every law or clause the point did not hold, every draft the point did not hold and every `?` added to a law or clause, every `!` added to or dropped from a head, and every attribute of the Silcrow block written otherwise. It prints the count of its named changes per law, then the `diff --md` packet whenever it holds a change under a law, named or not, appends both to the file `GITHUB_STEP_SUMMARY` names, writes them to the file `--review-out` names on a forge with no job summary, ends with the named changes grouped per law, and a person reads it before the merge, which is the approval. It still fails a head whose id a removed law carried, a law the point holds struck that the tree writes active, a law or a clause the point holds struck whose struck text the tree writes otherwise, a letter the point wrote for a law that the tree still declares and no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote. CI runs `{ci}` on a pull request, and a target the clone does not hold fails and names the fetch.\n",
+         - With `--base <ref>`, or under `CI` where the forge names a merge target, it compares every project against that point, the merge-base of `HEAD` and the target in CI, and names each change a person must see before the merge, without failing on it: every pin the point held that now carries another digest, is bare or is gone, every pin added for an address it held, every id reminted, every law deleted, struck or kept only as an alias anchor, every change to the text of a law or of a clause it held, even with no pin moved, every law or clause the point did not hold, every draft the point did not hold and every `?` added to a law or clause, every `!` added to or dropped from a head, and every attribute of the Silcrow block written otherwise. It prints the count of its named changes per law, then the `diff --md` packet whenever it holds a change under a law, named or not, appends both to the file `GITHUB_STEP_SUMMARY` names, writes them to the file `--review-out` names on a forge with no job summary, ends with the named changes grouped per law, and a person reads it before the merge, which is the approval. It still fails a head whose id a removed law carried, a law the point holds struck that the tree writes active, a law or a clause the point holds struck whose struck text the tree writes otherwise, a letter the point wrote for a law that the tree still declares and no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote. Where the block writes `drafts=\"error\"`, it also fails on each draft the tree holds, named with its text and its age. CI runs `{ci}` on a pull request, and a target the clone does not hold fails and names the fetch.\n",
             // § end j44p1s9z8
         ),
         check = cmd("check"),
@@ -211,6 +215,8 @@ fn topic_check() -> String {
         run = run(),
         ci = cmd("check --all"),
         workflow = workflow(
+            // § one xyd17m6cv.r@09tc3
+                "  run[\"fix, then check\"] --> found{\"What does check report?\"}\n  found -->|a defect of your change| repair[\"Repair it\"]\n  found -->|a drift of your change| read[\"diff --law address: read it against its clause\"]\n  read -->|the clause no longer holds| code[\"Fix the code\"]\n  read -->|it holds| accept[\"Accept the rest in one accept call\"]\n  repair --> again[\"check again\"]\n  code --> again\n  accept --> again\n  again --> found\n  found -->|0 errors| done([\"Done\"])\n",
             &[
                 format!("Run `{}`, then `{}`.", cmd("fix"), cmd("check")),
                 format!(
@@ -232,7 +238,7 @@ fn topic_check() -> String {
 }
 
 fn topic_fix() -> String {
-    // § jed5hb8sa@wra0d
+    // § jed5hb8sa@vvyzg
     format!(
         "# fix\n\
          \n\
@@ -247,6 +253,8 @@ fn topic_fix() -> String {
          - A development build simulates unless `--write` is passed.\n",
         cmd("fix"),
         workflow = workflow(
+            // § one xyd17m6cv.r@ny566
+                "  write[\"Write § +name, (+) and bare markers\"] --> fix[\"fix\"]\n  fix -->|an address left bare as a drift| read[\"diff --law address, then accept as the accept topic says\"] --> fix\n  fix -->|nothing to fix| check[\"check\"]\n  check -->|a finding| answer[\"Answer it as the check topic says\"] --> fix\n  check -->|0 errors| done([\"Done\"])\n",
             &[
                 "Write each new law as `§ +<name>`, each new clause as `(+)`, and each new marker bare.".to_string(),
                 format!("Run `{}`.", cmd("fix")),
@@ -254,6 +262,11 @@ fn topic_fix() -> String {
                     "Read each address it leaves bare as a drift with `{} --law <address>`, and accept it as `{}` says.",
                     cmd("diff"),
                     cmd("agent accept")
+                ),
+                format!(
+                    "Run `{}`, and answer its findings as `{}` says.",
+                    cmd("check"),
+                    cmd("agent check")
                 ),
             ],
             &format!(
@@ -266,14 +279,14 @@ fn topic_fix() -> String {
 }
 
 fn topic_squash() -> String {
-    // § mstqr8xqs@szc3j
+    // § mstqr8xqs@88aeh
     format!(
         "# squash\n\
          \n\
          {workflow}\
          Squash-merge semantics for the notes, a step a person may run by hand. It erases each struck law or clause that the first-parent history of the default branch never held active, up to the fork point on a branch and up to `HEAD` on the default branch, so it leaves the same tree before the merge and after a merge commit or a squash merge. A fast-forward lands the branch's commits as the default branch's own, so what they held active stays. Run `{}` on the branch before the merge, or on the default branch after it, where it writes only with `--on-default-branch`.\n\
          \n\
-         - What the default branch held active stays as written, struck text included, and so does a struck clause an active compound hangs under. An erased id or letter is free again only when the default branch never held it.\n\
+         - What the default branch held active stays as written, struck text included, and so does a struck clause a compound `squash` keeps hangs under. An erased id or letter is free again only when the default branch never held it.\n\
          - A struck mention of what it erases, in this project's Markdown or MDX, goes with it.\n\
          - Refuses, naming each, while a marker, a cite, a mention, or a struck mention in another project or in the text of a law, names what it would erase.\n\
          - What the default branch held active only `{compress} <address>` retires, once the published tree holds its strike: a struck clause becomes `- (<letter>) **Retired.**`, and a struck law is abrogated. It writes on the default branch only with `--on-default-branch`.\n\
@@ -281,6 +294,8 @@ fn topic_squash() -> String {
         cmd("squash"),
         compress = cmd("compress"),
         workflow = workflow(
+            // § one xyd17m6cv.r@1vcb7
+                "  preview[\"squash --dry-run: read what it would erase\"] --> refused{\"A marker, cite or mention refuses it?\"}\n  refused -->|yes| repoint[\"Repoint or remove it: accept removes the markers of a struck address\"] --> preview\n  refused -->|no| write[\"squash --write, with --on-default-branch on the default branch\"]\n  write --> check[\"check\"]\n  check -->|a finding| answer[\"Answer it as the check topic says\"] --> check\n  check -->|0 errors| done([\"Done\"])\n",
             &[
                 format!("Preview with `{} --dry-run` and read what it would erase.", cmd("squash")),
                 format!(
@@ -288,7 +303,11 @@ fn topic_squash() -> String {
                     cmd("accept")
                 ),
                 "Run it with `--write`, adding `--on-default-branch` on the default branch.".to_string(),
-                format!("Run `{}`.", cmd("check")),
+                format!(
+                    "Run `{}`, and answer its findings as `{}` says.",
+                    cmd("check"),
+                    cmd("agent check")
+                ),
             ],
             &format!(
                 "`{} --dry-run` prints nothing to squash and `{}` passes.",
@@ -300,7 +319,7 @@ fn topic_squash() -> String {
 }
 
 fn topic_accept() -> String {
-    // § xnsbksxv6.c@9hk77
+    // § xnsbksxv6.c@qsspg
     format!(
         concat!(
             "# accept\n\
@@ -323,6 +342,8 @@ fn topic_accept() -> String {
         cmd("accept"),
         cmd("fix"),
         workflow = workflow(
+            // § one xyd17m6cv.r@q00ag
+                "  read[\"diff --law each drift of your change\"] --> holds{\"Does the clause hold?\"}\n  holds -->|no| code[\"Fix the code\"] --> check[\"check\"]\n  holds -->|yes| accept[\"Accept the rest in one accept call\"] --> check\n  check -->|a drift of your change| read\n  check -->|none| done([\"Done\"])\n",
             &[
                 format!(
                     "Read each drift of your change against its law or clause with `{} --law <address>`.",
@@ -341,7 +362,7 @@ fn topic_accept() -> String {
 }
 
 fn topic_eject() -> String {
-    // § qeka6zh48@4gsy9
+    // § qeka6zh48@c88k9
     format!(
         "# eject\n\
          \n\
@@ -351,12 +372,14 @@ fn topic_eject() -> String {
          - Deletes every marker, explicit end, and follow mark line in code and documentation.\n\
          - De-marks each decision note: a law head keeps its bold sentence, a clause stays a list item or a table row, a draft head or clause loses its `?`, a cite link keeps its text. A struck law keeps its struck sentence in bold and a struck clause stays a list item. Adoptions and tombstones go with their attached body.\n\
          - Removes the `AGENTS.md` block, and the file when nothing else is left.\n\
-         - With the last project, deletes a skill pointer and native copies an older release left, and the hooks `install` wrote. A file that is not ours stays.\n\
+         - With the last project, deletes the hooks `install` wrote. A hook that is not ours stays.\n\
          - Refuses while a project that stays names a project it ejects.\n\
          - `--all` ejects every project of the workspace. Git history is never touched.\n\
          - A development build simulates unless `--write` is passed.\n",
         cmd("eject"),
         workflow = workflow(
+            // § one xyd17m6cv.r@w7qjq
+                "  preview[\"eject --dry-run: read what it would delete\"] --> refs{\"Does a project that stays reference it?\"}\n  refs -->|yes| remove[\"Remove the reference, or eject that project too\"] --> preview\n  refs -->|no| write[\"eject --write\"] --> done([\"Done\"])\n",
             &[
                 format!("Preview with `{} --dry-run` and read what it would delete.", cmd("eject")),
                 "Remove each reference into it that a project that stays holds, or eject that project too.".to_string(),
@@ -368,7 +391,7 @@ fn topic_eject() -> String {
 }
 
 fn topic_code() -> String {
-    // § xyd17m6cv.b@etwv3
+    // § xyd17m6cv.b@synta
     format!(
         concat!(
             "# code\n\
@@ -491,12 +514,14 @@ fn topic_code() -> String {
         accept_topic = cmd("agent accept"),
         review = cmd("agent review"),
         workflow = workflow(
+            // § one xyd17m6cv.r@tf66g
+                "  ask[\"A request of the person\"] --> read[\"list --path each file: read its laws and drafts\"]\n  read --> law{\"A law or clause new or changed?\"}\n  law -->|no| write[\"Write the code and a marker per law it carries\"]\n  law -->|yes| words{\"Did words of the person decide it?\"}\n  words -->|yes, quote them| write\n  words -->|no| person[\"Ask the person\"] --> write\n  write --> run[\"fix, then check\"]\n  run -->|a finding| answer[\"Answer it as the check topic says\"] --> run\n  run -->|0 errors| review[\"Review your change\"]\n  review -->|a confirmed finding| repair[\"Fix it, then review what the fix touched\"] --> run\n  review -->|none| done([\"Done\"])\n",
             &[
                 format!(
                     "Run `{} --path <file>` for each file you will edit, and read the laws and drafts it prints.",
                     cmd("list")
                 ),
-                // § zz2kta2ax.d@zz5kt
+                // § zz2kta2ax.d@kaw9q
                 "Before you write a law or a clause whose text is new or changed, quote the words of the person that decided it. When no words did, ask the person.".to_string(),
                 // § end zz2kta2ax.d
                 "Write the code and a marker on the code that carries each law or clause it implements.".to_string(),
@@ -587,11 +612,11 @@ fn topic_author() -> String {
             // § q3ckz9sm8.e@89gv3
             "- A law the project's public documentation promises its readers is a public promise: open its head `**§! +<name> ...**`. It owes a documentation marker in a file the `docs` list matches, besides its code, and `{check}` fails it while `docs` is empty. Every other law is a plain `§` and owes code alone. A draft public promise opens `§!?`, the `?` last. Like the `?`, the `!` is never hashed.\n",
             // § end q3ckz9sm8.e
-            // § xyd17m6cv.i@hbzpt
-            "- Write a spec before its code as a draft, on any branch: `**§? +<name> The binding sentence.**` for a law, `- (+)? ...` for a clause. A draft owes no marker, its `?` is never hashed, and `{check}` lists it as not implemented. Then write its code and its marker and run `{fix}`, which drops the `?`. Never add a `?` to a published law or clause to silence a missing marker. A comparing check names every `?` added and every new draft for the person who merges.\n",
+            // § xyd17m6cv.i@ypx10
+            "- Write a spec before its code as a draft, on any branch: `**§? +<name> The binding sentence.**` for a law, `- (+)? ...` for a clause. A draft owes no marker, its `?` is never hashed, and `{check}` lists it as not implemented. Then write its code and its marker and run `{fix}`, which drops the `?`. Never add a `?` to a published law or clause to silence a missing marker. A comparing check names every `?` added and every new draft for the person who merges, and fails on every draft the tree holds where the block writes `drafts=\"error\"`: there, implement or strike each before the merge.\n",
             // § end xyd17m6cv.i
             "- Freeze a law. A change of sense strikes it in place (`~~...~~`) and declares the successor, with a link to it in the prose beside the struck law. A strike the default branch holds is final: a reversal is a successor law, reworded. A change of form is `{accept}`. Never delete a published line by hand.\n",
-            // § a74wk4ecd@2rccc
+            // § a74wk4ecd@540qz
             "- Retire a law. Strike it in place and run `{accept} <id>`: its markers and explicit ends go in every project, the pins around them are re-pinned, and the struck text stays. A struck law or clause is the record of how the product changed, like a repealed article, so it stays where it was declared, on a branch and after the merge. A struck clause the default branch held keeps its letter, which is never given again.\n",
             // § end a74wk4ecd
             "- Notes are readable markdown. No HTML comments in decision notes.\n\
@@ -606,9 +631,16 @@ fn topic_author() -> String {
         list = cmd("list"),
         cite = cmd("agent cite"),
         workflow = workflow(
+            // § one xyd17m6cv.r@ds3xs
+                "  decision[\"A decision from the discussion\"] --> kind{\"What changes?\"}\n  kind -->|a new law| law[\"§ +name\"]\n  kind -->|a new clause| clause[\"(+)\"]\n  kind -->|a change of sense| strike[\"A strike and a successor\"]\n  law --> run[\"fix, then check\"]\n  clause --> run\n  strike --> run\n  run -->|a finding| answer[\"Answer it as the check topic says\"] --> run\n  run -->|0 errors| list[\"Read list for the laws you wrote\"]\n  list --> review[\"Review your change\"]\n  review -->|a confirmed finding| repair[\"Fix it, then review what the fix touched\"] --> run\n  review -->|none| done([\"Done\"])\n",
             &[
                 "Write each decision in its note beside its source: a new law as `§ +<name>`, a new clause as `(+)`, a change of sense as a strike and a successor.".to_string(),
-                format!("Run `{}`, then `{}`.", cmd("fix"), cmd("check")),
+                format!(
+                    "Run `{}`, then `{}`, and answer its findings as `{}` says.",
+                    cmd("fix"),
+                    cmd("check"),
+                    cmd("agent check")
+                ),
                 format!("Read `{}` for the laws you wrote.", cmd("list")),
                 format!(
                     "Review your change as `{}` says, fix what it confirms, and review again what the fix touched.",
@@ -625,7 +657,7 @@ fn topic_author() -> String {
 }
 
 fn topic_spec() -> String {
-    // § xyd17m6cv.o@rmfa7
+    // § xyd17m6cv.o@bxcd7
     format!(
         concat!(
             "# Facet: Spec\n\
@@ -633,25 +665,14 @@ fn topic_spec() -> String {
              {workflow}\
              Use when a person and you research a topic or write a large spec together over several rounds, before any code.\n\
              \n\
-             ```mermaid\n\
-             flowchart TD\n\
-             \x20 talk[Discuss and research with sources] --> draft[Write hypotheses and decisions as drafts beside their sources]\n\
-             \x20 draft --> talk\n\
-             \x20 draft -->|the person says it is settled| fresh[A fresh subagent checks the drafts]\n\
-             \x20 fresh -->|a finding| talk\n\
-             \x20 fresh -->|none| code[Implement as the code topic says]\n\
-             \x20 code --> review[Review loop]\n\
-             \x20 review -->|a confirmed finding| code\n\
-             ```\n\
-             \n\
              - Every hypothesis and every decided promise is a draft, `**§? +<name> ...**` or `- (+)? ...`, never an active law: a draft owes no marker, and `{check}` lists it as not implemented. Write it in its note next to the source it rests on, a link, a document, a measurement or the person's words in the session, as `{author}` says.\n\
              - Only the person decides. Say in the prose beside a draft whether it is a hypothesis or a decision, and once the person decides it, name their decision there, so the check below finds it.\n\
              - Keep the drafts current as the discussion moves: a draft the person changed or dropped changes as `{author}` says.\n",
-            // § xyd17m6cv.p@n4dq3
+            // § xyd17m6cv.p@yk8t5
             "- When the person says the discussion is settled, spawn a fresh subagent that gets the notes and the repository, never your summary. It checks each draft against the active laws and the other drafts, finds no contradiction, finds the decision of the person it rests on, and applies the checks `{review}` gives a new law or clause: singular, verifiable, unambiguous, no vague word, and no better as a table of row clauses. Without a subagent tool, run it in a fresh session.\n\
              - Bring each finding to the person, settle it in the drafts, and check again what the answer changed.\n",
             // § end xyd17m6cv.p
-            // § xyd17m6cv.q@3pnvs
+            // § xyd17m6cv.q@qp3ft
             "- Then implement each draft as `{code}` says: its code, its marker, then `{fix}`, which drops the `?`. Review the change as `{review}` says, fix what it confirms, and review again what the fix touched.\n",
             // § end xyd17m6cv.q
         ),
@@ -661,9 +682,11 @@ fn topic_spec() -> String {
         code = cmd("agent code"),
         review = cmd("agent review"),
         workflow = workflow(
+            // § one xyd17m6cv.r@xp9b5
+                "  talk[\"Discuss, research with sources, and write each hypothesis and decision as a draft beside its source\"] --> run[\"fix and check\"]\n  run -->|a finding| repair[\"Repair it\"] --> run\n  run -->|another round| talk\n  run -->|the person says it is settled| fresh[\"A fresh subagent checks every draft\"]\n  fresh -->|a finding| person[\"Bring it to the person and settle it in the drafts\"] --> run\n  fresh -->|none| code[\"Implement as the code topic says\"]\n  code --> review[\"Review as the review topic says\"]\n  review -->|a confirmed finding| code\n  review -->|none| done([\"Done\"])\n",
             &[
                 "Discuss the topic with the person, research it with sources, and write each hypothesis and each decision they make as a draft, `§?` or `(+)?`, beside its source.".to_string(),
-                format!("Run `{}` and `{}` after each round, so the drafts stay a closed graph.", cmd("fix"), cmd("check")),
+                format!("Run `{}` and `{}` after each round, and repair what they name, so the drafts stay a closed graph.", cmd("fix"), cmd("check")),
                 "When the person says the discussion is settled, have a fresh subagent check every draft: coherent with the active laws and with each other, resting on a decision the person made, singular, verifiable and unambiguous.".to_string(),
                 "Bring its findings to the person and settle them in the drafts.".to_string(),
                 format!("Implement as `{}` says, then review as `{}` says until it confirms no finding.", cmd("agent code"), cmd("agent review")),
@@ -689,13 +712,15 @@ fn topic_verifier() -> String {
          - Code and documentation markers: `{code}`.\n\
          - Do not invent a second graph. Do not embed. Do not use a commit SHA as a target. A commit message is never a cite target or a store of the law.\n\
          - `{squash}` is optional: a person may run it on the branch before the merge to erase what the default branch never held active, what it held active stays as written either way, and the tree is valid either way. Never run it yourself: a person runs it.\n\
-         - Only `install` writes the hooks and the `AGENTS.md` block, and it writes no skill file. `check` fails when the block differs from this binary or a skill pointer an older release wrote is left, and warns when a hook differs.\n",
+         - Only `install` writes the hooks and the `AGENTS.md` block, and it writes no skill file. `check` fails when the block differs from this binary, and warns when a hook differs.\n",
         list = cmd("list"),
         diff = cmd("diff"),
         check = cmd("check"),
         code = cmd("agent code"),
         squash = cmd("squash"),
         workflow = workflow(
+            // § one xyd17m6cv.r@qdj4x
+                "  read[\"list and diff\"] --> check[\"check\"]\n  check -->|a pointer does not resolve| repair[\"Fix the pointer, or declare, strike or implement its law\"] --> check\n  check -->|0 errors| changed{\"Did you change a law or code?\"}\n  changed -->|yes| review[\"Review your change\"]\n  review -->|a confirmed finding| fix[\"Fix it\"] --> check\n  review -->|none| done([\"Done\"])\n  changed -->|no| done\n",
             &[
                 format!("Run `{}` and `{}`.", cmd("list"), cmd("diff")),
                 format!("Run `{}`.", cmd("check")),
@@ -723,36 +748,36 @@ fn topic_adopt() -> String {
              \n\
              ## Before the first pass\n\
              \n",
-            // § xyd17m6cv.g@t4h5h
-            "- Run `{install}`. In a linked worktree it writes the block and leaves the hooks to the main checkout. In any other checkout whose hooks another tree shares, never install hooks there, and never write the `AGENTS.md` block or a hook by hand: only `install` writes them. Run `{install}` in a separate clone of the project, or ask the owner of the shared hooks to install. `{install} --dry-run` lists each hook, `AGENTS.md` block and skill file that differs from what this binary writes, and writes nothing.\n",
+            // § xyd17m6cv.g@45bkt
+            "- Run `{install}`. In a linked worktree it writes the block and leaves the hooks to the main checkout. In any other checkout whose hooks another tree shares, never install hooks there, and never write the `AGENTS.md` block or a hook by hand: only `install` writes them. Run `{install}` in a separate clone of the project, or ask the owner of the shared hooks to install. `{install} --dry-run` lists each hook and `AGENTS.md` block that differs from what this binary writes, and writes nothing.\n",
             // § end xyd17m6cv.g
-            // § xyd17m6cv.h@meqd7
+            // § xyd17m6cv.h@wgmxf
             "- Adopt with `docs=\"\"` in the `AGENTS.md` block: laws, clauses and code markers first. Once the laws are true and reviewed, ask the owner which public documentation the project has, such as a website, a manual or an API reference, and name it in `docs`, `docs=\"website/docs/**/*.html\"` for one. Then mark as `§!` only the laws those docs promise their readers: each owes a documentation marker there. Documentation markers go there alone, never in internal docs such as architecture notes or design records.\n\
              - The doc duty never drives a law. Write public prose from the product, for its readers, never from a law. A docs line the adoption added stays correctable: fix it when it proves false.\n\
              - A business rule that must not be public is still a law, a plain `§` with no `!`, and its note is its home: it owes no documentation marker, so it stays out of the public docs.\n",
             // § end xyd17m6cv.h
             "- Read `{author}` and `{code}`. Write each new law as `§ +<name>` with `(+)` clauses: `fix` mints.\n",
-            // § xyd17m6cv.i@jjj5r
+            // § xyd17m6cv.i@h4yc2
             "- A promise the project decided and whose code is not written yet is a draft: write it `§? +<name>`, or `- (+)?` for a clause, so it owes no marker until the code lands, and list it in the ledger as open work.\n",
             // § end xyd17m6cv.i
             "- Move any earlier attempt out of the notes and keep it as material, not as a version to patch.\n\
              - Arrange the notes by the product's topics, each named by its topic with no ordinal prefix, never by the order below or the order of a reference document. The note of the promises links the others in reading order. Split a note past the `note-words` limit by sub-topic into a directory of the same name.\n",
-            // § xyd17m6cv.g@7ran2
+            // § xyd17m6cv.g@ttbyp
             "- Never write outside the project.\n",
             // § end xyd17m6cv.g
             "\n",
-            // § xyd17m6cv.c@k0mfj
+            // § xyd17m6cv.c@833f1
             "## Roles\n\
              \n\
              The main agent spawns each role as a fresh agent and runs every stage itself: a role never spawns another. Without a subagent tool, run each in a fresh session. Write and verify with a frontier model.\n\
              \n\
              - Writer: drafts the laws of one note, each with its source and its carriers. Run one writer per note, in parallel.\n\
              - Verifier: a different and stronger model than the writer, or at least a fresh context that sees only the code, the docs and the law text, never the writer's reasoning or verdicts. One model that writes and verifies its own work does not verify. Per law it asks: is it true in every host and copy, does a source independent of the adoption state it, is it a decision with a stated reason, is it one decision. ",
-            // § hr2j2031z.e@smy3y
+            // § hr2j2031z.e@nvs5b
             "It asks too whether the law is singular, verifiable and unambiguous, whether it holds a vague word such as fast, appropriate or as needed, whether a table of row clauses would read it better, ",
             // § end hr2j2031z.e
-            // § hr2j2031z.h@8pe6s
-            "and whether a law that moves an object agrees with the row of that step in the object's model. ",
+            // § hr2j2031z.h@km3ea
+            "whether a law that moves an object agrees with the row of that step in the object's model, and of each change that adds a state or a step whether it adds its row. ",
             // § end hr2j2031z.h
             "It answers holds, refuted with the symbol that refutes it, or unknown.\n\
              - Gap finder: reads the ledger against the sources and names each promise, area, host or copy no law covers, each object with states no model law covers, and each step the code performs that no row covers.\n\
@@ -771,7 +796,7 @@ fn topic_adopt() -> String {
              5. Code: to find carriers and settle what the docs leave open.\n\
              \n",
             // § end xyd17m6cv.c
-            // § xyd17m6cv.d@2r5hj
+            // § xyd17m6cv.d@30ymx
             "## What is a law\n\
              \n\
              A law has a reason the project states, correctness, compatibility or cost, someone relies on it, and changing it silently would hurt. Write it at the altitude of the promise, one decision per law, never as a restatement of the code. It says what the product does or supports, never only an absence: write an unsupported scope as the supported one, and cut a clause that only says what is not done, not needed or not supported, or say what the product does instead.\n\
@@ -801,7 +826,7 @@ fn topic_adopt() -> String {
              - Read `{stats}` before handing on. A wide pin is a defect: close its span earlier or move it to the deciding code. Shared plumbing every pin follows wants `silcrow:technical`. A law whose pins drift on most unrelated edits, with no narrower carrier, goes to the open list.\n\
              - When marker lines push a file past the repository's line ceiling, move code into a sibling file as a pure move, and prove it by its diff. Never add the file to an allowlist.\n\
              \n",
-            // § xyd17m6cv.e@f3cvk
+            // § xyd17m6cv.e@67say
             "## Gaps between code and docs\n\
              \n\
              Settle each one yourself:\n\
@@ -816,7 +841,7 @@ fn topic_adopt() -> String {
              Each settled gap states the decided behaviour in its law, fixes the reference, and comes with a test in every host it touches. Ask the owner only a business choice no rule settles, such as the support matrix, the product scope or the owner's own rationale, with its evidence.\n\
              \n",
             // § end xyd17m6cv.e
-            // § xyd17m6cv.f@960c3
+            // § xyd17m6cv.f@mb681
             "## Ledger\n\
              \n\
              Keep it in `docs/silcrow-adoption.md`, outside the `notes` list: the notes speak about the product only. Keep three lists in it by hand, never pruned:\n\
@@ -847,8 +872,10 @@ fn topic_adopt() -> String {
 }
 
 fn adopt_workflow() -> String {
-    // § xyd17m6cv.n@0nvab
+    // § xyd17m6cv.n@9wh35
     workflow(
+        // § one xyd17m6cv.r@8q6aq
+        "  prepare[\"Prepare\"] --> write[\"Write the laws in order: a writer per note, a fresh verifier per law, a gap finder\"]\n  write --> settle[\"Settle each gap the rules settle, and log it\"]\n  settle --> ask[\"Put every question only a person settles in one batch\"]\n  ask --> apply[\"Apply the answers\"]\n  apply --> run[\"fix --all, then check --all\"]\n  run -->|errors| repair[\"Repair them\"] --> run\n  run -->|0 errors| hand[\"Hand over the diff --md packet and the decisions of the person\"]\n  hand --> done([\"Done\"])\n",
         &[
             "Prepare as Before the first pass says, then write the laws in the Order below, each note by a writer, each law checked by a fresh verifier, and the gaps named by a gap finder.".to_string(),
             "Settle yourself every gap the rules below settle, and log it in the ledger.".to_string(),
@@ -873,7 +900,7 @@ fn adopt_workflow() -> String {
 }
 
 fn topic_review() -> String {
-    // § pdjjwdpt2@xv8bg
+    // § pdjjwdpt2@wjc9h
     format!(
         concat!(
             "# Facet: Reviewer\n\
@@ -957,6 +984,8 @@ fn topic_review() -> String {
         check = cmd("check"),
         cite = cmd("agent cite"),
         workflow = workflow(
+            // § one xyd17m6cv.r@pc3rw
+                "  diff[\"diff --md from the point the change started\"] --> finders[\"A fresh finder per law entry, and one for the changes under no law\"]\n  finders --> verifiers[\"A fresh verifier per finding\"]\n  verifiers --> report[\"Each law: holds, or its confirmed findings by severity\"]\n  report -->|a new finding| author[\"The author fixes\"]\n  author -->|review again only what the fix touched and the open findings| finders\n  report -->|no new finding, or three rounds| done([\"Done: what stays open goes to a person\"])\n",
             &[
                 format!(
                     "Run `{} --md <ref>` from the point the change started.",
@@ -972,7 +1001,7 @@ fn topic_review() -> String {
 }
 
 fn topic_monorepo() -> String {
-    // § xyd17m6cv.k@4cfgs
+    // § xyd17m6cv.k@hds7a
     format!(
         "# monorepo\n\
          \n\
@@ -981,7 +1010,7 @@ fn topic_monorepo() -> String {
          ## Where to run\n\
          \n\
          - A verb acts on the nearest project above the working directory. A project's tree stops at the next project below it, so two projects can declare the same id.\n\
-         - Run each command from the project whose laws you touch, or name it: `{run} -C <dir> <verb>` runs as if started in `<dir>`, as `git -C` does.\n\
+         - Run each command from the project whose laws you touch, or name it: `{run} -C <dir> <verb>` runs as if started in `<dir>`, as `git -C` does, and `-C :/<path>` names `<path>` from the git root, alike from every directory.\n\
          - `{check} --all`, `fix --all`, `list --all`, `diff --all`, `eject --all` and `accept --drifted --all` act on every project. CI runs `{check} --all`, which also fails on a marker in a file outside every project.\n\
          - `{run} -C <dir> check` checks the project of `<dir>` alone, and `--path <file>` keeps the findings of a file and of each drifted pin that reads it.\n\
          \n\
@@ -1198,7 +1227,7 @@ mod tests {
             "A law refuted three times goes to the open list",
             "never install hooks",
             "in a separate clone of the project, or ask the owner of the shared hooks to install",
-            "lists each hook, `AGENTS.md` block and skill file that differs",
+            "lists each hook and `AGENTS.md` block that differs",
             "Never write outside the project.",
         ] {
             assert!(adopt.contains(line), "{line}");
@@ -1341,8 +1370,9 @@ mod tests {
         ));
     }
 
-    /// xyd17m6cv.m: every topic that drives work opens with its numbered steps and its end
-    /// condition, above its reference text; a reference topic has neither.
+    /// xyd17m6cv.m, xyd17m6cv.r: every topic that drives work opens with its numbered steps,
+    /// their flowchart and its end condition, above its reference text; a reference topic has
+    /// none of them.
     #[test]
     fn each_work_topic_opens_with_its_workflow_and_its_success() {
         let topics = [
@@ -1371,10 +1401,15 @@ mod tests {
             let reference = text[success..].find("\n\n").unwrap() + success;
             assert!(text[reference..].trim().len() > 100, "{name}: {text}");
             assert_eq!(text.matches("## Workflow").count(), 1, "{name}");
+            let steps_end = text.find("\n\n```mermaid\nflowchart TD\n").unwrap();
+            assert!(steps_end < success, "{name}: {text}");
+            assert_eq!(text.matches("```mermaid").count(), 1, "{name}");
+            assert!(text[steps_end..success].contains("done([\"Done"), "{name}");
         }
         for topic in [topic_explore, topic_cite, topic_monorepo] {
             let text = topic();
             assert!(!text.contains("## Workflow") && !text.contains("## Success"));
+            assert!(!text.contains("flowchart"));
         }
     }
 
@@ -1406,16 +1441,6 @@ mod tests {
         assert!(index().contains("- `spec`: "));
         assert!(topic_author().contains(&cmd("agent spec")));
         assert_eq!(text.matches("```mermaid").count(), 1);
-        let others = TOPICS
-            .iter()
-            .filter(|topic| **topic != "spec")
-            .map(|topic| {
-                let (_, out) = crate::out::held(|| print(Some(topic)).unwrap());
-                String::from_utf8(out).unwrap()
-            });
-        for other in others {
-            assert!(!other.contains("flowchart"), "{other}");
-        }
     }
 
     /// xyd17m6cv.n: an adoption ends on a closed graph after one batch of questions to the

@@ -26,7 +26,7 @@ A check on a laptop holds the tree to its own laws. A check in CI and the review
 
 ## The check in CI
 
-A pin guards code against an unnoticed change, and `accept` is how an agent says a change was meant. Nothing stops an agent from accepting its own change, and nothing has to: the merge is the approval. A check that compares names what a person must see before the merge and fails only on what breaks the graph, so a legitimate `accept` never turns CI red. It names a pin whose digest left, a pin added for a law it held, the text a pin hashes, a deleted or reminted law, a new law or clause, a draft, a public promise made or made plain, and the block that decides the rest. A rewording reaches no reviewer through a pin when no pin moved, so the text is named on its own. One predicate decides a scheme remint for this check and for `diff`, so the two never disagree on what a person must read. A pin can keep its digest while what it reads moved, so the check prints the packet of `diff --md` whenever it holds a change under a law, named or not, and the person who merges reads it in the job summary of a forge that offers one.
+A pin guards code against an unnoticed change, and `accept` is how an agent says a change was meant. Nothing stops an agent from accepting its own change, and nothing has to: the merge is the approval. A check that compares names what a person must see before the merge and fails only on what breaks the graph, or on a draft where the block refuses one at the merge ([k4b5m9ywj](#k4b5m9ywj)), so a legitimate `accept` never turns CI red. It names a pin whose digest left, a pin added for a law it held, the text a pin hashes, a deleted or reminted law, a new law or clause, a draft, a public promise made or made plain, and the block that decides the rest. A rewording reaches no reviewer through a pin when no pin moved, so the text is named on its own. One predicate decides a scheme remint for this check and for `diff`, so the two never disagree on what a person must read. A pin can keep its digest while what it reads moved, so the check prints the packet of `diff --md` whenever it holds a change under a law, named or not, and the person who merges reads it in the job summary of a forge that offers one.
 
 The point is the merge-base of the merge target, since a review covers what the merge request brings. A forge names that target in its own variable, so the change never chooses it. A CI clone is often shallow, and a target it does not hold fails rather than fall back to another tree, which no person chose to compare against. A run with `CI` and a forge variable set is that check wherever it runs: on a laptop whose clone holds the target as a local branch alone it fails the same, and the run without `CI` is the local check. A comparing check still fails a head that carries a taken id ([cmx8g7zp2.b](identity.md#cmx8g7zp2)) and a clause written on a burned letter ([p3d0xmb3t.c](grammar.md#p3d0xmb3t)), since each gives a token a second meaning, and a strike it holds that the change revives or rewrites ([sh08cg85f.g](model.md#sh08cg85f), [sh08cg85f.o](model.md#sh08cg85f), [pxb8k3rpp.o](model.md#pxb8k3rpp), [pxb8k3rpp.n](model.md#pxb8k3rpp)), since a published strike is terminal. One project's comparison can move a pin of another, so it reads them all.
 
@@ -59,3 +59,17 @@ A pin pairs with its published self inside its file and its named construct. In 
   - (ka) With `--review-out <file>`, it writes the summary and the packet it appends to `GITHUB_STEP_SUMMARY` to that file, empty when it names no change, so a forge with no job summary, GitLab among them, keeps the packet as an artifact the person who merges opens.
 
 - (l) A law or a clause the point did not hold, a draft aside, is named, and so is a law whose head the tree makes a public promise or makes plain.
+
+## Drafts at the merge
+
+A draft lets a person write a spec before its code on a branch, and a comparing check names each new one for the person who merges. A project may also hold its default branch to promises its code keeps, so its block can make each draft the tree holds an error of the comparing check, the gate a merge request meets. A local check still lists drafts apart, so a branch can hold a spec before its code. A hook checks the commit it would record as `check --all` with no comparison point does ([d0ta3jafx.g](model/context.md#d0ta3jafx)), and names no merge target, so it lists drafts apart too, and the comparing check in CI is the gate.
+
+Asked by the owner on 2026-12-07: a project can refuse drafts at the merge, as Substantial's CI does with a script reading `check --json`.
+
+**§ <a id="k4b5m9ywj">k4b5m9ywj</a> The `drafts` attribute of the `AGENTS.md` block sets whether a comparing `check` admits the drafts of its project or fails while the tree holds one.**
+
+- (a) `drafts="allow"` admits a draft, and `drafts="error"` fails on it. Any other value fails `check`, which names both forms.
+
+- (b) Under `drafts="error"`, a comparing `check` names each draft of the project as an error, with its text and its age as the local check lists it.
+
+- (c) A `check` with no comparison point, `--all` included, lists each draft apart under either value, and so does each hook, which checks the commit it would record with none.

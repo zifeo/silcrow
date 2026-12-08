@@ -2,7 +2,7 @@ use anyhow::{bail, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::model::{Law, Target};
+use crate::model::{Clause, Law, Target};
 use crate::parse;
 use crate::published;
 use crate::remove::Cut;
@@ -15,7 +15,7 @@ pub struct SquashPlan {
 }
 
 pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
-    // § m2gcm2ckr.a@v7kw0
+    // § m2gcm2ckr.a@9vybx
     let point = match crate::base::published(ws)? {
         Some(at) if ws.on_default_branch()? => Some(at),
         Some(fork) => Some(ws.held_point(&fork)?),
@@ -116,43 +116,33 @@ fn removals(scan: &parse::Scan, others: &Others, published: Base) -> Result<Remo
     let mut dropped_keys = BTreeSet::new();
     for law in &scan.laws {
         let base_letters = published(law);
-        // § sh08cg85f.j@y4pj7
+        // § sh08cg85f.j@k6w0p
         if law.struck && base_letters.is_none() {
             dropped_laws.insert(law.id.clone());
             let file = edits.entry(law.loc.path.clone()).or_default();
             file.extend(law.loc.line..=law.end);
         }
         // § end sh08cg85f.j
+        let held_in = |l: &str| base_letters.as_ref().is_some_and(|s| s.contains(l));
         for al in &law.clauses {
             let Some(letter) = &al.letter else {
                 continue;
             };
             let key = format!("{}.{letter}", law.id);
-            let held = base_letters.as_ref().is_some_and(|l| l.contains(letter));
-            // § mstqr8xqs.f@magk8
-            // Under a struck law every clause is retired, and only the base keeps one.
-            if law.struck && held {
-                continue;
+            let held = held_in(letter);
+            // § one mstqr8xqs.f@xv5ne, pxb8k3rpp.g@23ed7, pxb8k3rpp.h@47n3f
+            if dropped_laws.contains(&law.id)
+                || !(keeps(law, al, held) || has_kept_compound(law, letter, &held_in))
+            {
+                dropped_keys.insert(key);
+                let file = edits.entry(al.loc.path.clone()).or_default();
+                file.extend(al.loc.line..=al.end);
             }
-            // § end mstqr8xqs.f
-            // § pxb8k3rpp.h@egs56
-            let kept = !law.struck
-                && !dropped_laws.contains(&law.id)
-                && (!al.struck || held || has_live_compound(law, letter));
-            if kept {
-                continue;
-            }
-            // § end pxb8k3rpp.h
-            // § pxb8k3rpp.g@gf2bp
-            dropped_keys.insert(key);
-            let file = edits.entry(al.loc.path.clone()).or_default();
-            file.extend(al.loc.line..=al.end);
-            // § end pxb8k3rpp.g
         }
     }
     let (dangling, unmention) =
         dangling_pointers(scan, others, &edits, &dropped_laws, &dropped_keys);
-    // § one tavfa9ps9.j@zq0xh
+    // § one tavfa9ps9.j@7h9hn
     if !dangling.is_empty() {
         bail!(
             "squash would leave pointers to what it erases. Repoint or remove them first:\n  {}",
@@ -193,13 +183,20 @@ fn alias_map(scan: &parse::Scan) -> BTreeMap<&str, &str> {
         .collect()
 }
 
-pub(crate) fn has_live_compound(law: &Law, letter: &str) -> bool {
-    // § pxb8k3rpp.h@8hq29
+/// Whether `squash` keeps `clause` for itself: the default branch held it active, or it and its
+/// law are active.
+fn keeps(law: &Law, clause: &Clause, held: bool) -> bool {
+    held || (!law.struck && !clause.struck)
+}
+
+/// Whether a compound under `letter`, at any depth, is one `squash` keeps for itself, `held`
+/// telling the letters the default branch held active.
+pub(crate) fn has_kept_compound(law: &Law, letter: &str, held: &dyn Fn(&str) -> bool) -> bool {
+    // § pxb8k3rpp.h@zjmd4
     law.clauses.iter().any(|c| {
-        !c.struck
-            && c.letter
-                .as_deref()
-                .is_some_and(|l| l.len() > letter.len() && l.starts_with(letter))
+        c.letter.as_deref().is_some_and(|l| {
+            l.len() > letter.len() && l.starts_with(letter) && keeps(law, c, held(l))
+        })
     })
 }
 
@@ -207,16 +204,17 @@ pub fn run(ws: &Workspace, root: &Path, on_default_branch: bool, dry_run: bool) 
     // § m2gcm2ckr.b@646hg
     ws.require_branch("squash", on_default_branch)?;
     // § end m2gcm2ckr.b
-    // § mstqr8xqs.d@3c29a
-    let plan = plan(ws, root)?;
-    for action in &plan.actions {
+    // § mstqr8xqs.d@mtt1h
+    // silcrow:follow
+    let squash = plan(ws, root)?;
+    for action in &squash.actions {
         println!("  {}", crate::out::step(dry_run, action));
     }
-    if plan.writes.writes.is_empty() {
+    if squash.writes.writes.is_empty() {
         println!("\n✓ Nothing to squash.");
         return Ok(());
     }
-    write::apply(&plan.writes, root, dry_run)?;
+    write::apply(&squash.writes, root, dry_run)?;
     if dry_run {
         println!("\nRun with --write to apply.");
     } else {
@@ -302,7 +300,7 @@ fn dangling_pointers(
         if !removed || on_removed_line {
             continue;
         }
-        // § tavfa9ps9.n@bqsp9
+        // § tavfa9ps9.n@k0bp4
         // A struck mention names what is gone already, so it goes too, unless the text of a law
         // that stays holds it, whose id or pins would move.
         if from.is_none()

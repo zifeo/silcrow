@@ -4,12 +4,12 @@ Each object Silcrow keeps has states, and its fate was spread over one law per v
 
 A draft and an alias anchor are no objects of their own: they are states of a law, a clause and an id, so they live in these models. Under each head, the diagram draws the states the rows bind. It is context, and only the rows bind.
 
-The models are laws like any other, at the same level as the laws of a verb, and the theory places them: a law, a clause, an id, a pointer and an adoption follow from P1, a pin from P6 and P3, and the block of `AGENTS.md` is an operational constraint ([theory.md](theory.md)). The Quint model, `spec/silcrow.qnt`, checks the rows the table names: at each step `inv_lawModel`, `inv_clauseModel` and `inv_idModel` find the row that moves each law, letter and id, and the other invariants named check what a row keeps or refuses. `spec/run.sh` simulates them and runs TLC over a one-law instance in the pieces `spec/run.sh` names, and `tests/replay.rs` replays the runs through the binary. The model writes no draft, provisional head, `!`, mention, clause text or `eject`, so the other rows rest on `tests/rows.rs` and `tests/matrix.rs`, whose tests name the rows they walk, as the other models rest on the tests of the code their rows mark.
+The models are laws like any other, at the same level as the laws of a verb, and the theory places them: a law, a clause, an id, a pointer and an adoption follow from P1, a pin from P6 and P3, and the block of `AGENTS.md` is an operational constraint ([theory.md](theory.md)). The Quint models, one per object in `spec/` and `spec/silcrow.qnt` for their rules together, check the rows the table names: at each step `inv_lawModel`, `inv_clauseModel` and `inv_idModel` find the row that moves each law, letter and id, and the other invariants named check what a row keeps or refuses. `spec/run.sh` simulates them and runs TLC over a one-law instance of each, and `tests/replay.rs` replays the runs of `spec/silcrow.qnt` through the binary. The model writes no draft, provisional head, `!`, mention, clause text or `eject`, so the other rows rest on `tests/rows.rs` and `tests/matrix.rs`, whose tests name the rows they walk, as the other models rest on the tests of the code their rows mark.
 
 | model | rows Quint checks | also |
 |---|---|---|
 | law, [sh08cg85f](#sh08cg85f) | a with b, e to l, o, p | e: `inv_acceptKeepsText`; g, o: `inv_strikeHeld`, `inv_strikeTerminal`; i: `inv_removedClean`; j: `inv_squashKeepsHeld`, `inv_squashErasesUnheld`; k: `inv_onlyCompressRemoves`; o, p: `inv_toolKeepsPublished` |
-| clause, [pxb8k3rpp](#pxb8k3rpp) | a with b, d to j, l, o | b: `inv_letterFresh`, `inv_heldLetterKept`; g: `inv_squashErasesUnheld`, `inv_squashThenCompare`; h: `inv_squashKeepsHeld`; i: `inv_tombFromPublished`; o: `inv_fixRefusesBurned` |
+| clause, [pxb8k3rpp](#pxb8k3rpp) | a with b, d to j, l, o | b: `inv_letterFresh`, `inv_heldLetterKept`; g: `inv_squashErasesUnheld`, `inv_squashThenCompare`; h: `inv_squashKeepsHeld`, `inv_squashKeepsParent`; i: `inv_tombFromPublished`; o: `inv_fixRefusesBurned` |
 | id, [n78k6apjw](#n78k6apjw) | a, b, c when the base holds the law, d to h | b: `inv_mintUnique`; c, e: `inv_aliasResolves`; g, h: `inv_takenNotMinted` |
 | pointer, [tavfa9ps9](#tavfa9ps9) | a, d, f, g, h, j, k, l | f, g: `inv_pointersFollow`; h, k, l: `inv_removedClean`; j: `inv_noDangling` |
 
@@ -52,9 +52,10 @@ stateDiagram-v2
 | (k) | struck | `compress <id>` | the base holds it struck, and no law text or prose cites it | abrogated | its id, taken for the life of the project |
 | (l) | any state | a writer deletes its lines | | deleted, which `diff` shows, as removed when the comparison point held it struck, and a comparing `check` names | its id, taken when the default branch held it, and each pointer to it, which fails |
 | (m) | active or draft | a writer adds or drops the `!` of its head | | the same state, public or plain, which a comparing `check` names | its id and its pins |
-| (n) | any state | `eject` | | prose | an active sentence in bold, a struck one struck in bold |
+| (n) | ~~any state~~ | ~~`eject`~~ | | ~~prose~~ | ~~an active sentence in bold, a struck one struck in bold~~ |
 | (o) | struck | a writer edits the text between its tildes, or rewords it unstruck and strikes it again | the comparison point holds it struck | struck still: a comparing `check` fails it and says to restore the struck text, and `accept` and `fix --remint` refuse to remint it | its struck text as the point wrote it |
 | (p) | active, draft or struck | a writer rewords it as it strikes it, or edits its struck text | its id does not hash the sentence and the base lacks that text | refused: `check` and `fix` say to restore it, and `accept` and `fix --remint` refuse it | its id and the text it was minted for |
+| (q) | any state | `eject` | | prose, or deleted when struck | its sentence in bold |
 
 ## Clause and letter
 
@@ -70,15 +71,16 @@ A letter is an address a reader outside the branch may hold, so the default bran
 | (d) | active or draft | a writer strikes its text in place | | struck | its letter and its text |
 | (e) | any state | a writer strikes its law | | retired with its law | its letter and its text |
 | (f) | struck | `accept <id>.<letter>` | | struck and unmarked | its text |
-| (g) | struck, or retired with its law | `squash`, or a writer deletes its line | the first-parent history of the default branch held it active in no commit up to the comparison point, and its law is struck or no active compound hangs under it | erased | nothing, and its letter is free again when the default branch never held it |
-| (h) | struck, or retired with its law | `squash` | the first-parent history of the default branch held it active in a commit up to the comparison point, or its law is active and an active compound hangs under it | unchanged | its line as written |
+| (g) | struck, or retired with its law | `squash`, or a writer deletes its line | the first-parent history of the default branch held it active in no commit up to the comparison point, and no compound `squash` keeps hangs under it | erased | nothing, and its letter is free again when the default branch never held it |
+| (h) | struck, or retired with its law | `squash` | the first-parent history of the default branch held it active in a commit up to the comparison point, or a compound `squash` keeps hangs under it | unchanged | its line as written |
 | (i) | struck | `compress <id>.<letter>` | its law is active or a draft, the base holds it struck, and no law text or prose cites it | the tombstone `(<letter>) **Retired.**` | its letter |
 | (j) | held by the comparison point | a writer deletes its line | (g) does not erase it | a comparing `check` fails it | the letter the point wrote |
 | (k) | ~~struck or a tombstone at the comparison point, or written in its history and gone~~ | ~~a writer writes an active clause on its letter, or removes its tildes~~ | | ~~refused: `fix` refuses it and a comparing `check` fails it~~ | ~~the letter the point held~~ |
 | (l) | struck | a writer removes its tildes | the comparison point holds it active or does not hold it | the state it had before the strike | its letter and its text |
-| (m) | any state | `eject` | | its line, a draft one without the `?` after its letter, and a tombstone is deleted | its text |
+| (m) | ~~any state~~ | ~~`eject`~~ | | ~~its line, a draft one without the `?` after its letter, and a tombstone is deleted~~ | ~~its text~~ |
 | (n) | struck, or retired with its law, at the comparison point | a writer edits its struck text | | a comparing `check` fails it and says to restore the struck text | its text as the point wrote it |
 | (o) | struck or a tombstone at the comparison point, or written in its history and gone | a writer writes an active clause on its letter, or removes its tildes | | refused: `fix` in a full clone and a comparing `check` fail it | the letter the point held |
+| (p) | any state | `eject` | | its line, lettered in order without `?`, or deleted when struck or a tombstone | its text |
 
 A shallow clone cuts the history that tells a burned letter and is hidden from `fix` ([d0ta3jafx](model/context.md#d0ta3jafx)), so (k) gave way to (o): the comparing `check` still gates the letter.
 
@@ -120,5 +122,6 @@ A cite, a mention and a marker each name an address, and what a verb does with o
 | (j) | any other pointer to what `squash` would erase | `squash` | | unchanged, and `squash` refuses and names it | |
 | (k) | a cite or an unstruck mention in law text or prose to what `compress` takes | `compress` | | unchanged, and `compress` refuses and names it | |
 | (l) | a marker, an end, or a line of references only, to what `compress` takes | `compress` | | deleted | |
-| (m) | a marker line, an end line, or a cite in a decision note | `eject` | | deleted, a cite as its link text | |
+| (m) | ~~a marker line, an end line, or a cite in a decision note~~ | ~~`eject`~~ | | ~~deleted, a cite as its link text~~ | |
 | (n) | a struck mention of what `squash` erases, in Markdown or MDX of its project, outside the text of a law | `squash` | | deleted with its struck run, and its line with it when no word is left | |
+| (o) | a marker or end line, or a cite in prose or a comment | `eject` | | deleted, or, when its text is no id, its text and link without the fragment | |

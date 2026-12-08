@@ -6,11 +6,13 @@ A pin hashes its closure as the language reads it, not as its bytes are laid out
 
 - (a) Equal forms: comments, whitespace between tokens and in Markdown or HTML prose, a CRLF line break, a trailing separator, and the alternate spellings the shape cases list, parentheses among them only in a closed list of positions where the grammar reads the same program without them.
 
+  - (aa) A WIT doc comment, `///` or `/** */`, is a comment, as a Rust doc comment is.
+
 - (b) Erasures, which may hide a behaviour change: TypeScript type syntax, Rust lifetimes, and Rust attributes that only document, lint, hint or mark tests.
 
 - (c) Erasures too: the name and visibility of a followed declaration or of one around the span, and a followed call, written as the hashes of the cycles it denotes, with the member's name in a cycle of several.
 
-- (d) A local is written as its binding site when every site that binds it lies in the closure, or in a span nested in the span that reads it, and nothing reads it by its name. Bash keeps every name.
+- (d) A local is written as its binding site when every site that binds it lies in the closure, or in a span nested in the span that reads it, and nothing reads it by its name. Every language but Rust, Python, JavaScript and TypeScript keeps every name.
 
 - (e) With no tested grammar, comments are those of a table by extension, a line opening with `//`, `#` or `-- ` in an extension the table does not name opens no string, the text is composed to NFC, and whitespace runs collapse inside literals too.
 
@@ -21,3 +23,5 @@ A pin hashes its closure as the language reads it, not as its bytes are laid out
 - (h) A YAML or `.tpl` file under a `templates` directory is a Helm template, and each Go template action `{{ }}` in it reads as its bytes: one alone on its line as a line of its own, one beside other text as text of the scalar that holds it.
 
 - (i) In a systemd unit, the value of a directive reads as its bytes, each line a backslash continues included, and a comment line among them reads as a comment.
+
+Asked by the owner on 2026-12-06: tested grammars for Lua, protobuf and WIT, for Substantial's CI gate. A protobuf field reads its number, its type and its name: the binary encoding reads the number and the type, while the JSON mapping and the generated code read the name. A WIT doc comment documents the interface, as a Rust one does. Lua binds a `local` whose initialiser reads the outer name it shadows, so its names keep their text.

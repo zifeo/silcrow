@@ -11,7 +11,7 @@ module silcrowTests {
   import silcrow(
     LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
     LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
+    MAIN_EDITS = true,
     R = {
       block: true, dangling: true, alias: true, join: true, burn: true,
       published: true, keep: true, parent: true, frozen: true, follow: true,
@@ -30,7 +30,8 @@ module silcrowTests {
     .then(addClause("w1", 1, true))
     .then(addClause("w1", 1, false))
     .then(strike("w1", 1, "aa"))
-    .then(squash("w1")).expect(last.why == "valid" and not(wit_bornDeleted) and inv_all)
+    .then(squash("w1")).expect(last.why == "valid" and not(trees.get("w1").laws.keys().contains(2)) and
+      not(trees.get("w1").laws.get(1).als.keys().contains("aa")) and inv_all)
     .then(check("w1")).expect(last.done)
     .then(merge("w1")).expect(last.done and inv_all)
 
@@ -48,7 +49,7 @@ module silcrowTests {
     .then(check("w2")).expect(last.done)
     .then(merge("w2")).expect(last.done and inv_all)
     .then(rebranch("w1"))
-    .then(compress("w1", 1, "b")).expect(last.why == "tomb" and not(wit_tombstoneBody) and inv_all)
+    .then(compress("w1", 1, "b")).expect(last.why == "tomb" and trees.get("w1").laws.get(1).als.get("b") == al(TOMB, 0) and inv_all)
     .then(check("w1")).expect(last.done)
     .then(merge("w1")).expect(last.done and inv_all)
 
@@ -81,7 +82,8 @@ module silcrowTests {
     .then(declare("w1", 2, 0, false))
     .then(addClause("w1", 2, false))
     .then(strike("w1", 2, "a"))
-    .then(squash("w1")).expect(last.why == "same" and not(wit_keptForCompound))
+    .then(squash("w1")).expect(last.why == "same" and
+      trees.get("w1").laws.get(2).als == Map("a" -> al(STRUCK, 0), "aa" -> al(LIVE, 0)))
     .then(strike("w1", 2, "aa"))
     .then(squash("w1")).expect(last.why == "valid" and inv_all)
     .then(check("w1")).expect(last.done)
@@ -117,7 +119,7 @@ module silcrowTests {
     .then(rebranch("w2"))
     .then(editLaw("w2", 1))
     .then(accept("w2", 1)).expect(last.why == "alias")
-    .then(merge("w2")).expect(last.done and not(wit_aliasChain) and inv_all)
+    .then(merge("w2")).expect(last.done and trees.get("main").laws.get(1).aliases.length() == 2 and inv_all)
 
   /// One branch rewords a law, the other lands on its old id: git merges both and post-merge fails
   /// on the collision. main's check resolves the marker through the alias anchor, and the next
@@ -169,7 +171,7 @@ module silcrowTests {
     .then(schemeRemint("w1")).expect(last.why == "valid")
     .then(schemeRemint("w1")).expect(last.why == "same")
     .then(check("w1")).expect(last.done)
-    .then(merge("w1")).expect(last.done and not(wit_remintMerged))
+    .then(merge("w1")).expect(last.done and trees.get("main").laws.get(1).id % 10 != LEGACY)
     .then(rebranch("w2"))
     .then(editLaw("w2", 1))
     .then(accept("w2", 1)).expect(last.why == "alias")
@@ -214,7 +216,7 @@ module silcrowTests {
     .then(rebranch("w1"))
     .then(strike("w1", 1, ""))
     .then(check("w1")).expect(last.why == "struck")
-    .then(accept("w1", 1)).expect(last.why == "unmarked" and not(wit_unmarked) and inv_all)
+    .then(accept("w1", 1)).expect(last.why == "unmarked" and trees.get("w1").ptrs.keys().size() == 0 and inv_all)
     .then(compress("w1", 1, "")).expect(last.why == "unpublished" and not(last.done))
     .then(check("w1")).expect(last.done)
     .then(merge("w1")).expect(last.done)
@@ -223,11 +225,11 @@ module silcrowTests {
     .then(addPointer("w2", "c1", 1, ""))
     .then(compress("w2", 1, "")).expect(last.why == "cited" and not(last.done))
     .then(removePointer("w2", "c1"))
-    .then(compress("w2", 1, "")).expect(last.why == "removed" and not(wit_removed) and inv_all)
+    .then(compress("w2", 1, "")).expect(last.why == "removed" and not(trees.get("w2").laws.keys().contains(1)) and inv_all)
     .then(check("w2")).expect(last.done)
     .then(merge("w2")).expect(last.done and not(trees.get("main").laws.keys().contains(1)))
     .then(rebranch("w1"))
-    .then(declare("w1", 1, 0, false)).expect(last.why == "frozen" and not(last.done) and not(wit_frozen))
+    .then(declare("w1", 1, 0, false)).expect(last.why == "frozen" and not(last.done))
 
   /// squash on main right after the merge, against its first parent.
   run squashOnMainTest = initWith(false)
@@ -236,7 +238,7 @@ module silcrowTests {
     .then(addClause("w1", 1, true))
     .then(strike("w1", 1, "aa"))
     .then(merge("w1")).expect(last.done)
-    .then(squash("main")).expect(last.why == "valid" and not(wit_squashOnMain) and inv_all)
+    .then(squash("main")).expect(last.why == "valid" and not(trees.get("main").laws.keys().contains(2)) and inv_all)
     .then(check("main")).expect(last.done)
 
   /// A law and a letter born on a branch, struck and merged, then erased by a squash on main:
@@ -299,7 +301,7 @@ module silcrowTests {
     .then(rebranch("w1"))
     .then(reword("w1", 1, 0))
     .then(accept("w1", 1)).expect(last.why == "alias" and trees.get("w1").laws.get(1).id == mint(1, 0) and
-      trees.get("w1").laws.get(1).aliases == List(mint(1, 1)) and not(wit_remintBack) and inv_all)
+      trees.get("w1").laws.get(1).aliases == List(mint(1, 1)) and inv_all)
     .then(compare("w1")).expect(last.done)
     .then(rebranch("w2"))
     .then(reword("w2", 1, 0))
@@ -413,7 +415,7 @@ module silcrowTests {
     .then(addPointer("main", "p1", 1, "a"))
     .then(squash("main")).expect(last.why == "valid" and not(trees.get("main").laws.keys().contains(2)) and inv_all)
     .then(squash("w2")).expect(last.why == "valid" and not(trees.get("w2").laws.keys().contains(2)) and
-      trees.get("w2").laws.get(1).als.keys() == Set("a") and not(wit_erasedHeldStruck) and inv_all)
+      trees.get("w2").laws.get(1).als.keys() == Set("a") and inv_all)
     .then(compare("w2")).expect(last.done)
     .then(addClause("w2", 1, false)).expect(last.done and trees.get("w2").laws.get(1).als.keys() == Set("a", "b"))
     .then(check("w2")).expect(last.done)
@@ -426,7 +428,7 @@ module silcrowTests {
     .then(merge("w1")).expect(last.done)
     .then(rebranch("w2"))
     .then(unstrike("w2", 1, "aa"))
-    .then(addClause("w2", 1, false)).expect(last.why == "burned" and not(last.done) and not(wit_burnedRefused) and inv_all)
+    .then(addClause("w2", 1, false)).expect(last.why == "burned" and not(last.done) and inv_all)
     .then(declare("w2", 2, 0, false)).expect(last.why == "burned" and not(last.done) and inv_all)
     .then(strike("w2", 1, "aa"))
     .then(declare("w2", 2, 0, false)).expect(last.done and inv_all)
@@ -436,7 +438,7 @@ module silcrowTests {
   run duplicateTest = initWith(false)
     .then(reword("w1", 1, SHARED))
     .then(accept("w1", 1)).expect(last.why == "alias" and trees.get("w1").laws.get(1).id == SHARED)
-    .then(declare("w1", 2, SHARED, false)).expect(last.why == "duplicate" and not(last.done) and not(wit_duplicate) and inv_all)
+    .then(declare("w1", 2, SHARED, false)).expect(last.why == "duplicate" and not(last.done) and inv_all)
     .then(declare("w1", 2, 0, false)).expect(last.done)
     .then(reword("w1", 2, SHARED))
     .then(accept("w1", 2)).expect(last.why == "duplicate" and not(last.done) and inv_all)
@@ -452,7 +454,7 @@ module silcrowTests {
     .then(rebranch("w1"))
     .then(reword("w1", 1, 1))
     .then(accept("w1", 1)).expect(last.why == "alias" and trees.get("w1").laws.get(1).aliases == List(SHARED, mint(1, 0)))
-    .then(declare("w1", 2, SHARED, false)).expect(last.why == "aliasTaken" and not(last.done) and not(wit_aliasTaken) and inv_all)
+    .then(declare("w1", 2, SHARED, false)).expect(last.why == "aliasTaken" and not(last.done) and inv_all)
     .then(declare("w1", 2, 0, false)).expect(last.done)
     .then(reword("w1", 2, SHARED))
     .then(accept("w1", 2)).expect(last.why == "aliasTaken" and not(last.done) and inv_all)
@@ -485,7 +487,7 @@ module silcrowTests {
   /// `compress` refuses an active address, a tombstone and a clause of a struck law
   /// (wt9yvd3gw.c).
   run compressRefusalsTest = initWith(false)
-    .then(compress("w1", 1, "")).expect(last.why == "active" and not(last.done) and not(wit_compressActive))
+    .then(compress("w1", 1, "")).expect(last.why == "active" and not(last.done))
     .then(compress("w1", 1, "a")).expect(last.why == "active" and not(last.done))
     .then(addClause("w1", 1, false))
     .then(strike("w1", 1, "aa"))
@@ -504,7 +506,7 @@ module silcrowTests {
     .then(addPointer("w1", "p2", 1, "a"))
     .then(strike("w1", 1, "aa"))
     .then(acceptClause("w1", 1, "aa")).expect(last.why == "unmarked" and not(trees.get("w1").ptrs.keys().contains("p1")) and
-      trees.get("w1").ptrs.keys().contains("p2") and not(wit_unmarkedClause) and inv_all)
+      trees.get("w1").ptrs.keys().contains("p2") and inv_all)
     .then(acceptClause("w1", 1, "a")).expect(last.why == "same")
     .then(check("w1")).expect(last.done)
     .then(merge("w1")).expect(last.done)
@@ -515,29 +517,27 @@ module silcrowTests {
 
   /// A branch merged and continued keeps the comparison point of its first fork, so its squash
   /// erases a law main held active since the merge, and the next merge deletes it from main
-  /// (fnd_squashAfterOwnMerge).
+  /// (fnd_squashAfterOwnMerge, silcrowLaw.qnt).
   run squashAfterMergeTest = initWith(false)
     .then(declare("w1", 2, 0, false))
     .then(merge("w1")).expect(last.done)
     .then(strike("w1", 2, ""))
-    .then(squash("w1")).expect(last.why == "valid" and not(fnd_squashAfterOwnMerge))
+    .then(squash("w1")).expect(last.why == "valid" and not(trees.get("w1").laws.keys().contains(2)))
     .then(merge("w1")).expect(last.done and not(trees.get("main").laws.keys().contains(2)))
 
-  /// A struck law main held active keeps the compound it held and loses the parent it never held
-  /// active, which was struck before the law reached main (pxb8k3rpp.g), and `check` then fails
-  /// the compound grammar (fnd_orphanCompound).
+  /// A struck law main held active keeps the compound it held and, above it, the parent it never
+  /// held active, which was struck before the law reached main (pxb8k3rpp.g), so squash leaves the
+  /// law as it stands and `check` passes (inv_squashKeepsParent, silcrowClause.qnt).
   run orphanCompoundTest = initWith(false)
     .then(declare("w1", 2, 0, false))
     .then(addClause("w1", 2, false))
     .then(strike("w1", 2, "a"))
     .then(merge("w1")).expect(last.done)
     .then(strike("main", 2, ""))
-    .then(squash("main")).expect(last.why == "valid" and trees.get("main").laws.get(2).als.keys() == Set("aa") and
-      not(fnd_orphanCompound) and inv_all)
-    .then(check("main")).expect(last.errs == Set("orphan"))
+    .then(squash("main")).expect(last.why == "same" and trees.get("main").laws.get(2).als.keys() == Set("a", "aa") and inv_all)
+    .then(check("main")).expect(last.done)
 
-  /// The same squash on a work branch forked after the merge, whose comparing check also finds
-  /// the erased parent dropped (fnd_orphanCompound).
+  /// The same squash on a work branch forked after the merge, whose comparing check then passes.
   run orphanCompoundBranchTest = initWith(false)
     .then(declare("w1", 2, 0, false))
     .then(addClause("w1", 2, false))
@@ -545,18 +545,17 @@ module silcrowTests {
     .then(merge("w1")).expect(last.done)
     .then(rebranch("w1"))
     .then(strike("w1", 2, ""))
-    .then(squash("w1")).expect(last.why == "valid" and trees.get("w1").laws.get(2).als.keys() == Set("aa") and
-      not(fnd_orphanCompound) and inv_all)
-    .then(compare("w1")).expect(last.errs == Set("orphan", "dropped"))
+    .then(squash("w1")).expect(last.why == "same" and trees.get("w1").laws.get(2).als.keys() == Set("a", "aa") and inv_all)
+    .then(compare("w1")).expect(last.done)
 
   /// A tombstone of a letter main never held active goes with squash, which no row names
-  /// (fnd_tombErased).
+  /// (fnd_tombErased, silcrowClause.qnt).
   run tombErasedTest = initWith(false)
     .then(addClause("w1", 1, false))
     .then(strike("w1", 1, "aa"))
     .then(merge("w1")).expect(last.done)
     .then(rebranch("w1"))
     .then(compress("w1", 1, "aa")).expect(last.why == "tomb")
-    .then(squash("w1")).expect(last.why == "valid" and not(fnd_tombErased))
+    .then(squash("w1")).expect(last.why == "valid" and trees.get("w1").laws.get(1).als.keys() == Set("a"))
     .then(compare("w1")).expect(last.done)
 }

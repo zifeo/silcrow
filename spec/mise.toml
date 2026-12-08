@@ -9,9 +9,9 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
 java                         = "temurin-21"
 
 [tasks.check]
-description = "Typecheck silcrow.qnt, run its scenarios, simulate it with every invariant, reach each witness"
+description = "Typecheck the composed model, run its scenarios, simulate it with every invariant that crosses objects, reach each witness"
 run         = "./run.sh check"
 
 [tasks.full]
-description = "Traces, check, strawmen and TLC, each only when its inputs changed, then their records in verified.sha256 for CI"
+description = "The model of each object, then traces, check, strawmen and TLC of the composed model, each only when its inputs changed, then their records in verified.sha256 for CI"
 run         = "./run.sh full"

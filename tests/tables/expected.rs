@@ -56,7 +56,7 @@ pub const GAPS: &[(&str, &str)] = &[
         "(i) names when compress takes the clause, not what it does otherwise (refuses, per tavfa9ps9.k for a cite)",
     ),
     (
-        "clause pxb8k3rpp delete at active, draft, tombstone under (j): no row when compound=false & history_active=false ; history_active=true & point=absent ; compound=true & history_active=false & point=absent",
+        "clause pxb8k3rpp delete at active, draft, tombstone under (j): no row when history_active=false & kept_compound=false ; kept_compound=true & point=absent ; history_active=true & kept_compound=false & point=absent",
         "deleting a clause the point does not hold, or one (g) would erase if it were struck, has no row: (j) cites (g), whose from is struck or retired only",
     ),
     (
@@ -64,12 +64,8 @@ pub const GAPS: &[(&str, &str)] = &[
         "deleting a provisional clause: no row",
     ),
     (
-        "clause pxb8k3rpp delete at retired under (g)(j): no row when history_active=true & point=absent",
-        "deleting a retired clause the default branch held active but the point does not hold: neither (g) nor (j)",
-    ),
-    (
-        "clause pxb8k3rpp delete at struck under (g)(j): no row when compound=false & history_active=true & point=absent ; compound=true & law=active|draft & point=absent ; compound=true & history_active=true & law=struck & point=absent",
-        "deleting a struck clause the point does not hold, outside (g): neither (g) nor (j)",
+        "clause pxb8k3rpp delete at retired, struck under (g)(j): no row when kept_compound=true & point=absent ; history_active=true & kept_compound=false & point=absent",
+        "deleting a retired or struck clause the point does not hold, outside (g): neither (g) nor (j)",
     ),
     (
         "clause pxb8k3rpp edit-struck at retired, struck under (n): no row when point=absent|active|draft|tombstone",
@@ -85,10 +81,6 @@ pub const GAPS: &[(&str, &str)] = &[
         "`fix` with no letter free before (z): no row says it refuses",
     ),
     ("clause pxb8k3rpp squash at active, draft, provisional, tombstone: no row", SILENT),
-    (
-        "clause pxb8k3rpp squash at struck under (g)(h): no row when compound=true & history_active=false & law=draft",
-        "a struck clause never held active, with an active compound under it, under a draft law: (g) needs a struck law or no compound, (h) an active law",
-    ),
     (
         "clause pxb8k3rpp unstrike at struck under (l)(o): no row when point=draft|retired",
         "removing the tildes of a clause the point holds as a draft or retired: (o) covers struck or tombstone, (l) active or absent",
@@ -235,7 +227,7 @@ pub const VOCABULARY: &[(&str, &str)] = &[
         "the base is the comparison point, named two ways",
     ),
     (
-        "pxb8k3rpp (j): \"(g) does not erase it\" for \"the first-parent history of the default branch held it active in a commit up to the comparison point, or its law is active or a draft and an active compound hangs under it\"",
+        "pxb8k3rpp (j): \"(g) does not erase it\" for \"the first-parent history of the default branch held it active in a commit up to the comparison point, or a compound `squash` keeps hangs under it\"",
         "a condition that cites another row instead of naming predicates; (g)'s from is struck or retired, (j)'s is any state",
     ),
     (

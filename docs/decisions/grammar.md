@@ -98,7 +98,11 @@ A note is read by people first. HTML comments would make the grammar invisible i
 
 **§ <a id="jhee7aqvb">jhee7aqvb</a> A decision note is plain markdown a stranger can read without the CLI.**
 
-- (a) `check` fails an HTML comment or a marker in a decision note: a note declares, it does not implement. Harness files, `AGENTS.md` and `SKILL.md`, may carry machine markup.
+- (a) ~~`check` fails an HTML comment or a marker in a decision note: a note declares, it does not implement. Harness files, `AGENTS.md` and `SKILL.md`, may carry machine markup.~~
+
+- (b) `check` fails an HTML comment or a marker in a decision note: a note declares, it does not implement. The harness file, `AGENTS.md`, may carry machine markup.
+
+Decided by the owner on 2026-12-06: Silcrow writes no skill file, so (a) gave way to (b).
 
 ## Repair
 

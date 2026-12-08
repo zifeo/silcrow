@@ -353,6 +353,7 @@ fn index_workspace(ws: &Workspace, dir: &Path) -> Result<Workspace> {
 /// The check of a copy of the tree, each drifted pin's project named by its directory in the
 /// worktree: the copy is gone once the hook returns, and its one `accept` call must run.
 fn validate_copy(ws: &Workspace, copy: &Workspace) -> Result<check::CheckReport> {
+    // § one k4b5m9ywj.c@22ymz
     let mut report = check::validate(copy, &copy.local(), true)?;
     for pin in report.pins.values_mut() {
         if let Ok(rel) = pin.dir.strip_prefix(&copy.root) {
@@ -393,15 +394,10 @@ fn unstaged_projects(ws: &Workspace, copy: &Workspace) -> Vec<String> {
 /// The versioned harness of the index that differs from what this binary writes, each named by
 /// its path in the workspace: unstaged when the worktree holds it as this binary writes it.
 fn staged_harness(ws: &Workspace, copy: &Workspace) -> Result<Vec<String>> {
-    // § gyhzk1qye.d@r81v9
+    // § gyhzk1qye.d@dhmaq
     let versioned =
         |root: &Path, projects: Vec<&crate::workspace::ProjectRef>| -> Result<Vec<PathBuf>> {
             let mut out = Vec::new();
-            for d in crate::harness::workspace_drift(root)? {
-                if d.versioned {
-                    out.push(d.path);
-                }
-            }
             for project in projects {
                 if let Some(d) = crate::harness::project_drift(&project.dir)? {
                     out.push(d.path);
@@ -1009,7 +1005,7 @@ pub fn is_retired(path: &Path) -> bool {
 /// a `hook.*` git config entry, or a file of the hooks directory that a hook manager wrote and
 /// that is not the copy of the git template. Silcrow then writes no hook of its own.
 pub fn hook_manager(root: &Path) -> Result<Option<String>> {
-    // § nvvzsjhp1.e@beyy9
+    // § nvvzsjhp1.e@r78tq
     let path = git_line(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
     if !path.is_empty() {
         return Ok(Some(format!("`core.hooksPath` ({path})")));
@@ -1274,7 +1270,7 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
         crate::write::remove(&[rel], root, dry_run)?;
     }
     // § end nvvzsjhp1.f
-    // § nvvzsjhp1.e@hfzpw
+    // § nvvzsjhp1.e@s7nde
     if let Some(manager) = hook_manager(root)? {
         let lines: Vec<String> = EVENTS
             .iter()

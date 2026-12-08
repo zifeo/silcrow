@@ -19,13 +19,16 @@ mod ini;
 mod javascript;
 mod jsonc;
 mod kcl;
+mod lua;
 mod markdown;
 mod prisma;
+mod protobuf;
 mod python;
 mod rust;
 mod toml;
 mod tsx;
 mod typescript;
+mod wit;
 mod yaml;
 
 fn moves(lang: &LangSpec, a: &str, b: &str, line: usize) {
@@ -91,7 +94,7 @@ fn every_byte_reaches_the_walk(lang: &LangSpec, src: &str, line: usize) {
 
 #[test]
 fn a_crlf_file_hashes_as_its_lf_form() {
-    let cases: [(&LangSpec, &str, usize); 18] = [
+    let cases: [(&LangSpec, &str, usize); 21] = [
         (&RUST, "fn f() -> String {\n    // pin\n    let s = \"a\nb\";\n    let r = r#\"c\nd\"#;\n    go(s, r)\n}\n", 2),
         (&PYTHON, "def f(x):\n    # pin\n    s = \"\"\"a\nb\"\"\"\n    t = f\"\"\"c\n{x}\nd\"\"\"\n    return 'e\\\nf' + s + t\n", 2),
         (&JAVASCRIPT, "function f(x) {\n  // pin\n  const s = `a\nb${x}\nc`;\n  const t = 'd\\\ne';\n  return <p>\n    g\n  </p>;\n}\n", 2),
@@ -110,6 +113,9 @@ fn a_crlf_file_hashes_as_its_lf_form() {
         (&INI, "[a]\n# pin\nB=c \\\n  d\nE=f\n", 2),
         (&KCL, "schema A:\n    # pin\n    b: str = \"\"\"c\nd\"\"\"\n", 2),
         (&TOML, "[a]\n# pin\nb = \"\"\"c\nd\"\"\"\nc = [\n  1,\n]\n", 2),
+        (&LUA, "local function f()\n  -- pin\n  local s = [[a\nb]]\n  return s .. \"c\"\nend\n", 2),
+        (&PROTOBUF, "message A {\n  // pin\n  string b = 1 [default = \"c\"];\n}\n", 2),
+        (&WIT, "interface a {\n  /// b\n  /// c\n  // pin\n  d: func() -> string;\n}\n", 4),
     ];
     for (lang, src, line) in cases {
         let crlf = src.replace('\n', "\r\n");
@@ -140,6 +146,9 @@ fn every_byte_of_a_span_reaches_the_walk() {
         (&YAML, "# pin\nm:\n  a: \"x y\"\n  b: 'p q'\n  c: |\n    r s\n  d: [t, 2]\n  e: &u v\n  f: *u\n"),
         (&HTML, "<div title=\"a b\">\n  <pre>x y</pre>\n  <p>t u</p>\n</div>\n"),
         (&MARKDOWN, "# S\n\nSome prose.\n\n```js\npay(10)\n```\n\n    indented(1)\n\n<p>Price is 10</p>\n"),
+        (&LUA, "function f(s)\n  return s .. 'a b' .. [[c d]] .. \"e\\n f\" .. 0x1f\nend\n"),
+        (&PROTOBUF, "// pin\nsyntax = \"proto3\";\nmessage A {\n  string b = 1 [json_name = \"c d\"];\n}\n"),
+        (&WIT, "// pin\npackage a:b@1.0.0;\ninterface c {\n  d: func(e: list<u8>) -> option<u32>;\n}\n"),
     ] {
         every_byte_reaches_the_walk(lang, src, 1);
     }
@@ -262,7 +271,7 @@ fn a_nested_function_reads_the_outermost_function_before_it() {
 /// span, or swapping two, still does.
 #[test]
 fn a_local_bound_in_a_nested_span_keeps_its_number_in_the_outer_span() {
-    // § k6rfj5k37.d@gdkh4
+    // § k6rfj5k37.d@7phpe
     let ts = "function pay(r: R) {\n  // pin\n  const approvers = load(r);\n  const others = load(r);\n  if (approvers.length < 2) {\n    go(approvers, others);\n  }\n}\n";
     let py = "def pay(r):\n    # pin\n    approvers = load(r)\n    others = load(r)\n    if len(approvers) < 2:\n        go(approvers, others)\n";
     let rs = "fn pay(r: R) {\n    // pin\n    let approvers = load(r);\n    let others = load(r);\n    if approvers.len() < 2 {\n        go(approvers, others);\n    }\n}\n";

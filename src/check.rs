@@ -31,12 +31,15 @@ pub struct CheckReport {
     pub errors: Vec<String>,
     /// Pins whose span moved. They fail `check` like errors, but `diff` still reads them.
     pub drifts: Vec<String>,
-    /// A drifted `AGENTS.md` block or a skill file an older release wrote. It fails `check` like an error, but it is
-    /// not the graph, so `diff` and `log` still read.
+    /// A drifted `AGENTS.md` block. It fails `check` like an error, but it is not the graph, so
+    /// `diff` and `log` still read.
     pub harness: Vec<String>,
     pub warnings: Vec<String>,
     /// One line per draft address, with its text: neither an error nor a warning.
     pub drafts: Vec<String>,
+    /// Each draft of `drafts` whose block writes `drafts="error"`, with the error a comparing
+    /// check names it with in its place.
+    pub refused: Vec<(String, String)>,
     /// Each change a comparing check names for the person who merges: it fails nothing.
     pub named: Vec<String>,
     /// Documentation markers whose pin matched.
@@ -75,6 +78,7 @@ impl CheckReport {
             harness: Vec::new(),
             warnings: Vec::new(),
             drafts: Vec::new(),
+            refused: Vec::new(),
             named: Vec::new(),
             doc_verified: 0,
             reads: BTreeMap::new(),
@@ -87,6 +91,16 @@ impl CheckReport {
 
     pub fn is_closed(&self) -> bool {
         self.errors.is_empty() && self.drifts.is_empty() && self.harness.is_empty()
+    }
+
+    /// Names each draft of a project whose block writes `drafts="error"` as an error, in place
+    /// of its line among the drafts, as a comparing check does.
+    pub fn refuse_drafts(&mut self) {
+        // § k4b5m9ywj.b@k25ff
+        for (draft, error) in std::mem::take(&mut self.refused) {
+            self.drafts.retain(|listed| *listed != draft);
+            self.errors.push(error);
+        }
     }
 }
 
@@ -132,7 +146,7 @@ impl Others {
 /// Check each project on its own and merge the reports. With `prefix`, every finding names its
 /// project path.
 pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Result<CheckReport> {
-    // § egfcsmhyg.b@3p9yf
+    // § egfcsmhyg.b@jam7p
     let mut report = CheckReport::empty();
     // Projects share no code, so each is checked beside the others and merged in order.
     let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
@@ -142,30 +156,12 @@ pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Resul
             .collect();
         runs.into_iter().map(joined).collect()
     });
-    // A hook checks a copy of the tree outside the worktree, from the worktree's root, so the
-    // run's place is read against the workspace root and found again in the copy.
-    let cwd = std::env::current_dir().ok();
-    let at = cwd
-        .as_deref()
-        .and_then(|dir| dir.strip_prefix(&ws.root).ok())
-        .unwrap_or(Path::new(""))
-        .to_path_buf();
-    let here = ws.enclosing(&ws.root.join(&at));
-    // A directory below a project is hidden to a verb (g4vqb5q5m.v): commands are spelled from
-    // the project the run stands in.
-    let at = here
-        .and_then(|project| project.dir.strip_prefix(&ws.root).ok())
-        .unwrap_or(Path::new(""))
-        .to_path_buf();
+    let here = here_of(ws);
     for (project, one) in projects.iter().zip(reports) {
         let one = one?;
         let tag = |text: String| {
             if prefix {
-                format!(
-                    "[{}] {}",
-                    project.key,
-                    spell_from(&text, project, &at, here)
-                )
+                format!("[{}] {}", project.key, spell_from(&text, ws, project, here))
             } else {
                 text
             }
@@ -181,6 +177,11 @@ pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Resul
         report.harness.extend(one.harness.into_iter().map(tag));
         report.warnings.extend(one.warnings.into_iter().map(tag));
         report.drafts.extend(one.drafts.into_iter().map(tag));
+        report.refused.extend(
+            one.refused
+                .into_iter()
+                .map(|(draft, error)| (tag(draft), tag(error))),
+        );
         report
             .reads
             .extend(one.reads.into_iter().map(|(text, read)| (tag(text), read)));
@@ -194,44 +195,55 @@ pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Resul
     Ok(report)
 }
 
-/// The path that leads from the directory `from` to `to`, both read from one root: `.` for the
-/// same directory.
-pub fn walk_to(from: &Path, to: &Path) -> String {
-    let mut up = PathBuf::new();
-    let mut from = from;
-    let path = loop {
-        if let Ok(rest) = to.strip_prefix(from) {
-            // `join` of an empty path would end the path with a separator.
-            break match rest.as_os_str().is_empty() {
-                true => up,
-                false => up.join(rest),
-            };
-        }
-        up.push("..");
-        from = from.parent().unwrap_or(Path::new(""));
-    };
-    match path.as_os_str().is_empty() {
-        true => ".".to_string(),
-        false => path.display().to_string(),
+/// The project the run stands in, a directory below one hidden (g4vqb5q5m.v). A hook checks a
+/// copy of the tree outside the worktree, from the worktree's root, so the run's place is read
+/// against the workspace root and found again in the copy.
+fn here_of(ws: &Workspace) -> Option<&ProjectRef> {
+    let cwd = std::env::current_dir().ok();
+    let at = cwd
+        .as_deref()
+        .and_then(|dir| dir.strip_prefix(&ws.root).ok())
+        .unwrap_or(Path::new(""));
+    ws.enclosing(&ws.root.join(at))
+}
+
+/// The `-C` that reaches the project at `rel`, its path from the workspace root, alike from
+/// every directory: from the root of the git repository, and outside git by its absolute path.
+pub fn dash_c(ws: &Workspace, rel: &Path) -> String {
+    // § z0xqn70bp.h@12dn6
+    match crate::side::exists(ws.root.join(".git")) {
+        true => format!(":/{}", rel.display()),
+        false if rel.as_os_str().is_empty() => ws.root.display().to_string(),
+        false => ws.root.join(rel).display().to_string(),
     }
 }
 
-/// `text`, a finding of `project` spelled inside it, with each command it names spelled once
-/// more from `at`, the run's directory relative to the workspace root, in `here`, where a report
-/// of several projects is read: a plain `fix`, which acts on one project, made the `fix` of every
-/// project; for another project, an address qualified with its path, and a command that names
-/// none and acts on the nearest project run there with `-C`.
-fn spell_from(text: &str, project: &ProjectRef, at: &Path, here: Option<&ProjectRef>) -> String {
-    // § d0ta3jafx.a@n5xva
-    let text = text.replace("`silcrow fix`", "`silcrow fix --all`");
+/// `text`, a message of `project`, with each command it names spelled to run as printed from
+/// any directory of the workspace.
+pub fn spelled(ws: &Workspace, project: &ProjectRef, text: &str) -> String {
+    spell_from(text, ws, project, here_of(ws))
+}
+
+/// `text`, a message of `project` spelled inside it, with each command it names spelled once
+/// more for `here`, the project the run stands in: for another project, an address qualified
+/// with its path, and a command that names none, or names an address of a third project, run
+/// there with `-C`.
+fn spell_from(
+    text: &str,
+    ws: &Workspace,
+    project: &ProjectRef,
+    here: Option<&ProjectRef>,
+) -> String {
+    // § d0ta3jafx.a@tt0bj
     if here.is_some_and(|here| here.key == project.key) {
-        return text;
+        return text.to_string();
     }
-    let dir = match project.key.as_str() {
+    // § z0xqn70bp.h@yzq6z
+    let rel = match project.key.as_str() {
         "." => PathBuf::new(),
         key => PathBuf::from(key),
     };
-    let to = walk_to(at, &dir);
+    let to = dash_c(ws, &rel);
     let workspace_wide = ["upgrade", "agent", "hook"];
     let is_address = |word: &str| {
         if word.starts_with("<address>") || word.starts_with("<id>") {
@@ -244,6 +256,12 @@ fn spell_from(text: &str, project: &ProjectRef, at: &Path, here: Option<&Project
                 .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
             && letter.bytes().all(|b| b.is_ascii_lowercase())
     };
+    // An address of a third project, such as an external one, is accepted in the project that
+    // marks it, so its command runs there.
+    let is_qualified = |word: &str| {
+        word.rsplit_once(':')
+            .is_some_and(|(key, addr)| !key.is_empty() && is_address(addr))
+    };
     text.split('`')
         .enumerate()
         .map(|(n, part)| {
@@ -252,24 +270,28 @@ fn spell_from(text: &str, project: &ProjectRef, at: &Path, here: Option<&Project
             if !command {
                 return part.to_string();
             }
-            if words.iter().any(|word| is_address(word)) {
-                return words
-                    .iter()
-                    .map(|word| match is_address(word) {
-                        true => format!("{}:{word}", project.key),
-                        false => word.to_string(),
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ");
+            // § z0xqn70bp.i@d0bt8
+            let args: Vec<String> = words[1..]
+                .iter()
+                .map(|word| match is_address(word) {
+                    true => format!("{}:{word}", project.key),
+                    false => word.to_string(),
+                })
+                .collect();
+            let bare = words.iter().any(|word| is_address(word));
+            if bare && !words.iter().any(|word| is_qualified(word)) {
+                return format!("silcrow {}", args.join(" "));
             }
+            // § end z0xqn70bp.i
             let verb = words.get(1).copied().unwrap_or("");
             match words.contains(&"--all") || workspace_wide.contains(&verb) || verb.is_empty() {
                 true => part.to_string(),
-                false => format!("silcrow -C {to} {}", words[1..].join(" ")),
+                false => format!("silcrow -C {to} {}", args.join(" ")),
             }
         })
         .collect::<Vec<_>>()
         .join("`")
+    // § end z0xqn70bp.h
 }
 
 /// Every way a pin `base` held can have moved without a marker failing `check`, each named where
@@ -307,7 +329,7 @@ pub fn accepted_pins(
             .iter()
             .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
             .collect();
-        // § j44p1s9z8.a@72bmz
+        // § j44p1s9z8.a@ehxsf
         let touched = crate::diff::touched(root, base)?;
         let changed_now: BTreeSet<&PathBuf> = touched.values().collect();
         let mut bound_then = bindings_at(root, base, &touched)?;
@@ -339,7 +361,7 @@ pub fn accepted_pins(
         // address and digest.
         let mut nested = Vec::new();
         for path in walk::code_files(root)? {
-            // § j44p1s9z8.b@sk6ry
+            // § j44p1s9z8.b@fxx3c
             let text = crate::side::read_to_string(&path)?;
             let rel = path.strip_prefix(root).unwrap_or(&path);
             // A pin `diff` folds as a scheme remint carries the digest it held, for this
@@ -1011,7 +1033,7 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
             .cloned()
             .collect();
         let removed = crate::published::removed_at(root, &held, &ids)?;
-        // § one cmx8g7zp2.b@kx495, n78k6apjw.g@cjbjw, n78k6apjw.h@16brp
+        // § one cmx8g7zp2.b@jbpzz, n78k6apjw.g@rmpps, n78k6apjw.h@xygbz
         for law in scan.laws.iter().filter(|law| removed.contains(&law.id)) {
             found.push(format!(
                 "{}:{}: § {} is declared, and a removed law carried that id in the history of {short}: an id never comes back with another meaning. Reword the carrying sentence.",
@@ -1025,9 +1047,9 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
         let active = crate::published::held_active(root, &held)?;
         for law in &scan.laws {
             let base_law = published.law_of(law);
-            // § one sh08cg85f.h@awykc
+            // § one sh08cg85f.h@m9rvv
             let revived = base_law.is_some_and(|b| b.struck) && !law.struck;
-            // § sh08cg85f.g@b0pyc
+            // § sh08cg85f.g@4nwyb
             if revived {
                 found.push(format!(
                     "{}:{}: § {} is active, and {short} holds it struck: a published strike is terminal. Strike it again, and write the reversal as a successor law, reworded.",
@@ -1038,7 +1060,7 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
             }
             // § end sh08cg85f.g
             if let Some(held) = base_law {
-                // § sh08cg85f.o@jj9yx
+                // § sh08cg85f.o@2fxcb
                 if held.struck
                     && law.struck
                     && hash::pin_canon(&law.pin_text()) != hash::pin_canon(&held.pin_text())
@@ -1051,7 +1073,7 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
                     ));
                 }
                 // § end sh08cg85f.o
-                // § pxb8k3rpp.n@xtx36
+                // § pxb8k3rpp.n@zbzc5
                 for was in &held.clauses {
                     let Some(letter) = was.letter.as_ref() else {
                         continue;
@@ -1080,7 +1102,7 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
                 }
                 // § end pxb8k3rpp.n
             }
-            // § one p3d0xmb3t.c@7vw21, pxb8k3rpp.l@qxr2w
+            // § one p3d0xmb3t.c@3ryta, pxb8k3rpp.l@qw0ak
             let burned = |letter: &String| {
                 let Some(b) = base_law else {
                     return false;
@@ -1092,7 +1114,7 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
                         .any(|id| history.get(id).is_some_and(|held| held.contains(letter))),
                 }
             };
-            // § one p3d0xmb3t.c@xm8ch, pxb8k3rpp.o@4p6xk
+            // § one p3d0xmb3t.c@ke2mq, pxb8k3rpp.o@vtczn
             for clause in law.clauses.iter().filter(|c| !c.struck) {
                 let Some(letter) = clause.letter.as_ref().filter(|l| burned(l)) else {
                     continue;
@@ -1120,11 +1142,13 @@ pub fn returned_tokens(projects: &[&ProjectRef], base: &str, prefix: bool) -> Re
                 .iter()
                 .filter_map(|c| c.letter.clone())
                 .collect();
-            // § one p3d0xmb3t.c@pgn09, pxb8k3rpp.j@kyjw2
+            // § one p3d0xmb3t.c@9gg27, pxb8k3rpp.j@jxhek
             for letter in held.difference(&written) {
                 // What `squash` erases may go by hand too, so a squash reviewed in a pull request
                 // passes as one pushed to the default branch.
-                if !active.letter(law, letter) && !crate::squash::has_live_compound(law, letter) {
+                if !active.letter(law, letter)
+                    && !crate::squash::has_kept_compound(law, letter, &|l| active.letter(law, l))
+                {
                     continue;
                 }
                 found.push(format!(
@@ -1161,7 +1185,7 @@ fn active_addresses(laws: &[Law]) -> BTreeSet<String> {
 }
 
 fn push_drift(d: crate::harness::Drift, report: &mut CheckReport) {
-    // § xhnqr18y4.b@7ctxc
+    // § jktfe2atw.b@srn69
     let text = crate::harness::drift_text(&d);
     let ci = crate::notice::ci_job(std::env::var("CI").ok().as_deref());
     if d.versioned && !ci {
@@ -1302,7 +1326,7 @@ fn unheld_struck_mentions(
 
 /// One project, held to its own policy and its own markers.
 fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport> {
-    // § xs2e8kj86.d@t0ba7
+    // § xs2e8kj86.d@ke8ze
     let root = project.dir.as_path();
     let policy = match ProjectPolicy::explicit_at(root) {
         Ok(policy) => policy,
@@ -1317,7 +1341,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
     // The code parse and its follow index and the provisional scan do not depend on the note
     // scan, so they run beside it. Errors still surface in the order of the sequential steps.
     std::thread::scope(|s| {
-        // § r4dndth75.f@mrhgt
+        // § r4dndth75.f@j3b8j
         let code = crate::par::spawn(s, || {
             let code = span::CodeFile::read_all(root)?;
             let follow = crate::follow::FollowIndex::from_files(&code, &policy.tests);
@@ -1339,7 +1363,12 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
         report
             .errors
             .extend(unheld_struck_mentions(ws, project, &scan)?);
-        report.drafts = draft_lines(&scan, Some(root));
+        let drafts = drafts_of(&scan, Some(root));
+        report.drafts = drafts.iter().map(|(line, _)| line.clone()).collect();
+        // § one k4b5m9ywj.a@nn150
+        if policy.drafts == crate::policy::Drafts::Error {
+            report.refused = drafts;
+        }
         note_sizes(root, &policy, &mut report)?;
         if let Some(error) = no_notes_matched(root, notes, &scan) {
             report.errors.push(error);
@@ -1386,7 +1415,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             );
         }
         report.errors.extend(blocked_errors(&code, blocked));
-        // § wwam5ewba@byrpj
+        // § wwam5ewba@167tb
         let wide = crate::par::map(
             code.iter()
                 .filter(|f| f.too_deep().is_none() && f.text.contains('§'))
@@ -1418,7 +1447,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             .extend(untracked_reads(root, &code, &follow)?);
         let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
         let messages = drift_messages(root, &scan, code, follow, &drifts)?;
-        // § jncrstyg1.ba@bpdmf
+        // § jncrstyg1.ba@x27kx
         // The scheme moved no code the callers of a boundary reach.
         report.warnings.extend(
             drifts
@@ -1654,7 +1683,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<(String, bool)>> {
-    // § z0xqn70bp.a@6yygq
+    // § z0xqn70bp.a@x1v5b
     let fallback = || drifts.iter().map(|d| (d.message(None), false)).collect();
     if drifts.is_empty() {
         return Ok(Vec::new());
@@ -1809,12 +1838,12 @@ fn reminted_pins(root: &Path, folded: &BTreeMap<(PathBuf, usize), String>) -> Re
 /// One `accept` per project of every drift of `drifts`, by its text in `pins`, so a reader
 /// approves them in one call each and never loops. A qualified address is accepted by its
 /// declaring project, which re-pins it wherever it is marked, so it is named once. `-C <dir>`
-/// names a project from the one the run stands in, as every command of a report is spelled.
+/// names a project as every command of a report spells it.
 fn one_accept_lines<'a>(
     drifts: impl Iterator<Item = &'a String>,
     pins: &BTreeMap<String, DriftPin>,
 ) -> Vec<String> {
-    // § z0xqn70bp.b@8ajag
+    // § z0xqn70bp.b@xg17c
     let cwd = std::env::current_dir().ok();
     let ws = cwd.as_deref().and_then(|cwd| Workspace::discover(cwd).ok());
     // A directory below a project is hidden to a verb (g4vqb5q5m.v), and an address qualified
@@ -1869,10 +1898,16 @@ fn one_accept_lines<'a>(
         .then(|| line(String::new(), &named))
         .into_iter()
         .chain(by_dir.into_iter().map(|(dir, addrs)| {
-            let at = match here_dir.as_ref() == Some(&dir) {
-                true => String::new(),
-                false => format!("-C {} ", dir.display()),
+            // § z0xqn70bp.h@vnwnp
+            let at = match (here_dir.as_ref() == Some(&dir), ws.as_ref()) {
+                (true, _) => String::new(),
+                (false, Some(ws)) => match dir.strip_prefix(&ws.root) {
+                    Ok(rel) => format!("-C {} ", dash_c(ws, rel)),
+                    Err(_) => format!("-C {} ", dir.display()),
+                },
+                (false, None) => format!("-C {} ", dir.display()),
             };
+            // § end z0xqn70bp.h
             line(at, &addrs)
         }))
         .collect()
@@ -2591,16 +2626,17 @@ fn check_span_pins(
                 // § z0xqn70bp@s8bcp
                 let held = drifted.get(&(path.to_path_buf(), idx + 1));
                 let text = match held {
-                    // § jed5hb8sa.d@kxb2p
+                    // § jed5hb8sa.d@45rf8
                     Some((held, at)) => format!(
-                        "{}:{}: § {} is bare, and {at} pinned it here as {held}, which its span no longer hashes to: it drifted. Read it against its law or clause with `silcrow diff --law {}`, then accept it with the other drifts you read, in one `silcrow accept <address>...`.",
+                        "{}:{}: § {} is bare, and {at} pinned it here as {held}, which its span no longer hashes to: it drifted. Read it against its law or clause with `silcrow diff --law {}`, then accept it with the other drifts you read, in one `silcrow accept {}...`.",
                         path.display(),
                         idx + 1,
                         pin.display(),
-                        pin.display()
+                        pin.display(),
+                        pin.placeholder()
                     ),
                     // § end jed5hb8sa.d
-                    // § one t01d8tt8q.a@fsmfz
+                    // § one t01d8tt8q.a@p8q3d
                     None => format!(
                         "{}:{}: § {} is not pinned. Run `silcrow fix` to pin it.",
                         path.display(),
@@ -2622,7 +2658,7 @@ fn check_span_pins(
                 report.errors.push(text);
                 continue;
             }
-            // § rr512n5e2.e@y70kr
+            // § rr512n5e2.e@3a6hm
             let repair = match file.construct_below(idx) {
                 Some((at, None)) => {
                     format!("It sits above the construct at line {at}: move it into the body of that construct")
@@ -2652,7 +2688,7 @@ pub fn evaluate(
     notes: &walk::Notes,
     others: &Others,
 ) -> CheckReport {
-    // § xs2e8kj86.d@g41js
+    // § xs2e8kj86.d@2kd9a
     let mut ok: BTreeMap<String, usize> = BTreeMap::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -2896,7 +2932,16 @@ pub fn evaluate(
 /// Each draft address of the tree, with its text and, when `root` reads a history, its age: the
 /// draft laws and the active clauses that are drafts, their own or their law's.
 fn draft_lines(scan: &Scan, root: Option<&Path>) -> Vec<String> {
-    // § cd5y5pa34.b@he8ng
+    drafts_of(scan, root)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect()
+}
+
+/// Each draft line `draft_lines` lists, beside the error that names it where its block refuses
+/// drafts at the merge.
+fn drafts_of(scan: &Scan, root: Option<&Path>) -> Vec<(String, String)> {
+    // § cd5y5pa34.d@0fh8v
     let drafts = crate::list::drafts(&scan.laws);
     let ages = root.and_then(|root| crate::meta::draft_ages(root, &drafts));
     drafts
@@ -2909,7 +2954,15 @@ fn draft_lines(scan: &Scan, root: Option<&Path>) -> Vec<String> {
                 Some(Some((Some(date), Some(age)))) => format!(" (since {date}, {age})"),
                 Some(_) => " (not committed)".to_string(),
             };
-            format!("{}:{}:{age} {}", loc.path.display(), loc.line, draft.line())
+            let at = format!("{}:{}:{age}", loc.path.display(), loc.line);
+            // § k4b5m9ywj.b@npqt9
+            let error = format!(
+                "{at} § {} is a draft, and `drafts=\"error\"` in the `AGENTS.md` block fails a comparing `check` while the tree holds one: write its code and its marker and run `silcrow fix`, or strike it, before the merge. Its text: {}",
+                draft.address(),
+                draft.text()
+            );
+            // § end k4b5m9ywj.b
+            (format!("{at} {}", draft.line()), error)
         })
         .collect()
 }
@@ -3365,7 +3418,7 @@ impl Owed<'_> {
 
     /// The law or clause owes a marker in a file `code` matches.
     fn code(&self, id: &str, letter: Option<&str>, loc: &Location, errors: &mut Vec<String>) {
-        // § z0xqn70bp@s7ncf
+        // § z0xqn70bp@ngasz
         let key = self.key(id, letter);
         if self.markers.code.contains(&key) {
             return;
@@ -3424,7 +3477,7 @@ impl Owed<'_> {
 /// The marker forms the files the `docs` list matches take, each named with the extensions that
 /// take it when they differ, or those of its patterns while it matches no file.
 fn doc_marker_forms(doc_files: &[PathBuf], docs: &str, label: &str) -> String {
-    // § z0xqn70bp@8va3a
+    // § z0xqn70bp@x8dsx
     let patterns: Vec<PathBuf> = docs
         .split_whitespace()
         .filter(|glob| !glob.starts_with('!'))
@@ -3697,7 +3750,7 @@ fn older_steps(
     if groups.is_empty() {
         return None;
     }
-    // § a4wspz4b2.f@sahtt
+    // § a4wspz4b2.f@zcj29
     let mut moved: Vec<scheme::Move> = Vec::new();
     for (recorded, _) in &groups {
         for part in recorded.moved_all(binary) {
@@ -3844,7 +3897,7 @@ pub fn print_report(
             println!("{line}");
         }
     }
-    // § cd5y5pa34.b@x7zn0
+    // § cd5y5pa34.d@wjz07
     if !report.drafts.is_empty() {
         if !report.warnings.is_empty() || !report.errors.is_empty() || !report.drifts.is_empty() {
             println!();
@@ -3858,7 +3911,7 @@ pub fn print_report(
         0 => String::new(),
         n => format!(", {n} draft(s)"),
     };
-    // § end cd5y5pa34.b
+    // § end cd5y5pa34.d
     // § j44p1s9z8@vq7cm
     if !report.named.is_empty() {
         let above = !report.warnings.is_empty()
@@ -4189,7 +4242,7 @@ pub fn read_structure(
     untagged: &Path,
     report: &mut CheckReport,
 ) {
-    // § j7vy53sbp.e@qj6kw
+    // § j7vy53sbp.e@0mwjx
     let Ok((base, _)) = fork else {
         return;
     };

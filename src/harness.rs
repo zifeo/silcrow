@@ -1,35 +1,10 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
-const SKILL_PATH: &str = ".agents/skills/silcrow/SKILL.md";
-
-/// Whether `rel`, from a project root, is a harness file, the block's `AGENTS.md` or the skill
-/// pointer an older release wrote: no law governs it, so no count of the code a law governs
-/// reads it.
+/// Whether `rel`, from a project root, is the block's `AGENTS.md`, a harness file: no law
+/// governs it, so no count of the code a law governs reads it.
 pub fn writes(rel: &Path) -> bool {
-    rel == Path::new("AGENTS.md") || rel == Path::new(SKILL_PATH)
-}
-/// Any of these marks a skill file as one a Silcrow binary wrote, an older one included.
-const SKILL_OURS: [&str; 3] = [
-    "delegate to silcrow skill",
-    "thin pointer to the silcrow CLI",
-    "\nname: silcrow\n",
-];
-/// Copies an older Silcrow left in native skill directories.
-const NATIVE_SKILLS: [&str; 4] = [
-    ".cursor/skills/silcrow/SKILL.md",
-    ".claude/skills/silcrow/SKILL.md",
-    ".codex/skills/silcrow/SKILL.md",
-    ".opencode/skills/silcrow/SKILL.md",
-];
-
-/// A file left empty holds no skill of another tool, so it reads as ours.
-fn skill_is_ours(text: &str) -> bool {
-    let text = text.replace("\r\n", "\n");
-    if text.trim().is_empty() {
-        return true;
-    }
-    SKILL_OURS.iter().any(|mark| text.contains(mark))
+    rel == Path::new("AGENTS.md")
 }
 
 fn read_if_present(path: &Path) -> Result<Option<String>> {
@@ -38,49 +13,6 @@ fn read_if_present(path: &Path) -> Result<Option<String>> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(anyhow::Error::new(err).context(format!("read {}", path.display()))),
     }
-}
-
-/// Every copy of the skill under `root` that is ours, so `install` and `eject` may delete it.
-pub fn skill_copies(root: &Path) -> Result<Vec<PathBuf>> {
-    // § ptdmqhab4.b@h1361
-    let mut out = Vec::new();
-    for rel in std::iter::once(SKILL_PATH).chain(NATIVE_SKILLS) {
-        let path = root.join(rel);
-        if read_if_present(&path)?.is_some_and(|text| skill_is_ours(&text)) {
-            out.push(path);
-        }
-    }
-    Ok(out)
-}
-
-/// Deletes each skill file an older Silcrow wrote, with each directory that leaves empty.
-pub fn remove_skills(root: &Path, dry_run: bool) -> Result<()> {
-    // § ptdmqhab4.b@0fct3
-    for path in skill_copies(root)? {
-        eprintln!(
-            "  {} {}",
-            crate::out::step(dry_run, "DELETE"),
-            path.display()
-        );
-        if dry_run {
-            // § z50y8eyxx.a@ewarc
-            let rel = path.strip_prefix(root).unwrap_or(&path);
-            crate::write::print_diff(rel, &crate::side::read_to_string(&path)?, "");
-            // § end z50y8eyxx.a
-            continue;
-        }
-        crate::walk::forget();
-        std::fs::remove_file(&path)?;
-        for dir in path.ancestors().skip(1) {
-            let empty =
-                crate::side::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none());
-            if dir == root || !empty {
-                break;
-            }
-            std::fs::remove_dir(dir)?;
-        }
-    }
-    Ok(())
 }
 
 /// Writes one harness file, or in a dry run prints the diff of what it would write.
@@ -103,43 +35,47 @@ pub fn write_file(root: &Path, path: &Path, old: &str, body: &str, dry_run: bool
     Ok(())
 }
 
-// § yymjgaqr0.l@s92yh
+// § yymjgaqr0.n@thpnf
 const OPEN_TAG: &str = "<silcrow";
 const CLOSE_TAG: &str = "</silcrow>";
-// § end yymjgaqr0.l
+// § end yymjgaqr0.n
 
-/// A component that differs from what this binary writes. Git versions the
-/// `AGENTS.md` block and a skill file an older release wrote; hooks are local to one clone.
+/// A component that differs from what this binary writes. Git versions the `AGENTS.md` block;
+/// hooks are local to one clone.
 pub struct Drift {
     pub path: PathBuf,
     pub versioned: bool,
-    /// The line to add to a hook another tool wrote, which `install` leaves.
-    pub add: Option<String>,
+    /// A hook another tool wrote, which `install` leaves and only `install` names.
+    pub foreign: bool,
     /// The main checkout whose `install` writes this hook, read from a linked worktree.
     pub install_in: Option<PathBuf>,
     /// What manages the hooks, where `install` writes none, with the line to add to this one.
     pub manager: Option<(String, String)>,
+    /// A hook that holds a script Silcrow wrote, an older one or one git does not run.
+    pub ours: bool,
 }
 
-// § one xhnqr18y4@kns23, qmvyyezgg.f@dgbtc
+// § one jktfe2atw@w3v2d, qmvyyezgg.f@9k7ex
 /// The `AGENTS.md` block of one project, when it differs. Reads and writes nothing else.
 pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
     let Some(branch) = default_branch_attr(project) else {
         return Ok(Some(Drift {
             path: project.join("AGENTS.md"),
             versioned: true,
-            add: None,
+            foreign: false,
             install_in: None,
             manager: None,
+            ours: false,
         }));
     };
     Ok(
         agents_restore(project, &branch, false)?.map(|(path, _)| Drift {
             path,
             versioned: true,
-            add: None,
+            foreign: false,
             install_in: None,
             manager: None,
+            ours: false,
         }),
     )
 }
@@ -153,32 +89,12 @@ fn default_branch_attr(project: &Path) -> Option<String> {
 
 /// How a drifted component reads: absent, or present and different.
 pub fn drift_label(d: &Drift) -> String {
-    // § xhnqr18y4.e@db4f1
-    if let Some(line) = &d.add {
-        let root = d.path.parent().unwrap_or(&d.path);
-        match crate::hook::foreign_origin(root, &d.path) {
-            Some(origin) => format!(
-                "{} is a hook Silcrow did not write, not installed, and `silcrow install` leaves it: {origin}, `{line}`",
-                d.path.display()
-            ),
-            None => format!(
-                "{} is a hook of another tool, not installed: Silcrow does not read it and `silcrow install` leaves it. To run Silcrow there, add `{line}` to it",
-                d.path.display()
-            ),
-        }
-    } else if !d.versioned && crate::hook::is_retired(&d.path) {
-        // § nvvzsjhp1.f@mdvw6
+    if !d.versioned && crate::hook::is_retired(&d.path) {
+        // § nvvzsjhp1.f@qd9gr
         format!(
             "{} is a hook an older release of Silcrow wrote for an event this binary runs none of",
             d.path.display()
         )
-    } else if d.versioned && d.path.file_name().is_some_and(|name| name == "SKILL.md") {
-        // § ptdmqhab4.c@qy002
-        format!(
-            "{} is a skill pointer an older release of Silcrow wrote",
-            d.path.display()
-        )
-        // § end ptdmqhab4.c
     } else if crate::side::exists(&d.path) {
         format!("{} differs from this binary", d.path.display())
     } else {
@@ -188,12 +104,13 @@ pub fn drift_label(d: &Drift) -> String {
 
 /// A drifted component and what fixes it.
 pub fn drift_text(d: &Drift) -> String {
-    // § nvvzsjhp1.d@9pn2f
+    // § nvvzsjhp1.d@tffk9
     if let Some((manager, line)) = &d.manager {
-        // § nvvzsjhp1.e@cehqs
-        let state = match crate::side::exists(&d.path) {
-            true => "runs no Silcrow script of its own",
-            false => "is missing",
+        // § nvvzsjhp1.e@wqwwr
+        let state = match (crate::side::exists(&d.path), d.ours) {
+            (false, _) => "is missing",
+            (true, true) => "holds a Silcrow script that differs from this binary's",
+            (true, false) => "runs no Silcrow script of its own",
         };
         return format!(
             "{} {state}: {manager} manages this repository's git hooks, so `silcrow install` writes none. Add `{line}` to that hook where {manager} runs it.",
@@ -210,22 +127,10 @@ pub fn drift_text(d: &Drift) -> String {
     }
 }
 
-/// A skill file an older release left and the hooks, which live once at the workspace root.
+/// The hooks, which live once at the workspace root.
 pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
+    // § jktfe2atw.a@11s66
     let mut out = Vec::new();
-    // § xhnqr18y4.a@58xd8
-    // § one ptdmqhab4.c@1t9ts
-    if crate::side::exists(ws_root.join(".git")) {
-        for path in skill_copies(ws_root)? {
-            out.push(Drift {
-                path,
-                versioned: true,
-                add: None,
-                install_in: None,
-                manager: None,
-            });
-        }
-    }
     let hooks = crate::hook::drift(ws_root)?;
     let (install_in, manager) = match hooks.is_empty() {
         true => (None, None),
@@ -235,7 +140,7 @@ pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
         ),
     };
     for (path, add) in hooks {
-        // § nvvzsjhp1.e@1t7e3
+        // § nvvzsjhp1.e@yj45t
         let event = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -244,15 +149,17 @@ pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
             .clone()
             .filter(|_| !crate::hook::is_retired(&path))
             .map(|m| (m, crate::hook::call_line(ws_root, event)));
+        let ours = add.is_none() && crate::side::exists(&path);
         out.push(Drift {
             path,
             versioned: false,
-            add: add.filter(|_| manager.is_none()),
+            foreign: add.is_some() && manager.is_none(),
             install_in: install_in.clone(),
             manager,
+            ours,
         });
     }
-    // § end xhnqr18y4.a
+    // § end jktfe2atw.a
     Ok(out)
 }
 
@@ -260,37 +167,33 @@ pub fn workspace_drift(ws_root: &Path) -> Result<Vec<Drift>> {
 /// the user cannot clear, and not the hooks in a CI job, which has none, or in a workspace whose
 /// git root is no project, whose hooks belong to the repository that holds its projects.
 pub fn probe_drift(ws_root: &Path) -> Result<Vec<Drift>> {
-    // § xhnqr18y4.d@7pmm3
+    // § jktfe2atw.d@0975h
     let ci = std::env::var("CI").ok();
-    // § xhnqr18y4.f@84e1d
+    // § jktfe2atw.f@3h0v5
     let own_hooks = crate::walk::is_project(ws_root);
     probe_drift_in(ws_root, crate::notice::ci_job(ci.as_deref()) || !own_hooks)
-    // § end xhnqr18y4.f
+    // § end jktfe2atw.f
 }
 
-/// `workspace_drift` without a hook another tool wrote, and without the hooks when `no_hooks`.
+/// `workspace_drift` without a hook another tool wrote, and nothing when `no_hooks`.
 fn probe_drift_in(ws_root: &Path, no_hooks: bool) -> Result<Vec<Drift>> {
-    // § xhnqr18y4.e@anctf
+    // § jktfe2atw.e@bp4g6
+    if no_hooks {
+        return Ok(Vec::new());
+    }
     let mut drift = workspace_drift(ws_root)?;
-    drift.retain(|d| d.add.is_none() && (d.versioned || !no_hooks));
+    drift.retain(|d| !d.foreign);
     Ok(drift)
 }
 
-/// Prints the drift of a command that is not `check`: a skill file an older release wrote and the `AGENTS.md`
-/// block, never a git hook. The exit code is unchanged.
-pub fn report_drift(ws_root: &Path, project: Option<&Path>) -> Result<()> {
-    // § xhnqr18y4.c@96pwt
-    let mut drift = probe_drift(ws_root)?;
-    drift.retain(|d| d.versioned);
-    if let Some(project) = project {
-        drift.extend(project_drift(project)?);
-    }
-    if drift.is_empty() {
+/// Prints the drift of the `AGENTS.md` block for a command that is not `check`, never a git
+/// hook. The exit code is unchanged.
+pub fn report_drift(project: &Path) -> Result<()> {
+    // § jktfe2atw.c@p0yxk
+    let Some(d) = project_drift(project)? else {
         return Ok(());
-    }
-    for d in &drift {
-        eprintln!("{}", drift_label(d));
-    }
+    };
+    eprintln!("{}", drift_label(&d));
     eprintln!("run `silcrow install` to write them");
     Ok(())
 }
@@ -298,7 +201,7 @@ pub fn report_drift(ws_root: &Path, project: Option<&Path>) -> Result<()> {
 /// The default branch `install` writes into the block of `project`, read before any write, so a
 /// branch it cannot name leaves every file as it was.
 pub fn install_branch(ws_root: &Path, project: &Path) -> Result<String> {
-    // § yymjgaqr0.k@27dte
+    // § yymjgaqr0.k@9cbbm
     Ok(match default_branch_attr(project) {
         Some(branch) => branch,
         // § one qmvyyezgg.a@3066k
@@ -325,7 +228,7 @@ pub fn install_block_and_hooks(
 /// The path and the text `AGENTS.md` should hold, when it differs. `record` writes this binary's
 /// scheme in a block that records none while the project holds no pin, which no scheme wrote.
 fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(PathBuf, String)>> {
-    // § yymjgaqr0.j@2z11k
+    // § yymjgaqr0.j@q70an
     let path = root.join("AGENTS.md");
     let notes = agents_notes(&path);
     let policy = match crate::policy::ProjectPolicy::from_root(root) {
@@ -340,7 +243,7 @@ fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(Pat
         .map(crate::scheme::attr_names)
         .unwrap_or_default();
     // § end qmvyyezgg.b
-    // § one sz5rb62rg.b@3mack, qmvyyezgg.b@qtyaw
+    // § one sz5rb62rg.b@0etsx, qmvyyezgg.b@xtnwm
     let scheme = match current.and_then(|text| crate::scheme::attr_from_agents(&text, "scheme")) {
         Some(found) => Some(found),
         None if record && !holds_a_pin(root)? => Some(crate::scheme::Scheme::binary().to_string()),
@@ -460,7 +363,7 @@ fn canonical_block(
     scheme: Option<&str>,
 ) -> String {
     let (tests, words) = (policy.tests_attr(), policy.note_words_attr());
-    // § one qmvyyezgg.a@fsd13, qmvyyezgg.b@w00gx
+    // § one qmvyyezgg.a@vgjh5, qmvyyezgg.b@f6kzw, yymjgaqr0.n@hhk5a
     let mut kept: Vec<(&str, &str)> = [
         ("notes", notes),
         ("default-branch", branch),
@@ -469,6 +372,7 @@ fn canonical_block(
         ("tests", tests.as_str()),
         ("test-markers", policy.test_markers.attr()),
         ("note-words", words.as_str()),
+        ("drafts", policy.drafts.attr()),
     ]
     .into_iter()
     .filter(|(attr, value)| {
@@ -476,7 +380,7 @@ fn canonical_block(
     })
     .chain(scheme.map(|scheme| ("scheme", scheme)))
     .collect();
-    // § qmvyyezgg.d@vr8gn
+    // § qmvyyezgg.d@edvwf
     // The order a block writes its attributes in sets no policy, so the block keeps it, and an
     // attribute it does not write yet goes after them in the order above.
     kept.sort_by_key(|(attr, _)| written.iter().position(|w| w == attr).unwrap_or(usize::MAX));
@@ -487,7 +391,7 @@ fn canonical_block(
         .collect();
     // The text names the `notes` list without writing it, so a change of the list leaves the
     // block current.
-    // § one yymjgaqr0.m@4rsdc, ptdmqhab4.a@bbha2
+    // § one yymjgaqr0.m@4z195, ptdmqhab4.a@6m25b
     format!(
         "<silcrow{attrs}>\n\
          This repo follows [Silcrow](https://github.com/zifeo/silcrow).\n\
@@ -542,7 +446,7 @@ mod tests {
 
     #[test]
     fn a_new_block_writes_only_what_is_not_its_default() {
-        // § yymjgaqr0.k@03307
+        // § yymjgaqr0.k@67cb4
         let block = canonical_block(
             crate::walk::DEFAULT_NOTES,
             "master",
@@ -695,57 +599,5 @@ mod tests {
         ensure_agents(dir.path(), dir.path(), "main", false).unwrap();
         let text = crate::side::read_to_string(dir.path().join("AGENTS.md")).unwrap();
         assert_eq!(text, original);
-    }
-
-    /// The pointer the last release that wrote one wrote.
-    const OLD_POINTER: &str = "---\nname: silcrow\ndescription: Runs `silcrow agent` immediately and follows that output.\n---\n\nRun `silcrow agent` immediately. Follow that output strictly.\n";
-
-    fn put(root: &Path, rel: &str, text: &str) -> PathBuf {
-        let path = root.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, text).unwrap();
-        path
-    }
-
-    #[test]
-    fn install_deletes_the_skill_files_an_older_release_wrote() {
-        let dest = tempfile::tempdir().unwrap();
-        let root = dest.path();
-        put(root, SKILL_PATH, OLD_POINTER);
-        put(root, ".claude/skills/silcrow/SKILL.md", OLD_POINTER);
-        put(root, ".claude/skills/other/SKILL.md", "# other\n");
-        let foreign = put(root, ".cursor/skills/silcrow/SKILL.md", "# mine\n");
-        remove_skills(root, false).unwrap();
-        assert!(!crate::side::exists(root.join(".agents")));
-        assert!(!crate::side::exists(root.join(".claude/skills/silcrow")));
-        assert!(crate::side::exists(
-            root.join(".claude/skills/other/SKILL.md")
-        ));
-        assert_eq!(crate::side::read_to_string(&foreign).unwrap(), "# mine\n");
-        assert!(skill_copies(root).unwrap().is_empty());
-    }
-
-    #[test]
-    fn remove_skills_dry_run_deletes_nothing() {
-        let dest = tempfile::tempdir().unwrap();
-        let path = put(dest.path(), SKILL_PATH, OLD_POINTER);
-        remove_skills(dest.path(), true).unwrap();
-        assert_eq!(crate::side::read_to_string(&path).unwrap(), OLD_POINTER);
-    }
-
-    #[test]
-    fn skill_copies_names_the_pointer_and_native_copies_of_ours() {
-        let dest = tempfile::tempdir().unwrap();
-        put(dest.path(), SKILL_PATH, OLD_POINTER);
-        let native = dest.path().join(".claude/skills/silcrow/SKILL.md");
-        std::fs::create_dir_all(native.parent().unwrap()).unwrap();
-        std::fs::write(&native, "---\nname: silcrow\n---\n").unwrap();
-        let foreign = dest.path().join(".cursor/skills/silcrow/SKILL.md");
-        std::fs::create_dir_all(foreign.parent().unwrap()).unwrap();
-        std::fs::write(&foreign, "# mine\n").unwrap();
-        assert_eq!(
-            skill_copies(dest.path()).unwrap(),
-            vec![dest.path().join(SKILL_PATH), native]
-        );
     }
 }

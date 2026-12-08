@@ -221,7 +221,7 @@ lang! {
     language: tree_sitter_bash::LANGUAGE
 }
 
-// § k6rfj5k37.g@khw8c
+// § k6rfj5k37.g@6ny0j
 lang! {
     YAML,
     id: "yaml",
@@ -329,6 +329,60 @@ lang! {
     language: kcl::LANGUAGE
 }
 
+lang! {
+    LUA,
+    id: "lua",
+    exts: ["lua"],
+    skip: ["comment"],
+    span: ["function_declaration", "function_definition", "block"],
+    // § one k6rfj5k37.d@h1y74
+    scoping: Scoping::Free,
+    language: tree_sitter_lua::LANGUAGE
+}
+
+lang! {
+    PROTOBUF,
+    id: "protobuf",
+    exts: ["proto"],
+    skip: ["comment"],
+    span: ["source_file", "message", "enum", "oneof", "service", "extend"],
+    scoping: Scoping::Free,
+    language: tree_sitter_proto::LANGUAGE
+}
+
+/// The WIT grammar vendored under `vendor/tree-sitter-wit`, which `build.rs` compiles, exposed as
+/// its upstream binding exposes it.
+mod wit {
+    use tree_sitter_language::LanguageFn;
+
+    extern "C" {
+        fn tree_sitter_wit() -> *const ();
+    }
+
+    pub const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_wit) };
+}
+
+lang! {
+    WIT,
+    id: "wit",
+    exts: ["wit"],
+    // § one k6rfj5k37.aa@487dv
+    skip: ["line_comment", "block_comment"],
+    span: [
+        "source_file",
+        "nested_package_definition",
+        "interface_item",
+        "world_item",
+        "resource_item",
+        "record_item",
+        "variant_items",
+        "enum_items",
+        "flags_items"
+    ],
+    scoping: Scoping::Free,
+    language: wit::LANGUAGE
+}
+
 // A Helm template reads as YAML, its own entry so the parse blanks its actions. It stays out
 // of `PINNED`, which lists its extensions under YAML.
 lang! {
@@ -371,7 +425,7 @@ lang! {
 // § end xs2e8kj86.i
 
 pub static PINNED: &[&LangSpec] = &[
-    // § d1bc2zca5.f@sfxr7
+    // § d1bc2zca5.f@6tqz5
     &RUST,
     &PYTHON,
     &JAVASCRIPT,
@@ -389,6 +443,9 @@ pub static PINNED: &[&LangSpec] = &[
     &TOML,
     &INI,
     &KCL,
+    &LUA,
+    &PROTOBUF,
+    &WIT,
     &MARKDOWN,
 ];
 
@@ -405,7 +462,7 @@ pub fn lang_for_path(path: &Path) -> Option<&'static LangSpec> {
         return Some(lang);
     }
     let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
-    // § k6rfj5k37.h@cgmm9
+    // § k6rfj5k37.h@gn5e2
     let templates = path
         .parent()
         .is_some_and(|dir| dir.components().any(|c| c.as_os_str() == "templates"));
@@ -694,7 +751,7 @@ fn shape_with(
     // § jncrstyg1.f@0vzj5
     // Bash has no type syntax, and its variables are dynamically scoped, so a rename
     // reaches every callee: no leaf of a Bash span is a local name.
-    // § k6rfj5k37.d@m28ew
+    // § k6rfj5k37.d@rpk47
     let mode = if lang.id == "bash" {
         WalkMode::Complete
     } else if callee {
@@ -1477,13 +1534,14 @@ pub fn code_above(
     marker_line: usize,
     cut: &[(usize, usize)],
 ) -> usize {
-    // § rr512n5e2.p@qb8jg
+    // § rr512n5e2.p@es24t
     let line = source.lines().nth(marker_line - 1).unwrap_or_default();
     if crate::marker::is_one(line)
         || line.trim_start().starts_with("{/*")
         || spans_below(lang)
         || lang.id == "markdown"
         || macro_entry(lang, source, tree, marker_line).is_some()
+        || file_item(lang, source, tree, marker_line).is_some()
         || span_node(lang, source, tree, marker_line).is_none()
     {
         return 0;
@@ -1539,7 +1597,7 @@ pub fn construct_below(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, Option<usize>)> {
-    // § rr512n5e2.e@tgbrt
+    // § rr512n5e2.e@wqnxw
     let comment = node_on_line(lang, source, tree, marker_line)?;
     let mut next = comment.next_named_sibling();
     while let Some(n) = next.filter(|n| (lang.skip_kind)(n.kind())) {
@@ -1632,10 +1690,38 @@ fn span_range(
     if lang.id == "markdown" {
         return markdown_section(source, tree, marker_line);
     }
+    if let Some(item) = file_item(lang, source, tree, marker_line) {
+        return Some(item);
+    }
     match span_node(lang, source, tree, marker_line) {
         Some(span) => Some((span.start_byte(), span.end_byte())),
         None => top_function(lang, source, tree, marker_line),
     }
+}
+
+/// In protobuf and WIT, whose file is a grouping construct, the top-level item right below a
+/// marker the file alone holds: a message, an enum, a service, an `extend`, an interface, a
+/// world or a nested package, as a `§ one` marker reads it.
+fn file_item(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    marker_line: usize,
+) -> Option<(usize, usize)> {
+    // § rr512n5e2.la@gstbd
+    let items: &[&str] = match lang.id {
+        "protobuf" => &["message", "enum", "service", "extend"],
+        "wit" => &["interface_item", "world_item", "nested_package_definition"],
+        _ => return None,
+    };
+    span_node(lang, source, tree, marker_line).filter(|n| n.parent().is_none())?;
+    let (start, end) = one_span(lang, source, tree, marker_line)?;
+    let root = tree.root_node();
+    let mut cursor = root.walk();
+    let item = root
+        .named_children(&mut cursor)
+        .find(|n| (n.start_byte(), n.end_byte()) == (start, end))?;
+    items.contains(&item.kind()).then_some((start, end))
 }
 
 /// The entry of a Rust macro below the marker on 1-based `marker_line`, when the token tree of
@@ -1846,7 +1932,7 @@ fn top_function(
 /// a statement of a body, a field, an argument, a match arm or case clause, an enum variant,
 /// an object or dict entry, a class member, an element of a document.
 fn holds_members(lang: &LangSpec, kind: &str) -> bool {
-    // § rr512n5e2.i@cbcsa
+    // § rr512n5e2.i@d05qy
     match lang.id {
         "rust" => matches!(
             kind,
@@ -1896,6 +1982,12 @@ fn holds_members(lang: &LangSpec, kind: &str) -> bool {
         "toml" => matches!(kind, "document" | "table" | "table_array_element"),
         "ini" => matches!(kind, "document" | "section"),
         "kcl" => matches!(kind, "module" | "block" | "check_stmt" | "config_entries"),
+        "lua" => matches!(kind, "chunk" | "block" | "arguments" | "table_constructor"),
+        "protobuf" => matches!(
+            kind,
+            "source_file" | "message_body" | "enum_body" | "oneof" | "service" | "extend" | "rpc"
+        ),
+        "wit" => matches!(kind, "source_file" | "body" | "nested_package_definition"),
         "bash" => matches!(
             kind,
             "program" | "compound_statement" | "do_group" | "case_statement"
@@ -1915,7 +2007,7 @@ fn one_span(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.h@4kgtq
+    // § rr512n5e2.h@krgb7
     let at = line_to_byte(source, marker_line)?;
     let at = at + (source[at..].len() - source[at..].trim_start().len());
     let mut comment = tree.root_node().descendant_for_byte_range(at, at + 1)?;
@@ -1963,22 +2055,31 @@ fn one_span(
                 .is_ok_and(|t| t.trim().is_empty())
     };
     // § end rr512n5e2.k
-    while let Some(n) =
-        next.filter(|n| (lang.skip_kind)(n.kind()) || is_comment(*n) || blank_text(*n))
-    {
-        if n.kind() == "attribute_item" {
+    // A WIT gate or external id is a sibling of the item it annotates.
+    let annotation = |n: Node<'_>| {
+        n.kind() == "attribute_item"
+            || (lang.id == "wit"
+                && matches!(
+                    n.kind(),
+                    "since_gate" | "unstable_gate" | "deprecated_gate" | "external_id"
+                ))
+    };
+    while let Some(n) = next.filter(|n| {
+        (lang.skip_kind)(n.kind()) || is_comment(*n) || blank_text(*n) || annotation(*n)
+    }) {
+        if annotation(n) {
             first.get_or_insert(n.start_byte());
         }
         next = n.next_named_sibling();
     }
     let mut node = next?;
     let mut parent = comment.parent()?;
-    // Tree-sitter Python hangs the comments that open a body beside it, HCL those above the
-    // first item of a file beside the body that holds it, and KCL those above the first entry
-    // of a config literal beside its entries.
+    // Tree-sitter Python and Lua hang the comments that open a body beside it, HCL those above
+    // the first item of a file beside the body that holds it, and KCL those above the first
+    // entry of a config literal beside its entries.
     if matches!(
         (lang.id, node.kind()),
-        ("python" | "kcl", "block") | ("hcl", "body") | ("kcl", "config_entries")
+        ("python" | "kcl" | "lua", "block") | ("hcl", "body") | ("kcl", "config_entries")
     ) && first.is_none()
     {
         parent = node;
@@ -1987,7 +2088,7 @@ fn one_span(
     let ends_construct = match lang.id {
         "markdown" => matches!(node.kind(), "section" | "atx_heading" | "setext_heading"),
         "html" => node.kind() == "end_tag",
-        // § rr512n5e2.k@8ad0h
+        // § rr512n5e2.k@q4h90
         "tsx" | "javascript" if parent.kind() == "jsx_element" => !matches!(
             node.kind(),
             "jsx_element" | "jsx_self_closing_element" | "jsx_expression"
@@ -1999,7 +2100,7 @@ fn one_span(
         return None;
     }
     let mut end = node.end_byte();
-    // § one rr512n5e2.ia@134gk
+    // § one rr512n5e2.ia@b4853
     // The first check expression of a KCL `check:` block and its message are two children.
     if lang.id == "kcl" && parent.kind() == "check_stmt" {
         let message = node.next_named_sibling().filter(|m| {
@@ -2503,7 +2604,7 @@ fn span_node<'a>(
     tree: &'a Tree,
     marker_line: usize,
 ) -> Option<Node<'a>> {
-    // § d1bc2zca5.f@s4z43
+    // § d1bc2zca5.f@pe032
     let mut node = node_on_line(lang, source, tree, marker_line)?;
     if let Some(block) = python_leading_block(lang, node) {
         return Some(block);
@@ -2516,11 +2617,11 @@ fn span_node<'a>(
     }
 }
 
-/// Tree-sitter Python hangs the comments that open a body on the statement that owns the
-/// body, before its `block`. A marker there sits inside that body, so its construct is the
+/// Tree-sitter Python and Lua hang the comments that open a body on the statement that owns
+/// the body, before its `block`. A marker there sits inside that body, so its construct is the
 /// block, as it is for a marker further down the same body.
 fn python_leading_block<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
-    if lang.id != "python" || node.kind() != "comment" {
+    if !matches!(lang.id, "python" | "lua") || node.kind() != "comment" {
         return None;
     }
     let mut next = node.next_sibling();
@@ -2639,8 +2740,8 @@ fn keeps_type(parent: &str, field: &str) -> bool {
 /// trait dispatch, so a Rust shape keeps every type and drops only its lifetimes. Python
 /// libraries read annotations at run time, so a Python shape keeps them too.
 fn erases_types(lang: &LangSpec) -> bool {
-    // § k6rfj5k37.b@dnpet
-    !matches!(lang.id, "rust" | "python" | "kcl")
+    // § k6rfj5k37.b@pn7xf
+    !matches!(lang.id, "rust" | "python" | "kcl" | "protobuf" | "wit")
 }
 
 struct Walk<'a> {
@@ -2668,7 +2769,7 @@ type Step<'a> = (Node<'a>, Option<&'a str>);
 const CLOSE: &str = ".";
 
 fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
-    // § k6rfj5k37.a@1c62y
+    // § k6rfj5k37.a@s7m6p
     if node.end_byte() <= walk.start || node.start_byte() >= walk.end {
         return;
     }
@@ -3339,8 +3440,11 @@ fn literal_effect(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<bool>
             kind,
             "double_quote_scalar" | "single_quote_scalar" | "block_scalar"
         ),
-        "cedar" | "prisma" | "jsonc" | "toml" => kind == "string",
-        // § one k6rfj5k37.i@8nktr
+        "cedar" | "prisma" | "jsonc" | "toml" | "lua" => kind == "string",
+        // The keyword of the `string` type is a token of the same kind.
+        "protobuf" => kind == "string" && node.is_named(),
+        "wit" => kind == "string_literal",
+        // § one k6rfj5k37.i@121zz
         "ini" => kind == "setting_value",
         "dockerfile" => matches!(
             kind,
@@ -4272,9 +4376,10 @@ fn is_trailing_separator(
     before: &[Step<'_>],
     rest: &[Step<'_>],
 ) -> bool {
-    // § k6rfj5k37.a@dx46r
+    // § k6rfj5k37.a@jtp8p
     let node = rest[0].0;
-    if node.is_named() || node.kind() != "," {
+    let lua_field = lang.id == "lua" && node.kind() == ";" && parent.kind() == "table_constructor";
+    if node.is_named() || !(node.kind() == "," || lua_field) {
         return false;
     }
     let token = |n: &&Step<'_>| !(lang.skip_kind)(n.0.kind());
@@ -4472,6 +4577,7 @@ fn is_function_kind(lang: &LangSpec, kind: &str) -> bool {
                 | "arrow_function"
         ),
         "bash" => kind == "function_definition",
+        "lua" => matches!(kind, "function_declaration" | "function_definition"),
         _ => false,
     }
 }
@@ -4518,7 +4624,7 @@ fn is_kept_attribute(source: &str, node: Node<'_>) -> bool {
 /// the bases and decorators of a class, the generics, trait and type of a Rust `impl`, the
 /// supertraits of a trait, and the selector or prelude of a CSS rule.
 fn is_header_kind(lang: &LangSpec, kind: &str) -> bool {
-    // § kv22y3ap6.b@1eadf
+    // § kv22y3ap6.b@wxt3z
     match lang.id {
         "rust" => matches!(kind, "impl_item" | "trait_item"),
         "python" => kind == "class_definition",
@@ -4548,11 +4654,12 @@ fn body_of<'a>(node: Node<'a>) -> Option<Node<'a>> {
 /// method of an object literal is none: a span in one reads the call that receives it as code
 /// of the function around.
 fn is_unit(lang: &LangSpec, node: Node<'_>) -> bool {
-    // § kv22y3ap6.b@x6thg
+    // § kv22y3ap6.b@dd4xe
     let member = || node.parent().is_some_and(|p| p.kind() == "class_body");
     match (lang.id, node.kind()) {
         ("rust", kind) => kind == "function_item",
         ("python" | "bash", kind) => kind == "function_definition",
+        ("lua", kind) => kind == "function_declaration",
         ("javascript" | "typescript" | "tsx", kind) => match kind {
             "function_declaration" | "generator_function_declaration" => true,
             "method_definition" | "public_field_definition" | "field_definition" => member(),
@@ -4563,7 +4670,7 @@ fn is_unit(lang: &LangSpec, node: Node<'_>) -> bool {
 }
 
 fn is_loop_kind(lang: &LangSpec, kind: &str) -> bool {
-    // § kv22y3ap6.c@b1s5x
+    // § kv22y3ap6.c@n2vwc
     match lang.id {
         "rust" => matches!(
             kind,
@@ -4577,6 +4684,10 @@ fn is_loop_kind(lang: &LangSpec, kind: &str) -> bool {
         "bash" => matches!(
             kind,
             "for_statement" | "c_style_for_statement" | "while_statement"
+        ),
+        "lua" => matches!(
+            kind,
+            "for_statement" | "while_statement" | "repeat_statement"
         ),
         _ => false,
     }
@@ -4608,8 +4719,13 @@ fn name_and_visibility(node: Node<'_>) -> Vec<(usize, usize)> {
     let visibility = node
         .children(&mut cursor)
         .filter(|c| matches!(c.kind(), "visibility_modifier" | "accessibility_modifier"));
-    node.child_by_field_name("name")
-        .into_iter()
+    // A Lua name `t.f` or `t:f` keeps its table and separator: `:` declares an implicit `self`.
+    let name = node.child_by_field_name("name").map(|n| match n.kind() {
+        "dot_index_expression" => n.child_by_field_name("field").unwrap_or(n),
+        "method_index_expression" => n.child_by_field_name("method").unwrap_or(n),
+        _ => n,
+    });
+    name.into_iter()
         .chain(visibility)
         .map(|n| (n.start_byte(), n.end_byte()))
         .collect()
@@ -4695,10 +4811,10 @@ struct Around {
 /// no function around, the top-level statement around the span stands for it. The names and the
 /// visibility of the function and of the headers are punched out.
 fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usize)) -> Around {
-    // § kv22y3ap6.b@9djmv
+    // § kv22y3ap6.b@pxjyd
     if !matches!(
         lang.id,
-        "rust" | "python" | "javascript" | "typescript" | "tsx" | "bash" | "css" | "kcl"
+        "rust" | "python" | "javascript" | "typescript" | "tsx" | "bash" | "css" | "kcl" | "lua"
     ) {
         return Around::default();
     }
@@ -4712,7 +4828,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
     let top_level = |n: &&Node<'_>| n.parent().is_some_and(|p| p.id() == root.id());
     // The outermost unit: a nested function reads the locals of every function around it.
     let function = chain.iter().rposition(|n| is_unit(lang, *n));
-    // § kv22y3ap6.c@pr62a
+    // § kv22y3ap6.c@6xarn
     let top = chain.iter().position(|n| top_level(&n));
     let receiver = match function {
         Some(_) => None,
@@ -4755,17 +4871,20 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
         punch.sort_unstable();
         out.before.push((from, start, punch));
     }
-    // § pyw49tg9j.c@wrefn
+    // § kv22y3ap6.c@7mwy6
     // The call that receives a closure the span sits in reads whole, its arguments after the
     // closure included: a dependency array or a delay decides when the span runs.
     let closure = chain[..at].iter().position(|n| {
         is_function_kind(lang, n.kind()) || matches!(n.kind(), "async_block" | "gen_block")
     });
+    // A Lua call is a statement of its own, so the top-level statement may be the call.
+    let lua = lang.id == "lua";
     let receiving = closure
         .into_iter()
-        .flat_map(|c| &chain[c + 1..at])
+        .flat_map(|c| &chain[c + 1..at + usize::from(lua)])
         .filter(|n| {
             is_call_kind(n.kind())
+                || (lua && n.kind() == "function_call")
                 || matches!(n.kind(), "jsx_opening_element" | "jsx_self_closing_element")
         });
     let looping = chain[..=at].iter().filter(|n| is_loop_kind(lang, n.kind()));
@@ -4778,7 +4897,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
     if let Some(to) = to.filter(|&to| to > end) {
         out.after.push((end, to, Vec::new()));
     }
-    // § end pyw49tg9j.c
+    // § end kv22y3ap6.c
     out
 }
 
@@ -4786,7 +4905,7 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
 /// innermost, of the call that receives the outermost closure among them as an argument, or of
 /// the object entry that holds it.
 fn callback_receiver(lang: &LangSpec, chain: &[Node<'_>]) -> Option<usize> {
-    // § kv22y3ap6.ca@e9rxy
+    // § kv22y3ap6.ca@sfs4c
     if !matches!(lang.id, "javascript" | "typescript" | "tsx") {
         return None;
     }
@@ -4880,7 +4999,7 @@ fn code_leaves(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> Vec<(u
 /// end of its last. A Python block starts at its first statement and ends with its last, so a
 /// stretch whose marker or `end` line stands at the edge of a block is placed by its code.
 fn code_extent(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> (usize, usize) {
-    // § kv22y3ap6.b@7tjvk
+    // § kv22y3ap6.b@hcw86
     let leaves = code_leaves(lang, tree, start, end);
     match (leaves.first(), leaves.last()) {
         (Some(&(s, _)), Some(&(_, e))) => (s, e),
@@ -4967,7 +5086,7 @@ fn governing_attributes<'a>(
     start: usize,
     end: usize,
 ) -> Vec<Node<'a>> {
-    // § k6rfj5k37.b@a2jfa
+    // § k6rfj5k37.b@fpw8e
     if lang.id != "rust" {
         return Vec::new();
     }
@@ -5123,7 +5242,7 @@ fn local_numbers(
     ranges: &[Range<'_>],
     binders: &[Range<'_>],
 ) -> HashMap<usize, String> {
-    // § k6rfj5k37.d@t3784
+    // § k6rfj5k37.d@whcnt
     let extent = Extent { ranges };
     // A span nested in the extent is cut out of what it writes, but the locals it binds are
     // still numbered in place, so a read of one in the extent survives a rename and a rebind
@@ -5386,7 +5505,7 @@ pub fn uses_after(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<usize> {
-    // § b97mwqfe3.b@f172g
+    // § b97mwqfe3.b@94y5k
     let Some((from, to)) = prefix(lang, source, tree, (start, end)).unit else {
         return Vec::new();
     };
@@ -5486,7 +5605,7 @@ pub fn result_callers(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<usize> {
-    // § b97mwqfe3@sbr4h
+    // § b97mwqfe3@my1c9
     let (code_start, code_end) = code_extent(lang, tree, start, end);
     let root = tree.root_node();
     let Some(function) =
@@ -5550,10 +5669,25 @@ pub fn result_callers(
         if node.id() == function.id() {
             continue;
         }
-        let called = called_node(source, node).filter(|(n, reach)| {
-            (*reach != Reach::Free) == member && n.utf8_text(source.as_bytes()).ok() == Some(name)
-        });
-        if is_call_kind(node.kind()) && called.is_some() {
+        let calls = match lang.id {
+            // A Lua function is named by its path, `M.f` or `M:f`, which a call spells whole, and
+            // `M:f()` calls `M.f` with `M` as `self`.
+            "lua" => {
+                node.kind() == "function_call"
+                    && node
+                        .child_by_field_name("name")
+                        .and_then(|callee| callee.utf8_text(source.as_bytes()).ok())
+                        .is_some_and(|callee| callee.replace(':', ".") == name.replace(':', "."))
+            }
+            _ => {
+                is_reviewed_call(node.kind())
+                    && called_node(source, node).is_some_and(|(n, reach)| {
+                        (reach != Reach::Free) == member
+                            && n.utf8_text(source.as_bytes()).ok() == Some(name)
+                    })
+            }
+        };
+        if calls {
             out.push(node.start_byte());
         }
         let mut cursor = node.walk();
@@ -5561,6 +5695,12 @@ pub fn result_callers(
     }
     out.sort_unstable();
     out
+}
+
+/// Whether the review reads a node of `kind` as a call. A Lua `function_call` is one, though
+/// `is_call_kind` leaves it out, since a pin reads a Lua call as its tokens.
+fn is_reviewed_call(kind: &str) -> bool {
+    is_call_kind(kind) || kind == "function_call"
 }
 
 /// How a call reaches the function it names.
@@ -5578,9 +5718,14 @@ pub enum Reach {
 /// The last name of the function a call calls, `f` of `f()`, `m.f()` and `a::f()`, when it is a
 /// plain name, and how the call reaches it.
 fn called_node<'t>(source: &str, call: Node<'t>) -> Option<(Node<'t>, Reach)> {
-    let callee = call.child_by_field_name("function")?;
+    let callee = match call.kind() {
+        "function_call" => call.child_by_field_name("name")?,
+        _ => call.child_by_field_name("function")?,
+    };
     let (name, reach) = match callee.kind() {
         "field_expression" => (callee.child_by_field_name("field")?, Reach::Method),
+        "dot_index_expression" => (callee.child_by_field_name("field")?, Reach::Method),
+        "method_index_expression" => (callee.child_by_field_name("method")?, Reach::Method),
         "member_expression" => (callee.child_by_field_name("property")?, Reach::Method),
         "attribute" => (callee.child_by_field_name("attribute")?, Reach::Method),
         "scoped_identifier" => {
@@ -5628,7 +5773,7 @@ pub fn span_calls(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<(String, usize, Reach)> {
-    // § b97mwqfe3@7tz9j
+    // § b97mwqfe3@2eq25
     let held = |n: Node<'_>| {
         n.start_byte() >= start
             && n.end_byte() <= end
@@ -5642,7 +5787,7 @@ pub fn span_calls(
         if node.end_byte() <= start || node.start_byte() >= end {
             continue;
         }
-        if held(node) && is_call_kind(node.kind()) {
+        if held(node) && is_reviewed_call(node.kind()) {
             if let Some((name, reach)) = called_node(source, node) {
                 if let Ok(text) = name.utf8_text(source.as_bytes()) {
                     out.push((text.to_string(), name.start_byte(), reach));
@@ -5729,7 +5874,7 @@ fn query_locals<'a>(
             "local.scope" => {
                 scopes.insert(capture.node.id());
             }
-            // § one pyw49tg9j.a@st5v3
+            // § one pyw49tg9j.a@vpqbd
             "local.definition"
                 if !defs.iter().any(|d| d.id() == capture.node.id()) && !in_type(capture.node) =>
             {
@@ -6031,7 +6176,7 @@ fn python_locals<'a>(
                     .iter()
                     .position(|p| p.kind() == "positional_separator");
                 for (at, param) in params.into_iter().enumerate() {
-                    // § k6rfj5k37.d@me4de
+                    // § k6rfj5k37.d@gzmaq
                     // A caller may bind a parameter by its name, so the name is part of the
                     // signature: only one before `/`, or a `*args` or `**kwargs`, is numbered.
                     let splat = |n: Node<'_>| {
@@ -6630,6 +6775,37 @@ mod placement_reads {
         assert_eq!(lines(source, &callers), [6]);
         let kept = span_of(source, "const cap", "= 5;");
         assert!(result_callers(lang, source, &tree, kept, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_lua_span_that_returns_names_the_calls_of_its_function_in_its_file() {
+        let lang = lang_for_path(Path::new("a.lua")).unwrap();
+        let source = "local function limit(a)\n  local cap = 5\n  return math.min(a, cap)\nend\nlocal function pay(a)\n  return limit(a) + 1\nend\nprint(limit(2))\n";
+        let tree = parse_source(lang, source).unwrap();
+        let span = span_of(source, "return math", "cap)");
+        let callers = result_callers(lang, source, &tree, span, &[]);
+        assert_eq!(lines(source, &callers), [6, 8]);
+        let kept = span_of(source, "local cap", "= 5");
+        assert!(result_callers(lang, source, &tree, kept, &[]).is_empty());
+        let names: Vec<(String, Reach)> = span_calls(source, &tree, span, &[])
+            .into_iter()
+            .map(|(name, _, reach)| (name, reach))
+            .collect();
+        assert_eq!(names, [("min".to_string(), Reach::Method)]);
+    }
+
+    #[test]
+    fn a_lua_span_in_a_module_function_names_its_callers_by_the_module_path() {
+        let lang = lang_for_path(Path::new("a.lua")).unwrap();
+        for (sep, call) in [(".", "M.f()"), (":", "M:f()")] {
+            let source = format!(
+                "local M = {{}}\nfunction M{sep}f()\n  return 1\nend\nprint({call})\nprint(f())\n"
+            );
+            let tree = parse_source(lang, &source).unwrap();
+            let span = span_of(&source, "return 1", "return 1");
+            let callers = result_callers(lang, &source, &tree, span, &[]);
+            assert_eq!(lines(&source, &callers), [5], "{source}");
+        }
     }
 
     #[test]

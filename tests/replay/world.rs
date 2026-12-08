@@ -17,7 +17,7 @@ const LETTERS: [&str; 3] = ["a", "aa", "b"];
 const SLOTS: [&str; 3] = ["p1", "p2", "c1"];
 const WORDS: [&str; 3] = ["zero", "one", "two"];
 const LEGACY: i64 = 9;
-/// The sentence any law may take, so two laws can mint one id (silcrow.qnt, SHARED).
+/// The sentence any law may take, so two laws can mint one id (silcrowCore.qnt, SHARED).
 const SHARED: i64 = 8;
 /// What `accept` and `fix --remint` answer for a struck law reworded as it was struck.
 const STRUCK_MOVED: &str = "its sentence no longer hashes its id";
@@ -41,7 +41,7 @@ fn sentence(n: i64, ver: i64) -> String {
 }
 
 /// The law an id resolves to: the first that carries it, else the first that keeps it as an
-/// alias anchor (silcrow.qnt, `holder`).
+/// alias anchor (silcrowCore.qnt, `holder`).
 fn holder(t: &Tree, id: i64) -> Option<i64> {
     t.laws
         .iter()
@@ -272,6 +272,9 @@ pub struct World {
     home: PathBuf,
     ids: Ids,
     at: String,
+    /// The commits the world made. Each names its own in its message: two branches that commit
+    /// one tree on one parent would otherwise make one commit, which the model holds as two.
+    commits: std::cell::Cell<usize>,
 }
 
 impl World {
@@ -293,6 +296,7 @@ impl World {
             home,
             ids: Ids::default(),
             at: "main".into(),
+            commits: std::cell::Cell::new(0),
         })
     }
 
@@ -310,6 +314,9 @@ impl World {
             .env("GIT_CONFIG_GLOBAL", self.home.join("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("LC_ALL", "C")
+            // One date for every commit, so no run depends on which commits share a second.
+            .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
+            .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
             .envs(env.iter().copied())
             .output()
             .map_err(|e| format!("{program}: {e}"))?;
@@ -364,7 +371,9 @@ impl World {
     fn commit(&self) -> Res<()> {
         self.git(&["add", "-A"])?;
         if !self.run("git", &["diff", "--cached", "--quiet"])?.0 {
-            self.git(&["commit", "-q", "--no-verify", "-m", "step"])?;
+            self.commits.set(self.commits.get() + 1);
+            let message = format!("step {}", self.commits.get());
+            self.git(&["commit", "-q", "--no-verify", "-m", &message])?;
         }
         Ok(())
     }
@@ -994,4 +1003,24 @@ fn read(path: &Path) -> Res<Option<String>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
+}
+
+#[test]
+fn two_branches_that_commit_one_tree_on_one_parent_make_two_commits() {
+    let mut w = World::new().unwrap();
+    w.git(&["init", "-q", "-b", "main", "--template="]).unwrap();
+    let file = BTreeMap::from([("a.md".to_string(), Some("one\n".to_string()))]);
+    w.write(&file).unwrap();
+    w.commit().unwrap();
+    w.git(&["branch", "w"]).unwrap();
+    let edit = BTreeMap::from([("a.md".to_string(), Some("two\n".to_string()))]);
+    for b in ["main", "w"] {
+        w.checkout(b).unwrap();
+        w.write(&edit).unwrap();
+        w.commit().unwrap();
+    }
+    assert_ne!(
+        w.git(&["rev-parse", "main"]).unwrap(),
+        w.git(&["rev-parse", "w"]).unwrap()
+    );
 }
