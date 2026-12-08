@@ -48,11 +48,11 @@ Asked by the owner on 2026-09-02: simulate a write without breaking the reposito
 
 ## Repairing the harness
 
-The probe reports a hook or an `AGENTS.md` block that differs from this binary, or a skill file an older release wrote, and never writes it ([xhnqr18y4](git.md#xhnqr18y4)). Only `silcrow install` writes the block and the hooks and deletes such a skill file, and it obeys the effective mode like every writing verb.
+The probe reports a hook or an `AGENTS.md` block that differs from this binary, and never writes it ([jktfe2atw](git.md#jktfe2atw)). Only `silcrow install` writes the block and the hooks, and it obeys the effective mode like every writing verb.
 
 ## Silcrow's own repository
 
-A `silcrow` on the PATH is a release, older than the tree being changed, so in this repository it would answer with stale rules and a stale hashing scheme. No repository holds a skill file ([ptdmqhab4](harness.md#ptdmqhab4)), so only what the binary prints and the hook scripts differ.
+A `silcrow` on the PATH is a release, older than the tree being changed, so in this repository it would answer with stale rules and a stale hashing scheme. `install` writes no skill file, and nothing reads one an older release left ([ptdmqhab4](harness.md#ptdmqhab4)), so only what the binary prints and the hook scripts differ.
 
 **§ <a id="vz45j4qce">vz45j4qce</a> In the Silcrow repository, the skill text and the hook scripts run Silcrow as `cargo run -q --`, never as a `silcrow` on the PATH.**
 

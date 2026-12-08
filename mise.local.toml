@@ -1,0 +1,3 @@
+# This working copy runs its own `cargo install --path .` build, never a released silcrow.
+[settings]
+disable_tools = ["github:zifeo/silcrow"]

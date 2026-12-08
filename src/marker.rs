@@ -377,6 +377,16 @@ impl MarkerAddr {
             None => local,
         }
     }
+
+    /// The placeholder of an address of the project this one names, for a command that accepts
+    /// it with others: qualified as the address is, so it runs in the project that marks it.
+    pub fn placeholder(&self) -> String {
+        // § z0xqn70bp.i@jyf43
+        match &self.project {
+            Some(project) => format!("{project}:<address>"),
+            None => "<address>".to_string(),
+        }
+    }
 }
 
 /// The comment that opens a marker in a file of this extension, and what closes it. `None` for a
@@ -391,7 +401,7 @@ pub fn wrapper_for(path: &std::path::Path) -> Option<(&'static str, &'static str
     Some(match path.extension()?.to_str()? {
         "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "go" | "c" | "h" | "cc" | "cpp"
         | "hpp" | "java" | "kt" | "swift" | "cs" | "scala" | "dart" | "php" | "cedar"
-        | "prisma" | "jsonc" | "json5" => ("//", ""),
+        | "prisma" | "jsonc" | "json5" | "proto" | "wit" => ("//", ""),
         "py" | "sh" | "bash" | "zsh" | "rb" | "pl" | "r" | "yaml" | "yml" | "toml" | "hcl"
         | "tf" | "tfvars" | "nix" | "ex" | "exs" | "dockerfile" | "containerfile" | "service"
         | "mount" | "socket" | "timer" | "path" | "target" | "k" => ("#", ""),

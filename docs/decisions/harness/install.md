@@ -12,7 +12,7 @@
 
 - (d) In a linked git worktree, whose git directory is not the common one, `install` writes the block and no hook, and names the main checkout, where the shared hooks are installed, as `check` does for a hook that differs.
 
-- (e) While a hook manager runs the hooks, `install` writes no hook and fails, naming the manager and, for each hook Silcrow does not run, the line `silcrow hook <event> "$@"` to add to it, and `install --dry-run` and `check` name the same. A hook manager runs the hooks while `core.hooksPath` is set, while the git config holds a `hook.*` entry, or while a file of the hooks directory is one that hk, husky, lefthook or pre-commit wrote and not the copy of the git template.
+- (e) While `core.hooksPath` is set, a `hook.*` config entry exists, or hk, husky, lefthook or pre-commit wrote a hooks file other than the git template's copy, a hook manager runs the hooks: `install` writes no hook, and fails while an event lacks this binary's hook script, naming the manager and that event's line `silcrow hook <event> "$@"`, which `check` warns with.
 
 - (f) `install` deletes the `commit-msg` hook an older release of Silcrow wrote, an event this binary runs none of. Until then `check` names that hook, and `silcrow hook commit-msg` names `install` on stderr and lets the commit through.
 

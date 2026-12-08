@@ -29,7 +29,7 @@ Asked by the owner on 2026-12-04: the model of context, and four answers the law
 | (h) | ~~the depth of the default branch, one commit or many~~ | ~~hidden~~ | ~~hidden~~ | ~~hidden~~ | ~~hidden~~ | ~~[sh08cg85f.j](../model.md#sh08cg85f), [pxb8k3rpp.g](../model.md#pxb8k3rpp), [m2gcm2ckr.c](../lifecycle.md#m2gcm2ckr)~~ |
 | (i) | `origin/HEAD` | visible to `install`, hidden to the rest | hidden | hidden | hidden | [qmvyyezgg.a](block.md#qmvyyezgg), [f46qcnawn](../compare.md#f46qcnawn) |
 | (j) | a remote-tracking ref of the current branch, for any remote | hidden | hidden | hidden | visible: it shares the branch | [pga7yfvm9.f](../git.md#pga7yfvm9) |
-| (k) | `CI` set to a value that is not false | visible | visible | hidden | hidden | [j44p1s9z8.h](../compare.md#j44p1s9z8), [j44p1s9z8.i](../compare.md#j44p1s9z8), [xhnqr18y4.b](../git.md#xhnqr18y4), [xhnqr18y4.d](../git.md#xhnqr18y4) |
+| (k) | `CI` set to a value that is not false | visible | visible | hidden | hidden | [j44p1s9z8.h](../compare.md#j44p1s9z8), [j44p1s9z8.i](../compare.md#j44p1s9z8), [jktfe2atw.b](../git.md#jktfe2atw), [jktfe2atw.d](../git.md#jktfe2atw) |
 | (l) | which forge variable names one merge target | hidden | hidden | hidden | hidden | [j44p1s9z8.h](../compare.md#j44p1s9z8) |
 | (m) | `--base <rev>` | visible | visible | hidden | hidden | [j44p1s9z8.h](../compare.md#j44p1s9z8), [f46qcnawn](../compare.md#f46qcnawn) |
 | (n) | uncommitted edits of the worktree | visible | hidden | hidden | hidden | [cme63msgx.b](../diff.md#cme63msgx), [f46qcnawn.g](../compare.md#f46qcnawn), [gyhzk1qye.d](../git.md#gyhzk1qye) |
@@ -70,9 +70,9 @@ Asked by the owner on 2026-12-04: the model of context, and four answers the law
 | (q) | file content that is not UTF-8 | visible: it fails, or is skipped with a warning | visible | visible | visible | [r4dndth75.f](../projects.md#r4dndth75) |
 | (r) | the derivation cache, warm, cold or `SILCROW_CACHE=off` | hidden | hidden | hidden | hidden | [faq86xmas](../cache.md#faq86xmas) |
 | (s) | the git configuration of the person: `core.quotePath`, `color.ui`, `diff.noprefix`, `diff.renames`, `diff.external`, `core.autocrlf`, `log.showSignature` | hidden | hidden | hidden | hidden | [h36xkjqaa](../identity.md#h36xkjqaa), [limits](../limits.md) A4 |
-| (t) | `core.hooksPath` or a hook manager | visible to `install` and to the hook probe of `check`, hidden to the rest | hidden | hidden | visible: git runs the hooks it names | [hqv22s05t.f](../harness.md#hqv22s05t), [xhnqr18y4](../git.md#xhnqr18y4) |
+| (t) | `core.hooksPath` or a hook manager | visible to `install` and to the hook probe of `check`, hidden to the rest | hidden | hidden | visible: git runs the hooks it names | [nvvzsjhp1.e](../harness/install.md#nvvzsjhp1), [jktfe2atw](../git.md#jktfe2atw) |
 | (u) | a block attribute written at its default against omitted | hidden | hidden | hidden | hidden | [qmvyyezgg.d](block.md#qmvyyezgg), [mx2v8eyd9](../harness.md#mx2v8eyd9) |
-| (v) | the clock, the locale, a TTY, `PAGER` and `COLUMNS` | hidden to every fate, visible to ages and paint in text | hidden | hidden | hidden | [v0nc7pmm7](../cli.md#v0nc7pmm7), [nfzrg1qsg](../cli.md#nfzrg1qsg) |
+| (v) | the clock, the locale, a TTY, `PAGER` and `COLUMNS` | hidden to every fate, visible to ages and paint in text | hidden | hidden | hidden | [v0nc7pmm7](../cli.md#v0nc7pmm7), [nfzrg1qsg](../cli/upgrade.md#nfzrg1qsg) |
 | (w) | ~~the agent skill directories under `HOME`~~ | ~~visible to `install`, hidden to the rest~~ | ~~hidden~~ | ~~hidden~~ | ~~hidden~~ | ~~[k3v7hb6mk](../harness.md#k3v7hb6mk), [hqv22s05t](../harness.md#hqv22s05t)~~ |
 | (x) | the agent skill directories under `HOME` | hidden | hidden | hidden | hidden | [ptdmqhab4](../harness.md#ptdmqhab4) |
 | (y) | git absent | visible: a plain `check` reads the tree alone, and fails where the tree holds a letter gap or a struck mention of what it lacks, which only history judges | fails | fails | not run | [f46qcnawn.h](../compare.md#f46qcnawn), [f46qcnawn](../compare.md#f46qcnawn) |

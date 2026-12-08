@@ -40,6 +40,8 @@ The form of a marker and the duty it pays are [xs2e8kj86](contract/markers.md#xs
 
 - (l) A marker that no construct holds, on the line above a module-level function, a KCL schema, rule, mixin, protocol or assignment, or a Cedar policy, spans it as a `§ one` marker would, its attributes, decorators and annotations included.
 
+  - (la) In protobuf and WIT the file is a grouping construct, and a marker that no other construct holds, on the line above a message, enum, service, `extend`, interface, world or nested package, spans that item as a `§ one` marker would.
+
 - (m) In YAML, TOML, a systemd unit, a Dockerfile and a KCL config literal, where a member is its own grouping construct, every marker spans the member right below it as a `§ one` marker does, and a Dockerfile pin reads no instruction after its own.
 
 - (n) In the token tree of a Rust macro, a marker spans the tokens right below it up to the next `,` or `;` of that tree, or through a `{ }` group after `=>`, as a `§ one` marker does.
@@ -61,6 +63,8 @@ A marker above a method of an `impl`, a trait or a class, or among the attribute
 A span that only calls a boundary of its own law guards that law through the boundary's pin, yet failed as guarding nothing. A Python docstring opens its construct by convention, so a marker right below it sits at its top, and the outer pin never reads a member that a pinned nested span cuts out.
 
 A Kubernetes manifest carries its law above `apiVersion`, and the marker there read that one key, while 0.1 read the document to its end.
+
+Asked by the owner on 2026-12-06: tested grammars for Lua, protobuf and WIT, for Substantial's CI gate. A Lua chunk reads as a Python module body: no construct, so a marker there spans a function below it or runs to its `§ end`. A protobuf or WIT file carries its law above `syntax` or `package`, as a manifest does above `apiVersion`, so the file is a construct, and an item below it is spanned as a module-level function is.
 
 The most frequent misplacement an adoption sweep found was a `§ one` on a binding whose value the code below uses: the pin guards the name and not the decision. A name read again below is no sign of that, since a binding that holds the decision is read further down as well, so the review protocol asks the reviewer to judge each such marker.
 
@@ -96,7 +100,7 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 
 - (a) ~~The span and its address text: project path, id, letter, carrying sentence, the lines under the head, and at clause grain the clause body.~~
 
-- (b) In Rust, Python, JavaScript, TypeScript, Bash, CSS and KCL: the code from the outermost function around the span to it, and the headers of classes, `impl`s or traits around it.
+- (b) In Rust, Python, JavaScript, TypeScript, Bash, CSS, KCL and Lua: the code from the outermost function around the span to it, and the headers of classes, `impl`s or traits around it.
 
   - (ba) Of the arms before the one that holds the span, in a Rust or Python `match` and in a JavaScript or TypeScript `switch` that no loop of (b) holds, (b) reads the patterns and guards alone, and a `switch` case whose last statement is no `break`, `return`, `throw` or `continue` whole.
 
@@ -114,7 +118,7 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 
 - (g) In the code (b) and (c) read, a call keeps its text, and an uncalled name that denotes no function counts as a span name.
 
-- (h) Of the import and `use` lines of the span's file, the import of each name that spells a name of the span or a segment of its qualifier, as its tokens: a line that imports several names is one import per name.
+- (h) ~~Of the import and `use` lines of the span's file, the import of each name that spells a name of the span or a segment of its qualifier, as its tokens: a line that imports several names is one import per name.~~
 
 - (i) In Markdown, the destination and title of each reference link and image the span uses, and the text of each footnote it cites.
 
@@ -131,6 +135,10 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 - (l) ~~The span and its address text: the path of the project that declares the law relative to the pin's own project, none for a law of its own project, then the id, the letter, the carrying sentence, the lines under the head, and at clause grain the clause body, so moving or nesting a project moves no pin.~~
 
 - (m) The span and its address text: the path of the project that declares the law relative to the pin's own project, none for a law of its own project, then the id, the letter, the carrying sentence, the lines under the head, and at clause grain the clause body.
+
+- (n) In Rust, Python, JavaScript and TypeScript, of the import and `use` lines of the span's file, the import of each name that spells a name of the span or a segment of its qualifier, as its tokens: a line that imports several names is one import per name.
+
+Asked by the owner on 2026-12-06: tested grammars for Lua, protobuf and WIT, whose imports a pin reads as no unit, as the [limits](limits.md) state, so [kv22y3ap6.h](#kv22y3ap6) gave way to [kv22y3ap6.n](#kv22y3ap6), which names the languages whose import lines a pin reads.
 
 Asked by the owner on 2026-12-04: a pin hashes the address of its law relative to its own project, so moving or nesting a project drifts no pin, and the hashing scheme moves for it.
 

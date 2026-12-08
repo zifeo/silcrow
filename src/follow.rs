@@ -957,7 +957,7 @@ impl FollowIndex {
     /// The imports of the file of `call` that name one of the names it writes, followed or
     /// not: an import that rebinds a followed call changes what it runs as well.
     fn import_lines_of(&self, call: &CallRec) -> Vec<String> {
-        // § kv22y3ap6.h@9mq8w
+        // § kv22y3ap6.n@htb13
         let mut out: Vec<String> = self
             .imports
             .get(&call.path)
@@ -3348,7 +3348,7 @@ fn module_reads<'a>(
 /// `from` import, a JavaScript or TypeScript `import`, and a `const`, `let` or `var` whose
 /// value is a `require(..)` call.
 fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine> {
-    // § kv22y3ap6.h@zt5jv
+    // § kv22y3ap6.n@1wxh4
     let kinds: &[&str] = match family(lang) {
         "rust" => &["use_declaration"],
         "python" => &[
@@ -3405,7 +3405,7 @@ fn import_lines(lang: &LangSpec, root: Node<'_>, source: &str) -> Vec<ImportLine
 /// quotes of a JavaScript specifier and its `;` are then formatting. A `require` line is one
 /// import.
 fn import_units(lang: &LangSpec, node: Node<'_>, source: &str) -> Vec<ImportUnit> {
-    // § kv22y3ap6.h@agr52
+    // § kv22y3ap6.n@zz7vr
     let leaves = |n: Node<'_>| {
         let mut out = Vec::new();
         import_tokens(n, source, &mut out);
@@ -4875,7 +4875,7 @@ mod tests {
 
     #[test]
     fn an_import_formatter_rewrite_stays_and_another_import_moves() {
-        // § kv22y3ap6.h@10rdx
+        // § kv22y3ap6.n@tv91f
         type Case<'a> = (
             &'a str,
             &'a str,

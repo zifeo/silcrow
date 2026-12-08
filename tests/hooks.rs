@@ -1033,37 +1033,6 @@ fn a_commit_through_the_hooks_passes_with_a_submodule_that_is_a_project() {
     git(root, &["commit", "-qam", "touch"]);
 }
 
-/// The deletion `install` makes of a skill pointer an older release wrote is staged like any write
-/// of `install`, and the hook names the file by its workspace path until it is.
-#[test]
-fn an_unstaged_skill_pointer_deletion_fails_the_hook_by_its_workspace_path() {
-    let dir = installed();
-    let root = dir.path();
-    write(
-        root,
-        ".agents/skills/silcrow/SKILL.md",
-        "---\nname: silcrow\n---\nold\n",
-    );
-    git(root, &["add", "."]);
-    git(
-        root,
-        &["commit", "-q", "--no-verify", "-m", "older install"],
-    );
-    run(root, &["install", "--write"]).success();
-    write(root, "README.md", "Readme.\n");
-    git(root, &["add", "README.md"]);
-    let (out, ok) = commit(root, "second");
-    assert!(!ok, "{out}");
-    assert!(
-        out.contains(".agents/skills/silcrow/SKILL.md is not staged as `silcrow install` wrote it"),
-        "{out}"
-    );
-    assert!(!out.contains("silcrow-index"), "{out}");
-    git(root, &["add", "-A", ".agents"]);
-    let (out, ok) = commit(root, "second");
-    assert!(ok, "{out}");
-}
-
 /// Writes the hook script `rel` as git runs it, executable.
 fn hook(dir: &Path, rel: &str, text: &str) {
     write(dir, rel, text);
@@ -2087,17 +2056,11 @@ fn a_refused_fix_on_a_branch_not_shared_warns_every_finding() {
         &format!("{kept}\n**§ +l2 Two law.**\n"),
     );
     write(root, "outside.rs", &format!("// § {one}\nfn x() {{}}\n"));
-    write(
-        root,
-        ".agents/skills/silcrow/SKILL.md",
-        "---\nname: silcrow\n---\nold\n",
-    );
     git(root, &["add", "."]);
     let (out, ok) = commit(root, "wip");
     assert!(ok, "{out}");
     assert!(out.contains(&format!("WRN § +l2 mints {two}")), "{out}");
     assert!(out.contains("WRN outside.rs:1:"), "{out}");
-    assert!(out.contains("WRN .agents/skills/silcrow/SKILL.md"), "{out}");
     assert!(!out.contains("silcrow-index"), "{out}");
 }
 
@@ -2162,4 +2125,57 @@ fn a_commit_let_through_is_warned_of_the_index_as_staged() {
     git(root, &["add", "."]);
     let (out, ok) = commit(root, "check fails");
     assert!(ok && out.contains("§ +a3 must be resolved"), "{out}");
+}
+
+/// k4b5m9ywj.c: each hook checks the commit it would record with no comparison point, so under
+/// `drafts="error"` a commit on the default branch, a merge into it and a push to it that hold
+/// a draft go through, the draft listed apart.
+#[test]
+fn the_hooks_list_drafts_apart_under_drafts_error() {
+    let dir = installed();
+    let root = dir.path();
+    let agents = read(root, "AGENTS.md");
+    write(
+        root,
+        "AGENTS.md",
+        &agents.replacen("<silcrow ", "<silcrow drafts=\"error\" ", 1),
+    );
+    write(root, "docs/decisions/n.md", LAW);
+    write(root, "pay.py", CODE);
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    git(root, &["checkout", "-q", "-b", "spec"]);
+    write(
+        root,
+        "docs/decisions/n.md",
+        &format!(
+            "{}\n- (+)? A negative amount rounds toward zero.\n",
+            read(root, "docs/decisions/n.md")
+        ),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "a draft");
+    assert!(ok, "{out}");
+    git(root, &["checkout", "-q", "main"]);
+    let (out, ok) = git_through_hooks(
+        root,
+        &["merge", "-q", "--no-ff", "-m", "merge the spec", "spec"],
+    );
+    assert!(ok, "pre-merge-commit refused the draft: {out}");
+    assert!(out.contains("Not implemented, not pinned:"), "{out}");
+    let remote = tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    let (out, ok) = git_through_hooks(root, &["push", "-q", "origin", "main"]);
+    assert!(ok, "pre-push refused the draft: {out}");
+    git(root, &["fetch", "-q", "origin"]);
+    write(root, "pay.py", &format!("{}\n", read(root, "pay.py")));
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "on the shared default branch");
+    assert!(ok, "pre-commit refused the draft: {out}");
+    assert!(out.contains("Not implemented, not pinned:"), "{out}");
 }

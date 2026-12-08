@@ -53,12 +53,12 @@ const HELP_AFTER: &str = "\
 `install` writes the `AGENTS.md` block and the hooks in this repo, \
 and `install --dry-run` reports each one that differs from this binary.";
 
-// § a4wspz4b2.d@v1hrw
+// § a4wspz4b2.d@0vg9k
 /// The version `--version` prints, with the hashing scheme of `scheme::PARTS` written as a block
 /// records it, which a test holds equal, so `upgrade` can read the scheme of the binary it installed.
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    ", hashing scheme 25 core=26 rust=26 js=26 python=26 yaml=26 helm=27 toml=26 ini=26 kcl=26"
+    ", hashing scheme 26 md=25 html=25 css=25 hcl=25 bash=25 helm=27 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25"
 );
 // § end a4wspz4b2.d
 
@@ -71,7 +71,7 @@ const VERSION: &str = concat!(
     after_help = HELP_AFTER
 )]
 struct Cli {
-    /// Run as if started in this directory, as `git -C` does
+    /// Run as if started in this directory, as `git -C` does; `:/<path>` names it from the git root
     #[arg(short = 'C', value_name = "DIR", global = true)]
     dir: Option<std::path::PathBuf>,
     #[command(subcommand)]
@@ -345,9 +345,9 @@ enum Commands {
     Stats(StatsArgs),
     /// Index of what an agent can do. A topic prints that protocol.
     Agent(AgentArgs),
-    /// Write the `AGENTS.md` block and the git hooks in this repo, and delete a skill an older release wrote
+    /// Write the `AGENTS.md` block and the git hooks in this repo
     Install(InstallArgs),
-    /// Remove Silcrow: markers, note grammar, the block, a skill an older release wrote, and the hooks
+    /// Remove Silcrow: markers, note grammar, the block, and the hooks
     Eject(EjectArgs),
     /// Replace this binary with the latest GitHub release
     Upgrade(UpgradeArgs),
@@ -429,7 +429,7 @@ fn run() -> Result<()> {
     let flags = cli.command.as_ref().and_then(Commands::write_flags);
     let flags = flags.unwrap_or_default();
     let mode = WriteMode::resolve(flags.dry_run, flags.write, dev_build());
-    // § g24nqa18j.b@m1k4e
+    // § g24nqa18j.b@eejxk
     if let Some(Commands::Upgrade(args)) = &cli.command {
         return upgrade::self_upgrade(args.version.as_deref(), args.yes, dev_build());
     }
@@ -519,7 +519,7 @@ fn run() -> Result<()> {
         );
     }
 
-    // § xhnqr18y4.c@zkqhx
+    // § jktfe2atw.c@g6hxg
     let is_check = matches!(cli.command, Some(Commands::Check(_)));
     // A verb that reads commits alone reads no block of the worktree, so it reports none.
     let revisions = match &cli.command {
@@ -537,18 +537,20 @@ fn run() -> Result<()> {
             Some(Commands::Hook(_) | Commands::Install(_) | Commands::Eject(_))
         );
     if !is_check && !probe_quiet {
-        harness::report_drift(&ws.root, near.map(|project| project.dir.as_path()))?;
+        if let Some(project) = near {
+            harness::report_drift(&project.dir)?;
+        }
     }
-    // § end xhnqr18y4.c
+    // § end jktfe2atw.c
 
-    // § nfzrg1qsg.b@qq2dj
+    // § nfzrg1qsg.b@t6wzd
     let notice = notice::begin_release_check(
         !dev_build() && !matches!(cli.command, Some(Commands::Hook(_))),
     );
     // § end nfzrg1qsg.b
     let result = match cli.command {
         Some(Commands::List(args)) if !args.path.is_empty() => {
-            // § d0ta3jafx.a@y5cck
+            // § d0ta3jafx.a@6gprg
             // A path names its file wherever the run starts: the project that holds the first
             // one reads them.
             let first = args.path[0]
@@ -575,7 +577,7 @@ fn run() -> Result<()> {
                 None if args.all => ws.local(),
                 None => vec![ws.require(&cwd)?],
             };
-            // § d0ta3jafx.z@9wem7
+            // § d0ta3jafx.z@wma28
             for project in &projects {
                 side::require_commits(&project.dir)?;
             }
@@ -587,7 +589,7 @@ fn run() -> Result<()> {
             list::run(&projects, args.all, args.long, args.json, id)
         }
         Some(Commands::List(args)) => {
-            // § egfcsmhyg.e@c2td5
+            // § egfcsmhyg.e@x54nv
             let projects = if args.all {
                 ws.local()
             } else {
@@ -605,7 +607,7 @@ fn run() -> Result<()> {
                 None => rev,
             };
             let end = diff::range_end(rev.as_deref());
-            // § n4fbh9vd4.k@rjaay
+            // § n4fbh9vd4.k@cnwg0
             // A committed range never reads the worktree: it is read from a checkout of its
             // right end, which holds every project that end holds.
             let tree = end
@@ -625,7 +627,7 @@ fn run() -> Result<()> {
                 (None, None) => ws.require(&cwd),
             };
             // § end n4fbh9vd4.k
-            // § d0ta3jafx.a@72cmh
+            // § d0ta3jafx.a@bq8g4
             // A `--law` review reads every project, so each pin of the addresses shows whatever
             // directory or spelling named them.
             let laws = args
@@ -633,9 +635,6 @@ fn run() -> Result<()> {
                 .iter()
                 .map(|law| address::resolve(read, here, law))
                 .collect::<Result<Vec<_>>>()?;
-            for law in laws.iter().filter(|law| law.project.external) {
-                read.require(&law.project.dir)?;
-            }
             let projects = match args.all || !laws.is_empty() {
                 true => read.local(),
                 false => vec![held_here()?],
@@ -683,14 +682,14 @@ fn run() -> Result<()> {
             )
         }
         Some(Commands::Fix(args)) => {
-            // § one egfcsmhyg@nxp36
+            // § one egfcsmhyg@4asf9
             let mut projects = if args.all {
                 ws.local()
             } else {
                 vec![ws.require(&cwd)?]
             };
-            // § sz5rb62rg.f@bpcc4
-            let mut unrecorded = Vec::new();
+            // § sz5rb62rg.f@7p6m3
+            let mut unrecorded: Vec<&workspace::ProjectRef> = Vec::new();
             if !args.remint {
                 let mut recorded = Vec::new();
                 for project in projects {
@@ -700,7 +699,7 @@ fn run() -> Result<()> {
                     match scheme::has_block(&text)
                         && !scheme::attr_names(&text).iter().any(|w| w == "scheme")
                     {
-                        true => unrecorded.push(project.key.clone()),
+                        true => unrecorded.push(project),
                         false => recorded.push(project),
                     }
                 }
@@ -711,22 +710,30 @@ fn run() -> Result<()> {
                 anyhow::bail!("{unrecorded_error}");
             }
             // § end sz5rb62rg.f
-            // § sz5rb62rg.g@064bh
+            // § z0xqn70bp.h@4yeq7
+            let spelled = |project: &workspace::ProjectRef, text: &str| {
+                format!("[{}] {}", project.key, check::spelled(&ws, project, text))
+            };
+            let release = |project: &workspace::ProjectRef, written: &[u8]| {
+                out::release(spelled_output(&ws, project, written).as_bytes());
+            };
+            // § end z0xqn70bp.h
+            // § sz5rb62rg.g@ht801
             if args.remint {
                 let binary = scheme::Scheme::binary();
                 for project in &projects {
                     if let Some(recorded) = scheme::recorded_in(&project.dir)?
                         .filter(|recorded| recorded.newer_than(&binary))
                     {
-                        anyhow::bail!(
-                            "[{}] AGENTS.md records hashing scheme {recorded}, which a newer release of Silcrow wrote, and this binary hashes with scheme {binary}: `fix --remint` would move the project back, so it writes nothing. Run `silcrow upgrade`, then `silcrow fix --remint` if `silcrow check` still names it.",
-                            project.key
-                        );
+                        anyhow::bail!(spelled(
+                            project,
+                            &format!("AGENTS.md records hashing scheme {recorded}, which a newer release of Silcrow wrote, and this binary hashes with scheme {binary}: `fix --remint` would move the project back, so it writes nothing. Run `silcrow upgrade`, then `silcrow fix --remint` if `silcrow check` still names it.")
+                        ));
                     }
                 }
             }
             // § end sz5rb62rg.g
-            // § fcknw57x1.c@jj48q
+            // § fcknw57x1.c@hr7nx
             let resolved = conflict::resolve_digests(&ws, &projects, mode.is_dry())?;
             conflict::refuse(&ws, &resolved)?;
             // A dry run reads each file it resolved as the write leaves it, so both read one tree.
@@ -736,22 +743,25 @@ fn run() -> Result<()> {
                 }
             }
             // § end fcknw57x1.c
-            // § egfcsmhyg.g@h8dqm
+            // § egfcsmhyg.g@29a3c
             let mut failed: Vec<String> = unrecorded
                 .iter()
-                .map(|key| format!("[{key}] {unrecorded_error}"))
+                .map(|project| spelled(project, &unrecorded_error))
                 .collect();
-            // A run that fails shows and writes nothing but the conflicts it resolved: `--all`
-            // first reads every project as a dry run would, and goes on only when none fails.
+            // A run that fails writes nothing but the conflicts it resolved: `--all` first reads
+            // every project as a dry run would, and goes on only when none fails. It shows the
+            // dry read of each project that failed, whose error names the lines it printed.
             if args.all {
                 // The dry read stages what each project would write for the next one, and the
                 // run itself starts again from the tree.
                 side::unstaged_after(|| {
                     for project in &projects {
-                        let (result, _) =
+                        let (result, written) =
                             out::held(|| resolve::run(&ws, project, true, args.remint));
                         if let Err(e) = result {
-                            failed.push(format!("[{}] {e:#}", project.key));
+                            println!("[{}]", project.key);
+                            release(project, &written);
+                            failed.push(spelled(project, &format!("{e:#}")));
                         }
                     }
                 });
@@ -789,9 +799,9 @@ fn run() -> Result<()> {
                         },
                     );
                     for (project, (result, written)) in projects.iter().zip(runs) {
-                        out::release(&written);
+                        release(project, &written);
                         if let Err(e) = result {
-                            failed.push(format!("[{}] {e:#}", project.key));
+                            failed.push(spelled(project, &format!("{e:#}")));
                         }
                     }
                 }
@@ -803,10 +813,10 @@ fn run() -> Result<()> {
                         }
                         let (result, written) =
                             out::held(|| resolve::run(&ws, project, mode.is_dry(), args.remint));
-                        out::release(&written);
+                        release(project, &written);
                         first.push(written);
                         match result {
-                            Err(e) if args.all => failed.push(format!("[{}] {e:#}", project.key)),
+                            Err(e) if args.all => failed.push(spelled(project, &format!("{e:#}"))),
                             result => result?,
                         }
                     }
@@ -820,10 +830,10 @@ fn run() -> Result<()> {
                             let idle = String::from_utf8_lossy(&written).contains("Nothing to fix");
                             if written != before && !idle {
                                 println!("[{}]", project.key);
-                                out::release(&written);
+                                release(project, &written);
                             }
                             if let Err(e) = result {
-                                failed.push(format!("[{}] {e:#}", project.key));
+                                failed.push(spelled(project, &format!("{e:#}")));
                             }
                         }
                     }
@@ -846,10 +856,10 @@ fn run() -> Result<()> {
             mode.is_dry(),
         ),
         Some(Commands::Compress(args)) => {
-            require_schemes(&ws.local())?;
+            require_schemes(&ws)?;
             let (project, addrs) = address::resolve_one_project(&ws, near, &args.addrs)?;
             let project = ws.require(&project.dir)?;
-            // § d0ta3jafx.c@dn3tw
+            // § d0ta3jafx.c@f2pjj
             let mut addrs: Vec<String> = addrs.iter().map(address::Address::local).collect();
             addrs.sort();
             addrs.dedup();
@@ -867,7 +877,7 @@ fn run() -> Result<()> {
             )
         }
         Some(Commands::Eject(args)) => {
-            // § qeka6zh48.a@z27nm
+            // § qeka6zh48.a@f2phy
             let projects = if args.all {
                 ws.local()
             } else {
@@ -876,15 +886,15 @@ fn run() -> Result<()> {
             eject::run(&ws, &projects, mode.is_dry())
         }
         Some(Commands::Accept(args)) if args.drifted => {
-            // § xnsbksxv6.h@r3s9c
+            // § xnsbksxv6.h@wyxtc
             let projects = if args.all {
                 ws.local()
             } else {
                 vec![ws.require(&cwd)?]
             };
             // § end xnsbksxv6.h
-            require_schemes(&ws.local())?;
-            // § xnsbksxv6.i@fgrv2
+            require_schemes(&ws)?;
+            // § xnsbksxv6.i@t59ej
             let filter = check_filter(&ws, &projects, &cwd, &args.path)?;
             let paths = filter.as_ref().map_or(&[][..], |f| f.paths.as_slice());
             let label = filter.as_ref().map(|f| f.label.as_str());
@@ -892,13 +902,13 @@ fn run() -> Result<()> {
             // § end xnsbksxv6.i
         }
         Some(Commands::Accept(args)) => {
-            require_schemes(&ws.local())?;
+            require_schemes(&ws)?;
             let addrs = args
                 .addrs
                 .iter()
                 .map(|addr| address::resolve(&ws, near, addr))
                 .collect::<Result<Vec<_>>>()?;
-            // § xnsbksxv6.l@tpbq0
+            // § xnsbksxv6.l@b81cm
             let here = match (near, addrs.first()) {
                 (Some(here), _) => here,
                 (None, Some(first)) if !first.project.external => first.project,
@@ -909,9 +919,9 @@ fn run() -> Result<()> {
         }
         Some(Commands::Log(args)) => {
             side::require_commits(&cwd)?;
-            // § j38jtk0t2.c@gft8b
+            // § j38jtk0t2.c@tf9nw
             let head = side::Tree::at(&ws.root, "HEAD")?;
-            // § g4vqb5q5m.t@zfykd
+            // § g4vqb5q5m.t@qzyst
             // The worktree is hidden to revisions: the address resolves in the projects `HEAD`
             // holds, from the project `HEAD` holds where the run starts, and an address spelled
             // with a path the worktree moved resolves where `HEAD` held that project.
@@ -957,7 +967,7 @@ fn run() -> Result<()> {
             log::run(&held.dir, Some(&held.dir), &id, args.verbose)
         }
         Some(Commands::Stats(args)) if args.history => {
-            // § f46qcnawn.g@h2gb8
+            // § f46qcnawn.g@3n06b
             side::require_commits(&cwd)?;
             let range = match &args.range {
                 // The range is read in a checkout of its end, where `HEAD` names that end.
@@ -1068,12 +1078,42 @@ fn check_filter(
 
 /// Makes `dir`, which `-C` names, the working directory every verb starts from.
 fn start_in(dir: Option<&std::path::Path>) -> Result<()> {
-    // § xn501ngys@h28ss
+    // § xn501ngys@aw3ey
     let Some(dir) = dir else {
         return Ok(());
     };
-    // § xn501ngys.a@8nwk3
-    std::env::set_current_dir(dir)
+    let dir = match dir.to_str().and_then(|dir| dir.strip_prefix(":/")) {
+        Some(rest) => {
+            // § xn501ngys.b@myf7b
+            let cwd = std::env::current_dir()?;
+            let root = workspace::root_of(&cwd);
+            // § xn501ngys.c@8hzzq
+            if !crate::side::exists(root.join(".git")) {
+                anyhow::bail!(
+                    "-C {}: `:/` names a directory from the root of a git repository, and {} is in none. Spell `-C` from the working directory.",
+                    dir.display(),
+                    cwd.display()
+                );
+            }
+            // § end xn501ngys.c
+            let path = std::path::Path::new(rest);
+            if path.has_root()
+                || path
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                anyhow::bail!(
+                    "-C {}: `:/` names a directory below the root of the git repository, so the path after it is neither absolute nor holds a `..` segment.",
+                    dir.display()
+                );
+            }
+            root.join(rest)
+            // § end xn501ngys.b
+        }
+        None => dir.to_path_buf(),
+    };
+    // § xn501ngys.a@t7gv8
+    std::env::set_current_dir(&dir)
         .with_context(|| format!("-C {}: no directory to run in", dir.display()))
     // § end xn501ngys.a
 }
@@ -1085,7 +1125,7 @@ fn run_check(
     prefix: bool,
     output: CheckOutput,
 ) -> Result<()> {
-    // § f46qcnawn.h@esge4
+    // § f46qcnawn.h@gc310
     let point = check_point(ws, base, output.json)?;
     // § j44p1s9z8.f@6d83a
     let every = ws.local();
@@ -1095,7 +1135,7 @@ fn run_check(
     };
     // § end j44p1s9z8.f
     let mut report = check::validate(ws, projects, prefix)?;
-    // § a4wspz4b2.b@jz318
+    // § a4wspz4b2.b@3pcnd
     // A block whose scheme does not read fails the check of its project, which names it.
     let recorded = check::recorded_schemes(&ws.root, projects);
     let several = ws.local().len() > 1;
@@ -1157,6 +1197,11 @@ fn run_check(
         }
         // § end j44p1s9z8.k
     }
+    // § k4b5m9ywj.c@vxbk6
+    if point.is_some() {
+        check::CheckReport::refuse_drafts(&mut report);
+    }
+    // § end k4b5m9ywj.c
     // A path that names no project tag is read from the one project checked, or else from the
     // workspace root.
     let single = (!prefix).then(|| projects[0]);
@@ -1168,7 +1213,7 @@ fn run_check(
     }
     let label = output.filter.as_ref().map(|filter| filter.label.as_str());
     let owned = check::owned(ws, &fork, untagged, &report);
-    // § j7vy53sbp.d@tjte6
+    // § j7vy53sbp.d@wsed0
     let closed = match (output.json, point.is_some()) {
         (true, _) => check::print_json(
             &report,
@@ -1220,17 +1265,41 @@ fn check_point(
     published::merge_point(&ws.root, &target).map(Some)
 }
 
-fn require_schemes(projects: &[&workspace::ProjectRef]) -> Result<()> {
-    for project in projects {
-        policy::require_scheme(&project.dir)?;
+/// What a run of `project` printed, each line spelled as `check::spelled` spells it but those of
+/// a dry run's diff, from its `--- a/` line to the empty line that closes it, which show a file.
+fn spelled_output(
+    ws: &workspace::Workspace,
+    project: &workspace::ProjectRef,
+    written: &[u8],
+) -> String {
+    // § z0xqn70bp.h@4x0th
+    let mut in_diff = false;
+    let mut out = String::new();
+    for line in String::from_utf8_lossy(written).split_inclusive('\n') {
+        in_diff = (in_diff || line.starts_with("--- a/")) && line != "\n";
+        match in_diff {
+            true => out.push_str(line),
+            false => out.push_str(&check::spelled(ws, project, line)),
+        }
+    }
+    out
+}
+
+fn require_schemes(ws: &workspace::Workspace) -> Result<()> {
+    for project in ws.local() {
+        // § z0xqn70bp.h@ae3c7
+        if let Err(e) = policy::require_scheme(&project.dir) {
+            anyhow::bail!("{}", check::spelled(ws, project, &format!("{e:#}")));
+        }
+        // § end z0xqn70bp.h
     }
     Ok(())
 }
 
 /// `log` reads the graph `HEAD` commits, so it refuses a broken one, a drifted pin included.
-/// A drifted harness is not the graph: the probe already reported it on stderr.
+/// A drifted harness is not the graph, so it does not count.
 fn require_closed_graph(ws: &workspace::Workspace, project: &workspace::ProjectRef) -> Result<()> {
-    // § j38jtk0t2.a@mmrcq
+    // § j38jtk0t2.d@91m1h
     let report = check::validate(ws, &[project], false)?;
     let blocking = report.errors.len() + report.drifts.len();
     if blocking > 0 {
@@ -1294,7 +1363,7 @@ mod tests {
 
     #[test]
     fn the_version_names_the_hashing_scheme_of_this_binary() {
-        // § a4wspz4b2.d@kz7yg
+        // § a4wspz4b2.d@t3gk0
         assert!(
             VERSION.ends_with(&format!(", hashing scheme {}", scheme::Scheme::binary())),
             "{VERSION}"

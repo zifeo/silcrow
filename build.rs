@@ -1,15 +1,17 @@
-//! Compiles the vendored KCL grammar and fixes the build of this binary when it is compiled,
-//! the key of its cache entries. It reads the crate's own sources and starts the compiler, no
-//! project of a run.
+//! Compiles the vendored KCL and WIT grammars and fixes the build of this binary when it is
+//! compiled, the key of its cache entries. It reads the crate's own sources and starts the
+//! compiler, no project of a run.
 #![allow(clippy::disallowed_methods)]
 
 use std::path::{Path, PathBuf};
 
 const KCL: &str = "vendor/tree-sitter-kcl/src";
+const WIT: &str = "vendor/tree-sitter-wit/src";
 
 fn main() {
-    kcl();
-    // § faq86xmas.i@dx8qn
+    grammar(KCL, "tree-sitter-kcl");
+    grammar(WIT, "tree-sitter-wit");
+    // § faq86xmas.i@p6svy
     let mut hasher = blake3::Hasher::new();
     let mut files = vec![
         PathBuf::from("build.rs"),
@@ -18,6 +20,7 @@ fn main() {
     ];
     rust_files(Path::new("src"), &mut files);
     vendored_files(Path::new(KCL), &mut files);
+    vendored_files(Path::new(WIT), &mut files);
     files.sort();
     for file in &files {
         let bytes = std::fs::read(file)
@@ -74,10 +77,10 @@ fn main() {
     println!("cargo:rerun-if-changed=vendor");
 }
 
-/// The KCL grammar as its upstream Rust binding builds it, with its external scanner, which
+/// A vendored grammar as its upstream Rust binding builds it, with its external scanner, which
 /// the parser calls.
-fn kcl() {
-    let src = Path::new(KCL);
+fn grammar(dir: &str, name: &str) {
+    let src = Path::new(dir);
     let mut build = cc::Build::new();
     build
         .include(src)
@@ -90,7 +93,7 @@ fn kcl() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         build.flag("-utf-8");
     }
-    build.compile("tree-sitter-kcl");
+    build.compile(name);
 }
 
 /// Each file under `dir`, at any depth.

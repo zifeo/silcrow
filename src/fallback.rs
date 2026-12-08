@@ -20,7 +20,7 @@ pub fn language_label(ext: &str) -> String {
 /// The warning for a file whose extension has no tested grammar: its pins are coarse, so it
 /// names the languages that pin a construct and where to ask for one more.
 pub fn notice(path: &Path, ext: &str) -> String {
-    // § k6rfj5k37.e@9jfk6
+    // § k6rfj5k37.e@wwrbz
     let lang = language_label(ext);
     let title = format!("Add tested grammar: {lang}");
     let search = format!("{ISSUES}?q={}", query_encode(&format!("is:issue {title}")));

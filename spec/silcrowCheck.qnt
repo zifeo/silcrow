@@ -1,13 +1,15 @@
 // -*- mode: Bluespec; -*-
-/// The instances of silcrow.qnt that run.sh simulates: the simulator's and one strawman per rule.
-/// TLC's instances are alone in silcrowWork.qnt, silcrowMain.qnt and silcrowMixed.qnt.
+/// The instances of the composed model (silcrow.qnt) that run.sh simulates: the simulator's and
+/// one strawman per rule whose harm only shows across objects. Every other rule's strawman runs
+/// in the model of its object. TLC's instances are alone in silcrowWork.qnt, silcrowMain.qnt and
+/// silcrowMixed.qnt.
 
 /// The simulator's instance, every rule in force.
 module silcrowSim {
   import silcrow(
     LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
     LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
+    MAIN_EDITS = true,
     R = {
       block: true, dangling: true, alias: true, join: true, burn: true,
       published: true, keep: true, parent: true, frozen: true, follow: true,
@@ -18,50 +20,12 @@ module silcrowSim {
 
 // ---- strawmen: one rule dropped each, which must break an invariant ----
 
-module silcrowNoBlock {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: false, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoDangling {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: false, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoAlias {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: false, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
+/// A merge joins a law change and a marker change on one id: only both objects show it.
 module silcrowNoJoin {
   import silcrow(
     LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
     LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
+    MAIN_EDITS = true,
     R = {
       block: true, dangling: true, alias: true, join: false, burn: true,
       published: true, keep: true, parent: true, frozen: true, follow: true,
@@ -70,24 +34,12 @@ module silcrowNoJoin {
   ).* from "./silcrow"
 }
 
-module silcrowNoBurn {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: false,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
+/// compress reads the base of a law and of a letter, and the cites of both.
 module silcrowNoPublished {
   import silcrow(
     LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
     LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
+    MAIN_EDITS = true,
     R = {
       block: true, dangling: true, alias: true, join: true, burn: true,
       published: false, keep: true, parent: true, frozen: true, follow: true,
@@ -96,119 +48,16 @@ module silcrowNoPublished {
   ).* from "./silcrow"
 }
 
-module silcrowNoKeep {
+/// accept keeps an alias anchor, which the id rows read with the steps of a law.
+module silcrowNoAlias {
   import silcrow(
     LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
     LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
+    MAIN_EDITS = true,
     R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: false, parent: true, frozen: true, follow: true,
+      block: true, dangling: true, alias: false, join: true, burn: true,
+      published: true, keep: true, parent: true, frozen: true, follow: true,
       compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoParent {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: false, frozen: true, follow: true,
-      compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoFrozen {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: false, follow: true,
-      compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoFollow {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: false,
-      compare: true, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoCompare {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: false, held: true, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoHeld {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: false, exempt: true, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoExempt {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: true, exempt: false, revive: true, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoRevive {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: true, exempt: true, revive: false, dup: true,
-    },
-  ).* from "./silcrow"
-}
-
-module silcrowNoDup {
-  import silcrow(
-    LAWS = Set(1, 2), WORK = Set("w1", "w2"), LETTERS = List("a", "aa", "b"),
-    LAND_SLOTS = Set("p1", "p2"), CITE_SLOTS = Set("c1"), MAX_VER = 2, MAX_STEPS = 100,
-    MAIN_EDITS = true, STOP_AT_ORPHAN = false,
-    R = {
-      block: true, dangling: true, alias: true, join: true, burn: true,
-      published: true, keep: true, parent: true, frozen: true, follow: true,
-      compare: true, held: true, exempt: true, revive: true, dup: false,
     },
   ).* from "./silcrow"
 }

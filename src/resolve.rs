@@ -1036,20 +1036,21 @@ fn leave_drifted_bare(
     pins: write::WritePlan,
     drifted: Vec<crate::span::DriftedBare>,
 ) -> Result<(write::WritePlan, usize)> {
-    // § jed5hb8sa.d@nqx7x
+    // § jed5hb8sa.d@d3gc6
     if drifted.is_empty() {
         return Ok((pins, 0));
     }
     for d in &drifted {
         crate::say!(
-            "  ERR {}:{}: § {} carried {} at {}, and its span hashes to @{} now: it drifted, and `fix` pins no drift. Read it against its law or clause with `silcrow diff --law {}`, then accept it with the other drifts you read, in one `silcrow accept <address>...`.",
+            "  ERR {}:{}: § {} carried {} at {}, and its span hashes to @{} now: it drifted, and `fix` pins no drift. Read it against its law or clause with `silcrow diff --law {}`, then accept it with the other drifts you read, in one `silcrow accept {}...`.",
             d.rel.display(),
             d.line,
             d.addr.display(),
             d.held_digests(),
             d.at,
             d.now,
-            d.addr.display()
+            d.addr.display(),
+            d.addr.placeholder()
         );
     }
     let addrs: Vec<String> = drifted.iter().map(|d| d.addr.display()).collect();
@@ -1077,10 +1078,10 @@ pub fn project_pin_texts(ws: &Workspace, project: &ProjectRef) -> Result<crate::
 }
 
 pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: bool) -> Result<()> {
-    // § jed5hb8sa@zrdyj
+    // § jed5hb8sa@y2mrn
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@40dnm
+    // § jed5hb8sa.a@gmv4h
     // The pins in the tree were written under the scheme the block of their project records.
     let recorded = match scheme_remint {
         true => crate::scheme::recorded_in(root)?,
@@ -1149,7 +1150,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     }
 }
 
-// § one sz5rb62rg.a@rb58w, qmvyyezgg.g@r4vmq
+// § one sz5rb62rg.a@e0k6w, qmvyyezgg.g@2z0z8
 /// Writes this binary's hashing scheme in the block of the project at `root`, which then records
 /// that every pin of the project was written under it or is a drift to read.
 fn record_scheme(root: &Path, dry_run: bool) -> Result<()> {
@@ -1220,7 +1221,7 @@ fn run_plan(
     let here = in_target(project)?;
     // A pin hashes the id it names: the pins of a reminted law that held before the remint
     // re-pin with it, since nothing they bind but the id moved.
-    // § xnsbksxv6.e@e6csj
+    // § xnsbksxv6.e@fpkg1
     let reminted: BTreeSet<String> = if scheme_remint && !plan.writes.writes.is_empty() {
         parse::scan_root(root)?
             .laws
@@ -1350,7 +1351,7 @@ fn run_remint_digests(
     dry_run: bool,
     recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@74e50
+    // § jed5hb8sa.a@ap9zt
     let root = project.dir.as_path();
     let binary = crate::scheme::Scheme::binary();
     if let Some(recorded) = &recorded {
@@ -1359,7 +1360,7 @@ fn run_remint_digests(
             crate::scheme::describe(&recorded.moved_all(&binary))
         );
     }
-    // § jed5hb8sa.c@n2414
+    // § jed5hb8sa.c@g7x9g
     let reads_moved = |rel: &Path| {
         recorded.as_ref().is_none_or(|recorded| {
             !recorded
@@ -1405,7 +1406,7 @@ fn run_remint_digests(
             .find(|law| law.id == id || law.aliases.iter().any(|a| a == id))?;
         Some(crate::workspace::in_workspace(key, &law.loc.path))
     };
-    // § t01d8tt8q.g@2qhq5
+    // § t01d8tt8q.g@ev0rn
     let held_since = |rel: &Path, addr: &str, written: &str, followed: &BTreeSet<PathBuf>| {
         let Some(note) = note_of(addr) else {
             return Ok(false);

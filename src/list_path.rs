@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::follow::FollowIndex;
-use crate::list::{drafts, live_clauses, mark, sign, Draft};
+use crate::list::{live_clauses, mark, sign, Draft};
 use crate::marker::MarkerAddr;
 use crate::model::Law;
 use crate::parse::{self, Scan};
@@ -64,7 +64,7 @@ pub fn run(
     paths: &[String],
     json: bool,
 ) -> Result<()> {
-    // § k40z0sght@fwrr0
+    // § k40z0sght@42am2
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -309,7 +309,7 @@ fn note_drafts<'a>(
     others: &'a BTreeMap<String, Scan>,
     laws: &[Governing<'a>],
 ) -> Vec<(Option<String>, Draft<'a>)> {
-    // § k40z0sght.d@680rb
+    // § k40z0sght.d@m09q3
     let mut notes: Vec<(&Option<String>, &Path)> = Vec::new();
     for g in laws {
         let note = (&g.project, g.law.loc.path.as_path());
@@ -324,7 +324,11 @@ fn note_drafts<'a>(
             Some(key) => &others[key],
         };
         let laws = scan.laws.iter().filter(|law| law.loc.path == note);
-        out.extend(drafts(laws).into_iter().map(|d| (project.clone(), d)));
+        out.extend(
+            crate::list::drafts(laws)
+                .into_iter()
+                .map(|d| (project.clone(), d)),
+        );
     }
     out
 }

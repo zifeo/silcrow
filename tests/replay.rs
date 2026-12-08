@@ -66,7 +66,6 @@ const COVERAGE: &[(&str, bool, &str)] = &[
     ("compress", false, "active"),
     ("compress", false, "tombAlready"),
     ("compress", false, "lawStruck"),
-    ("check", false, "orphan"),
 ];
 
 fn traces_dir() -> PathBuf {

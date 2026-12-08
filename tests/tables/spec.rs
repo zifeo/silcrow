@@ -29,6 +29,7 @@ pub const VARS: &[(&str, &[&str])] = &[
     ("letter_free", BOOL),
     ("law", &["draft", "active", "struck"]),
     ("compound", BOOL),
+    ("kept_compound", BOOL),
     ("carrying_cite", BOOL),
     ("address_held", BOOL),
     ("in_minted_carrying", BOOL),
@@ -83,6 +84,8 @@ pub const WHEN: &[(&str, &str)] = &[
     ("its law is active or a draft", "law=active|draft"),
     ("an active compound hangs under it", "compound"),
     ("no active compound hangs under it", "!compound"),
+    ("a compound `squash` keeps hangs under it", "kept_compound"),
+    ("no compound `squash` keeps hangs under it", "!kept_compound"),
     ("a carrying sentence cites it", "carrying_cite"),
     ("no carrying sentence cites it", "!carrying_cite"),
     (
@@ -133,7 +136,7 @@ pub const VARIANTS: &[(&str, &str)] = &[
     // A reference to another row: the negation of clause (g)'s condition.
     (
         "(g) does not erase it",
-        "the first-parent history of the default branch held it active in a commit up to the comparison point, or its law is active or a draft and an active compound hangs under it",
+        "the first-parent history of the default branch held it active in a commit up to the comparison point, or a compound `squash` keeps hangs under it",
     ),
 ];
 
@@ -468,6 +471,11 @@ pub const SPECS: &[Spec] = &[
             ),
             (
                 "a marker line, an end line, or a cite in a decision note",
+                "marker/*,end/*,cite/*",
+                "",
+            ),
+            (
+                "a marker or end line, or a cite in prose or a comment",
                 "marker/*,end/*,cite/*",
                 "",
             ),

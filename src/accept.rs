@@ -141,7 +141,7 @@ fn run_many(
     addrs: &[&Address],
     dry_run: bool,
 ) -> Result<()> {
-    // § xnsbksxv6.k@bwf4e
+    // § xnsbksxv6.k@nv5fk
     let scan = parse::scan_root(&project.dir)?;
     let typed: Vec<String> = addrs.iter().map(|addr| addr.from(here)).collect();
     let mut repins = Vec::new();
@@ -241,7 +241,7 @@ pub fn run_drifted(
     label: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
-    // § xnsbksxv6.h@cfvzr
+    // § xnsbksxv6.h@v3hfm
     let tagged = projects.len() > 1;
     let mut plans = Vec::new();
     for project in projects {
@@ -324,7 +324,7 @@ pub fn run_drifted(
             continue;
         };
         let done = done.map_or_else(|| format!("✓ Re-pinned {}.", shown(&addrs)), str::to_string);
-        write_repins(project, &repins, &addrs, mode, &again, &done)?;
+        write_repins(ws, project, &repins, &addrs, mode, &again, &done)?;
     }
     Ok(())
 }
@@ -447,7 +447,7 @@ fn run_one(
     resolved: &Address,
     dry_run: bool,
 ) -> Result<()> {
-    // § xnsbksxv6.b@e8xc3
+    // § xnsbksxv6.b@mfwbg
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let addr = resolved.from(here);
@@ -656,7 +656,7 @@ fn run_one(
         let line = format!("ALIAS {} keeps #{id}", law.loc.path.display());
         crate::say!("  {}", crate::out::step(dry_run, &line));
     }
-    // § z50y8eyxx.e@6nacj
+    // § z50y8eyxx.e@t7kpq
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
@@ -789,7 +789,7 @@ pub(crate) fn head_sentences<'a>(
         .collect())
 }
 
-// § one xnsbksxv6.e@x9v3s, t01d8tt8q.f@jg9qj
+// § one xnsbksxv6.e@z2sqw, t01d8tt8q.f@04gz7
 /// The pins of project `q` that `of` accepts and that hold, under the texts of the tree or
 /// under those with each law of `owner` that `old` keys read with the sentence it maps to:
 /// nothing they bind but that carrying sentence, or the id it mints, moved.
@@ -966,7 +966,7 @@ fn repin_as(
 ) -> Result<()> {
     let repins = plan_as(ws, project, addrs, mode)?;
     let done = format!("✓ Re-pinned {}.", shown(addrs));
-    write_repins(project, &repins, addrs, mode, again, &done)
+    write_repins(ws, project, &repins, addrs, mode, again, &done)
 }
 
 /// The re-pins of one project, planned before any file is written, with the line that names
@@ -1061,6 +1061,7 @@ fn with_aliases(ws: &Workspace, project: &ProjectRef, addrs: &[String]) -> Resul
 /// Names each re-pin of `repins` and writes them, a dry run naming `silcrow accept <again>
 /// --write` as the write, and a write ending on `done`.
 fn write_repins(
+    ws: &Workspace,
     project: &ProjectRef,
     repins: &Repins,
     addrs: &[String],
@@ -1068,20 +1069,21 @@ fn write_repins(
     again: &str,
     done: &str,
 ) -> Result<()> {
-    // § xnsbksxv6.f@4x1jh
+    // § xnsbksxv6.f@y7qjy
     for line in &repins.named {
         crate::say!("{line}");
     }
-    // § t01d8tt8q.e@0swn3
+    // § t01d8tt8q.e@e76af
     if repins.plan.writes.is_empty() {
         crate::say!("✓ Every pin of {} already matches.", shown(addrs));
         return Ok(());
     }
-    // § xnsbksxv6.j@2zda6
+    // § xnsbksxv6.j@hsr15
     write::apply(&repins.plan, &project.dir, mode == Mode::DryRun).with_context(|| {
         format!(
-            "[{}] a write failed: each file written before it holds its new pins, every other file is as it was. Run `silcrow check` for the drift left.",
-            project.key
+            "[{}] {}",
+            project.key,
+            crate::check::spelled(ws, project, "a write failed: each file written before it holds its new pins, every other file is as it was. Run `silcrow check` for the drift left.")
         )
     })?;
     // § end xnsbksxv6.j
@@ -1103,7 +1105,7 @@ fn plan_lines(
     lines: &BTreeSet<(PathBuf, usize)>,
     mode: Mode,
 ) -> Result<Repins> {
-    // § xnsbksxv6.i@se225
+    // § xnsbksxv6.i@m7r6t
     let root = project.dir.as_path();
     let texts = resolve::project_pin_texts(ws, project)?;
     let of = |p: &MarkerAddr| addrs.contains(&p.display());

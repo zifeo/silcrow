@@ -268,7 +268,7 @@ fn resolve_text(text: &str) -> Option<(String, Vec<(usize, String)>)> {
     Some((joined, bare))
 }
 
-// § one fcknw57x1.c@nm45q, t01d8tt8q.h@6z1py
+// § one fcknw57x1.c@kna3w, t01d8tt8q.h@p8ys4
 /// Resolves, in each file of `projects`, every conflict block whose sides differ only in marker
 /// digests, writing it, or showing its diff in a dry run, and names each address it left bare
 /// for `accept`. The text of each file it resolved, by absolute path.
@@ -307,6 +307,7 @@ pub fn resolve_digests(
         if addrs.is_empty() {
             continue;
         }
+        // § z0xqn70bp.i@8z90k
         // Commands are spelled from the project the run stands in (g4vqb5q5m.v), another
         // project's addresses qualified with its path, which resolve alike from every directory.
         let here = std::env::current_dir()
@@ -327,6 +328,7 @@ pub fn resolve_digests(
             "Read each against its law or clause with `silcrow diff --law {qualifier}<address>`, then accept them in one call: `silcrow accept {}`.",
             addrs.join(" ")
         );
+        // § end z0xqn70bp.i
     }
     Ok(texts)
 }

@@ -10,14 +10,14 @@ pub struct Law {
     pub ver: i64,
     /// Newest first, as the head writes them.
     pub aliases: Vec<i64>,
-    /// Each letter's `st + 3 * body` (silcrow.qnt, `al`).
+    /// Each letter's `st + 3 * body` (silcrowCore.qnt, `al`).
     pub als: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tree {
     pub laws: BTreeMap<i64, Law>,
-    /// Each slot's `10 * id + letter code` (silcrow.qnt, `ptr`).
+    /// Each slot's `10 * id + letter code` (silcrowCore.qnt, `ptr`).
     pub ptrs: BTreeMap<String, i64>,
 }
 
