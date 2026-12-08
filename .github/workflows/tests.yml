@@ -1,7 +1,4 @@
 on:
-  push:
-    branches:
-      - main
   pull_request:
     types:
       - opened
@@ -58,7 +55,8 @@ jobs:
           cargo nextest run --locked --no-fail-fast
 
   # On a pull request the check compares against the merge-base of GITHUB_BASE_REF and names,
-  # without failing, every change the person who merges reads. A push checks coherence.
+  # without failing, every change the person who merges reads. In the merge queue it checks
+  # coherence.
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

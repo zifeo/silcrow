@@ -1013,6 +1013,7 @@ fn apply_planned(
     let pins = crate::span::pin_bare(root, &texts, Some(staged))?;
     let drifted = crate::span::drifted_bare(root, &pins)?;
     let (pins, drifted) = leave_drifted_bare(root, pins, drifted)?;
+    let pins = repin_punched(root, root, &texts, pins, Some(staged), dry_run)?;
     write::apply(&pins, root, dry_run)?;
     fail_on_drifted_bare(drifted)?;
     let rewritten: Vec<PathBuf> = plan
@@ -1061,6 +1062,118 @@ fn leave_drifted_bare(
     ))
 }
 
+/// `pins`, the pins `fix` writes in the project at `dir`, with the digest rewritten of each pin
+/// of a file of `only`, or of any file, that only the pinned spans nested in it moved since
+/// `HEAD` held it, read on the tree `pins` leaves. `root` is the project whose git holds `HEAD`.
+fn repin_punched(
+    root: &Path,
+    dir: &Path,
+    texts: &crate::span::PinTexts,
+    pins: WritePlan,
+    only: Option<&[PathBuf]>,
+    dry_run: bool,
+) -> Result<WritePlan> {
+    // § t01d8tt8q.l@441bh
+    let head = crate::git::git(root)
+        .args(["ls-tree", "-r", "-z", "HEAD", "--", "."])
+        .output()?;
+    if !head.status.success() {
+        return Ok(pins);
+    }
+    let blobs: BTreeMap<PathBuf, String> = String::from_utf8_lossy(&head.stdout)
+        .split('\0')
+        .filter_map(|entry| {
+            let (meta, path) = entry.split_once('\t')?;
+            Some((PathBuf::from(path), meta.split(' ').nth(2)?.to_string()))
+        })
+        .collect();
+    let planned: BTreeMap<&Path, &str> = pins
+        .writes
+        .iter()
+        .map(|(rel, text)| (rel.as_path(), text.as_str()))
+        .collect();
+    // A pin `HEAD` held moved only in a file that reads otherwise than `HEAD` holds it.
+    let mut sources = Vec::new();
+    let mut moved = BTreeSet::new();
+    for path in walk::code_files(dir)? {
+        let rel = path.strip_prefix(dir).unwrap_or(&path).to_path_buf();
+        let text = match planned.get(rel.as_path()) {
+            Some(text) => text.to_string(),
+            None => crate::side::read_to_string(&path)?,
+        };
+        if text.contains('§')
+            && only.is_none_or(|only| only.contains(&rel))
+            && blobs.get(&rel) != Some(&workspace::blob_id(text.as_bytes()))
+        {
+            moved.insert(rel.clone());
+        }
+        sources.push((rel, text));
+    }
+    if moved.is_empty() {
+        return Ok(pins);
+    }
+    let code: Vec<crate::span::CodeFile> = crate::par::map(
+        sources,
+        |(_, text)| text.len(),
+        |(rel, text)| crate::span::CodeFile::new(rel, text),
+    );
+    let follow = crate::follow::FollowIndex::from_files(&code, &crate::policy::TestPaths::at(dir)?);
+    let drifts: Vec<crate::span::Drift> = code
+        .iter()
+        .filter(|file| moved.contains(&file.rel) && file.too_deep().is_none())
+        .flat_map(|file| {
+            crate::span::verify_file_follow(file, crate::scheme::SERIALIZATION, &follow, texts)
+                .drifts
+        })
+        .collect();
+    if drifts.is_empty() {
+        return Ok(pins);
+    }
+    let now = crate::diff::Tree::of(code, follow, &[]);
+    let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
+    let punched = crate::check::punch_only_drifts(root, &then, &now, texts, &drifts)?;
+    let mut digests: BTreeMap<PathBuf, BTreeMap<(usize, String), String>> = BTreeMap::new();
+    for (d, _) in drifts.iter().zip(punched).filter(|(_, punched)| *punched) {
+        let digest = now
+            .file(&d.path)
+            .zip(texts.of(&d.pin))
+            .and_then(|(file, text)| {
+                crate::span::digest_at(file, d.line - 1, text, now.follow(), false)
+            });
+        let digest = digest.with_context(|| {
+            format!(
+                "{}:{}: § {} cannot be hashed",
+                d.path.display(),
+                d.line,
+                d.pin.display()
+            )
+        })?;
+        crate::say!(
+            "  {} {}:{}: § {}: only the pinned spans cut out of it moved",
+            crate::out::step(dry_run, "REPIN"),
+            d.path.display(),
+            d.line,
+            d.pin.display()
+        );
+        digests
+            .entry(d.path.clone())
+            .or_default()
+            .insert((d.line - 1, d.pin.display()), digest);
+    }
+    let mut writes = pins.writes;
+    for (rel, digests) in digests {
+        let text = now.text(&rel).context("a file the tree read")?;
+        let Some(next) = crate::span::rewrite_digests(text, &digests) else {
+            continue;
+        };
+        match writes.iter_mut().find(|(at, _)| *at == rel) {
+            Some(write) => write.1 = next,
+            None => writes.push((rel, next)),
+        }
+    }
+    Ok(WritePlan { writes })
+}
+
 fn fail_on_drifted_bare(drifted: usize) -> Result<()> {
     if drifted > 0 {
         bail!("{drifted} bare marker(s) drifted since the last commit that pinned them and stay bare: run `silcrow accept` on each address above");
@@ -1078,7 +1191,7 @@ pub fn project_pin_texts(ws: &Workspace, project: &ProjectRef) -> Result<crate::
 }
 
 pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: bool) -> Result<()> {
-    // § jed5hb8sa@y2mrn
+    // § jed5hb8sa@3az1r
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
     // § jed5hb8sa.a@gmv4h
@@ -1204,7 +1317,7 @@ fn run_plan(
     for warn in &plan.warnings {
         crate::say!("  {}", warning_line(dry_run, warn));
     }
-    // § z50y8eyxx.e@e7j0p
+    // § z50y8eyxx.e@x9vya
     // A dry run that writes before it pins runs every step on a copy, so the pins it shows are
     // the ones `--write` writes. What git holds is still read from the tree.
     let sandbox = match dry_run && !(plan.writes.writes.is_empty() && plan.others.is_empty()) {
@@ -1300,6 +1413,7 @@ fn run_plan(
     let pins = crate::span::pin_bare(&here.dir, &texts, None)?;
     let drifted = crate::span::drifted_bare(root, &pins)?;
     let (pins, drifted) = leave_drifted_bare(&here.dir, pins, drifted)?;
+    let pins = repin_punched(root, &here.dir, &texts, pins, None, dry_run)?;
     for (rel, _) in &pins.writes {
         crate::say!("  {} {}", crate::out::step(dry_run, "PIN"), rel.display());
     }
@@ -1309,7 +1423,7 @@ fn run_plan(
     }
     // § end z50y8eyxx.e
     fail_on_drifted_bare(drifted)?;
-    // § d1bc2zca5.c@cpv9d
+    // § d1bc2zca5.c@b1375
     let unhashable = crate::span::unhashable(root, &|_| true)?;
     if !unhashable.is_empty() {
         for err in &unhashable {
@@ -1321,7 +1435,7 @@ fn run_plan(
         );
     }
     // § end d1bc2zca5.c
-    // § rr512n5e2.e@mm5d8
+    // § rr512n5e2.e@6fya2
     let spanless = crate::span::spanless(root)?;
     if !spanless.is_empty() {
         for err in &spanless {

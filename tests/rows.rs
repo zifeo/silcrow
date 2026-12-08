@@ -1,6 +1,6 @@
 //! Each row of the models (docs/decisions/model.md, model/markers.md, model/block.md) is walked
-//! by at least one path through the real binary here or in tests/matrix.rs, and each test names
-//! the rows it checks.
+//! by at least one path through the real binary here, in tests/matrix.rs, or for the pin rows a
+//! nested span moves in tests/punch.rs, and each test names the rows it checks.
 #[path = "matrix/repo.rs"]
 #[allow(dead_code)]
 mod repo;
@@ -355,7 +355,7 @@ fn a_cite_or_an_adoption_of_another_project_takes_no_id() {
 // ---------------------------------------------------------------------------------------------
 // Pin: t01d8tt8q
 
-/// t01d8tt8q.d, t01d8tt8q.e: in a nested project, a drift fails `check`, which names a
+/// t01d8tt8q.k, t01d8tt8q.e: in a nested project, a drift fails `check`, which names a
 /// `diff --law` and an `accept` that both run there, and `accept` pins it again.
 #[test]
 fn a_drift_in_a_nested_project_is_read_and_accepted_where_check_says() {
@@ -879,7 +879,7 @@ fn a_remint_runs_outside_git() {
     );
 }
 
-/// t01d8tt8q.d, t01d8tt8q.e: a callee two pins read, one of them a qualified marker, is a shared
+/// t01d8tt8q.k, t01d8tt8q.e: a callee two pins read, one of them a qualified marker, is a shared
 /// cause whose one `accept` re-pins both from the project that holds them.
 #[test]
 fn a_shared_cause_accepts_a_qualified_marker_where_it_sits() {

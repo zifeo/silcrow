@@ -76,6 +76,10 @@ A marker is a claim, by a person or an agent, of where a decision lives, and rev
 
 - (d) The pins of a change that moved only through marker, `end` and mark lines, under the same text and construct, with every file they read holding the same code on both sides without those lines, fold into one placement item after the laws, each with its address, its place and its lists.
 
+- (e) Of the lines that left a pin's read, those a pinned span nested in its span now holds are named once per nested pin, by its address and their count.
+
+`fix` re-pins with no reading a pin that only the pinned spans nested in it moved, [t01d8tt8q](model/markers.md#t01d8tt8q), so the review says which nested pin cut what out of it, where a reader sees the read it lost. Asked by the owner on 2026-12-08.
+
 ## Under no law
 
 A change no marker covers is either free of rules or carries a rule nobody declared, and only a reader can tell which. So the review ends with it, and the reader judges whether a rule hides there. A `--law` review reads only the laws it names, so it leaves this section out. An import line that a pin reads is governed by no marker, so its edit is listed here, under no law. A line whose two sides read alike once comments go and whitespace collapses runs as it ran, and test code verifies a behaviour without deciding it: on a blind sample of 30 hunks under no law, 10 were such lines, and none of the 8 that changed a behaviour a law states was.

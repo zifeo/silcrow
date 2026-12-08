@@ -291,7 +291,7 @@ The principles are guidance for the agent, never parsed or cited. The opening ta
 | --- | --- |
 | `silcrow agent [topic]` | Prints the protocol for the agent: the index, or one topic such as `code`, `author`, `review`, `adopt`. |
 | `silcrow list` | The active laws, or with `--path <file>:<line>` the laws whose pins read that line. |
-| `silcrow fix` | Mints ids, rewrites pointers, pins bare markers. |
+| `silcrow fix` | Mints ids, rewrites pointers, pins bare markers, and re-pins a span when only the spans nested in it moved. |
 | `silcrow check` | Validates the graph. Never writes. |
 | `silcrow accept <address>...` | Re-pins, remints a reworded law, or removes the markers of a struck one. |
 | `silcrow diff` | The review, law by law, then what no law governs. |

@@ -39,6 +39,8 @@ pub const VARS: &[(&str, &[&str])] = &[
     ("moved_else", BOOL),
     ("held_at_head", BOOL),
     ("moved_since", BOOL),
+    // Whether what a pin reads with no nested span cut out moved since `HEAD`.
+    ("whole_moved", BOOL),
     // The state of an adopted address in the project that declares it.
     ("declarer", &["none", "draft", "active", "struck"]),
     ("project_exists", BOOL),
@@ -106,6 +108,15 @@ pub const WHEN: &[(&str, &str)] = &[
     ("nothing else it reads moved", "!moved_else"),
     ("it held at `HEAD`", "held_at_head"),
     ("nothing it reads moved since", "!moved_since"),
+    ("it did not hold at `HEAD`", "!held_at_head"),
+    (
+        "what it reads with no nested span cut out moved since",
+        "whole_moved",
+    ),
+    (
+        "what it reads with no nested span cut out stayed since",
+        "!whole_moved",
+    ),
     (
         "another project declares the address active",
         "declarer=active & project_exists & !own",

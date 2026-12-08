@@ -1200,7 +1200,7 @@ fn remint() {
     for svc in [false, true] {
         for reword in [Reword::Fresh, Reword::Duplicate, Reword::Struck] {
             // `fix --remint` reads nothing for a person, so a pin over the moved sentence stays
-            // drifted (t01d8tt8q.d) until `accept` of the new id, which `accept` alone does at once.
+            // drifted (t01d8tt8q.k) until `accept` of the new id, which `accept` alone does at once.
             for verb in ["accept", "fix --remint, accept"] {
                 cases.push((svc, reword, verb));
             }

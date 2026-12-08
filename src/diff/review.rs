@@ -1663,7 +1663,7 @@ pub(super) fn review_json(
     review: &Review,
     declared: &BTreeMap<String, crate::meta::Declared>,
 ) -> String {
-    // § t0jfkh0n1@5eg24
+    // § t0jfkh0n1@hc940
     // § n4fbh9vd4.d@9we46
     let mut fields = vec![("base", J::Str(review.base.clone()))];
     if review.folded > 0 {
@@ -1800,6 +1800,7 @@ fn placement_json(placement: &Placement) -> J {
         ("uses", list(&placement.uses)),
         ("callers", list(&placement.callers)),
         ("unread", list(&placement.unread)),
+        ("cut", list(&placement.cut)),
     ])
 }
 

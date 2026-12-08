@@ -199,7 +199,7 @@ fn failed(ws: &Workspace) -> Result<(Outcome, &'static str)> {
 /// Fixes the index copy, carries each rewrite into the index and the worktree, then checks
 /// the copy: the tree the commit records.
 fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Outcome> {
-    // § gyhzk1qye.d@mwdjx
+    // § gyhzk1qye.d@z81er
     let copy = index_workspace(ws, &index.dir)?;
     let unstaged = unstaged_projects(ws, &copy);
     if !unstaged.is_empty() {
@@ -287,7 +287,7 @@ fn staged_report(ws: &Workspace) -> Result<check::CheckReport> {
 /// rewrote, relative to the copy.
 fn fix_index(copy: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut rewritten = Vec::new();
-    // § gyhzk1qye.f@twwv9
+    // § gyhzk1qye.f@s0pkv
     let projects: Vec<(&crate::workspace::ProjectRef, Option<Vec<PathBuf>>)> = copy
         .local()
         .into_iter()
