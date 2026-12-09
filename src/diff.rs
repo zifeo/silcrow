@@ -3180,6 +3180,16 @@ impl Tree {
         self.side.files.get(rel).map(|f| f.text.as_str())
     }
 
+    /// The file at `rel`, parsed.
+    pub fn file(&self, rel: &Path) -> Option<&span::CodeFile> {
+        self.side.files.get(rel)
+    }
+
+    /// The follow index of the tree.
+    pub fn follow(&self) -> &FollowIndex {
+        &self.side.follow
+    }
+
     /// The pin `pin`, digest included, as this tree writes it: its file, its 1-based line and
     /// its marker line trimmed, in `prefer` first. `None` when no marker or several elsewhere
     /// write it.

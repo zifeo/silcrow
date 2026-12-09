@@ -76,6 +76,9 @@ pub(super) struct Placement {
     pub(super) uses: Listed,
     pub(super) callers: Listed,
     pub(super) unread: Listed,
+    /// Each pinned span nested in the span that now cuts out lines its read held, with their
+    /// count.
+    pub(super) cut: Listed,
     /// Only marker, `end` and mark lines moved the pin: every file it reads on either side
     /// reads the same without them, and its marker sits in the same construct.
     pub(super) annotations: bool,
@@ -89,15 +92,17 @@ impl Placement {
             &self.uses,
             &self.callers,
             &self.unread,
+            &self.cut,
         ]
         .iter()
         .all(|list| list.is_empty())
     }
 
     /// Each list in the order the review prints them, with its label.
-    pub(super) fn lists(&self) -> [(&'static str, &Listed); 5] {
+    pub(super) fn lists(&self) -> [(&'static str, &Listed); 6] {
         [
             ("left its read", &self.left),
+            ("nested pins", &self.cut),
             ("entered its read", &self.entered),
             ("used after its span", &self.uses),
             ("calls its function in its file", &self.callers),
@@ -113,6 +118,7 @@ impl Placement {
             &mut self.uses,
             &mut self.callers,
             &mut self.unread,
+            &mut self.cut,
         ] {
             for entry in &mut list.lines {
                 entry.path = format!("{prefix}{}", entry.path);
@@ -259,7 +265,7 @@ pub(super) fn placement_of(
     let (Some(old_path), Some(old_line)) = (change.old_path.as_deref(), change.lines[0]) else {
         return Ok(Some(out));
     };
-    // § b97mwqfe3.a@58qdb
+    // § b97mwqfe3.a@rweea
     // A drift holds its span where its marker line was: each side's marker line is read anew.
     let old_text = side_text(files, old, old_path, true)?;
     let bit = |text: &str, line: usize| {
@@ -328,10 +334,38 @@ pub(super) fn placement_of(
             ));
         }
     }
+    // § b97mwqfe3.e@7tz8y
+    let cut = markers
+        .iter()
+        .filter(|m| m.addr.digest.is_some() && punch.contains(&(m.start, m.end)))
+        .filter_map(|m| {
+            let (first, last) = (byte_line(text, m.start), byte_line(text, m.end - 1));
+            let n = left
+                .iter()
+                .filter(|entry| entry.code && (first..=last).contains(&entry.line))
+                .count();
+            let address = crate::marker::MarkerAddr {
+                digest: None,
+                ..m.addr.clone()
+            };
+            (n > 0).then(|| {
+                Entry::words(
+                    path,
+                    m.line,
+                    format!(
+                        "§ {} now cuts {n} line(s) out of its span",
+                        address.display()
+                    ),
+                )
+            })
+        })
+        .collect();
+    out.cut = Listed::of(cut);
+    // § end b97mwqfe3.e
     out.left = Listed::of(left);
     out.entered = Listed::of(entered);
     // § end b97mwqfe3.a
-    // § b97mwqfe3.d@gsw26
+    // § b97mwqfe3.d@s279t
     let callee_paths: BTreeSet<&str> = then
         .callees
         .iter()

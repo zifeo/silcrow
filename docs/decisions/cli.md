@@ -38,7 +38,7 @@ Asked by the owner on 2026-11-30, and on 2026-12-06 for `:/`, since an agent cop
 
 ## Fix
 
-`fix` repairs form: the ids, letters and cite paths a writer may not pick, and the pins of markers nobody has judged yet. A pin that drifted is a behaviour change, and approving one is an act a person answers for, so it belongs to `accept` alone, and deleting its digest so that `fix` pins it again is no way around that. A hashing scheme change is the one event that moves digests while no code moves, those of every pin that reads a part it bumped, and only the pins that provably held are rewritten for it.
+`fix` repairs form: the ids, letters and cite paths a writer may not pick, the pins of markers nobody has judged yet, and the digest of a pin that only the pinned spans nested in it moved, which [t01d8tt8q](model/markers.md#t01d8tt8q) keeps pinned. A pin that drifted is a behaviour change, and approving one is an act a person answers for, so it belongs to `accept` alone, and deleting its digest so that `fix` pins it again is no way around that. A hashing scheme change is the one event that moves digests while no code moves, those of every pin that reads a part it bumped, and only the pins that provably held are rewritten for it.
 
 **§ <a id="jed5hb8sa">jed5hb8sa</a> `fix` mints provisional ids, rewrites pointers and cite links, and pins new bare markers, and it never re-pins a pin that drifted.**
 

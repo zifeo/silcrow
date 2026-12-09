@@ -1198,6 +1198,18 @@ impl Drift {
         self.message_since(cause, "the last commit that held this pin")
     }
 
+    /// The error of a pin that only the pinned spans nested in it moved since the last commit
+    /// that held it, which `fix` re-pins with no reading.
+    pub fn punched_message(&self) -> String {
+        format!(
+            "{}:{}: § {} reads what the last commit that held its pin @{} read, and only the pinned spans cut out of it moved since. Run `silcrow fix` to re-pin it.",
+            self.path.display(),
+            self.line,
+            self.pin.display(),
+            self.pin.digest.as_deref().unwrap_or_default(),
+        )
+    }
+
     /// The message of a drift whose cause is read since `since`, an earlier commit than the
     /// last one that held the pin.
     pub fn message_since(&self, cause: Option<&str>, since: &str) -> String {
@@ -1305,7 +1317,7 @@ fn verify_fallback(file: &CodeFile, texts: &PinTexts, out: &mut FileCheck) {
             continue;
         }
         for pin in marker::markers_in_line(line) {
-            // § d1bc2zca5.a@zgszg
+            // § d1bc2zca5.a@0h4mt
             if file.is_empty_span(idx) {
                 out.errors.push(empty_span(path, idx, &pin));
                 continue;
@@ -1317,7 +1329,8 @@ fn verify_fallback(file: &CodeFile, texts: &PinTexts, out: &mut FileCheck) {
                 out.errors.push(unknown_clause(path, idx, &pin));
                 continue;
             };
-            let Some(actual) = mint_fallback_digest(path, text, &lines, idx, addr_text) else {
+            let Some(actual) = mint_fallback_digest(path, text, &lines, idx, addr_text, false)
+            else {
                 out.errors.push(format!(
                     "{}:{}: could not delimit span for § {}",
                     path.display(),
@@ -1415,7 +1428,7 @@ impl TreeTokens {
                     let digest = self
                         .texts
                         .of(&pin)
-                        .and_then(|t| mint_fallback_digest(rel, text, &lines, idx, t));
+                        .and_then(|t| mint_fallback_digest(rel, text, &lines, idx, t, false));
                     if let Some(digest) = digest {
                         out.insert((idx, pin.display()), digest);
                     }
@@ -1708,13 +1721,13 @@ fn remint_fallback_text(
     texts: &PinTexts,
     only: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Option<String> {
-    // § d1bc2zca5.a@55b23
+    // § d1bc2zca5.a@axxyd
     remint_lines(text, |lines, idx, pin| {
         if !only(pin) || marker::is_one(lines[idx]) {
             return None;
         }
         let addr_text = texts.of(pin)?;
-        let digest = mint_fallback_digest(path, text, lines, idx, addr_text)?;
+        let digest = mint_fallback_digest(path, text, lines, idx, addr_text, false)?;
         Some(format!("@{digest}"))
     })
 }
@@ -2441,6 +2454,60 @@ fn mint_pin_digests(
     // § end kv22y3ap6.m
 }
 
+/// The digest of the pin on 0-based line `idx` of `code` as `check` computes it, or, with
+/// `whole`, with no nested span cut out of its span.
+pub fn digest_at(
+    code: &CodeFile,
+    idx: usize,
+    addr_text: &str,
+    follow: &FollowIndex,
+    whole: bool,
+) -> Option<String> {
+    let Some(lang) = code.lang else {
+        let lines: Vec<&str> = code.text.lines().collect();
+        return mint_fallback_digest(&code.rel, &code.text, &lines, idx, addr_text, whole);
+    };
+    let pinned = match whole {
+        true => Vec::new(),
+        false => code.pinned_lines(),
+    };
+    let file = FileSpans {
+        source: &code.text,
+        tree: Parse::File(code),
+        extents: &code.extents,
+        pinned: &pinned,
+        shift: None,
+    };
+    mint_pin_digests(lang, &code.rel, &file, idx, addr_text, follow)
+}
+
+/// A pin as one tree holds it: its file, its 0-based marker line and the follow index of
+/// that tree.
+pub type PinIn<'a> = (&'a CodeFile, usize, &'a FollowIndex);
+
+/// Whether only the pinned spans nested in a pin moved its digest from `then` to `now`: on
+/// `then` its span hashes to `written` under `addr_text`, the text its address has now, so it
+/// held there under the same text, and with no nested span cut out it hashes alike on both.
+pub fn punch_only(then: PinIn<'_>, now: PinIn<'_>, written: &str, addr_text: &str) -> bool {
+    // § t01d8tt8q.l@yde5e
+    let digest =
+        |(file, idx, follow): PinIn<'_>, whole| digest_at(file, idx, addr_text, follow, whole);
+    let whole = digest(now, true);
+    whole.is_some()
+        && digest(then, false).as_deref() == Some(written)
+        && digest(then, true) == whole
+}
+
+/// `text` with the digest of each pin `digests` keys by its 0-based line and its address
+/// rewritten to the one it maps to, or `None` when none moves.
+pub fn rewrite_digests(text: &str, digests: &BTreeMap<(usize, String), String>) -> Option<String> {
+    remint_lines(text, |_, idx, pin| {
+        digests
+            .get(&(idx, pin.display()))
+            .map(|digest| format!("@{digest}"))
+    })
+}
+
 /// The error for a pin on `idx` whose file holds an `ERROR` or `MISSING` node that can hide a
 /// declaration its span reads. A grammar gap on valid code gives one too, so it does not call
 /// the code wrong.
@@ -2608,21 +2675,26 @@ fn broken_callee(
     follow.broken_callee(path, to_index(start), to_index(end), &punch, &prefix)
 }
 
+/// With `whole`, no nested span is cut out of the span.
 fn mint_fallback_digest(
     path: &Path,
     source: &str,
     lines: &[&str],
     marker_idx: usize,
     addr_text: &str,
+    whole: bool,
 ) -> Option<String> {
-    // § k6rfj5k37.a@jfx0b
+    // § k6rfj5k37.a@13fv6
     let unmarked = unmarked_lines(path, source, None);
     if unmarked[marker_idx] {
         return None;
     }
     let ends = marker::explicit_ends_in(&unmarked, source);
     let (start, end) = fallback_span(lines, &ends, marker_idx);
-    let punch = fallback_inner_punches(lines, &ends, &unmarked, marker_idx, start, end);
+    let punch = match whole {
+        true => Vec::new(),
+        false => fallback_inner_punches(lines, &ends, &unmarked, marker_idx, start, end),
+    };
     Some(fallback::mint_clause(
         extension(path),
         source,
@@ -2769,6 +2841,43 @@ mod tests {
             &|_| true,
         )
         .unwrap_or_else(|| src.to_string())
+    }
+
+    /// `src/x.rs` of a function pinned on its 0-based line 1, with `body` as its statements.
+    fn punch_fn(body: &str) -> CodeFile {
+        CodeFile::new(
+            PathBuf::from("src/x.rs"),
+            format!("fn f() -> u32 {{\n    // \u{a7} abcdefgh1@00000\n{body}}}\n"),
+        )
+    }
+
+    const BODY: &str = "    let a = 1;\n    let b = a + 1;\n    b\n";
+
+    #[test]
+    fn punch_only_holds_when_only_a_nested_pin_moved() {
+        let follow = FollowIndex::default();
+        let then = punch_fn(BODY);
+        let written = digest_at(&then, 1, "t", &follow, false).unwrap();
+        let nest = |body: &str| {
+            punch_fn(&body.replacen(
+                "    let a = 1;\n",
+                "    // \u{a7} bcdefgh12@00000\n    let a = 1;\n    // \u{a7} end bcdefgh12\n",
+                1,
+            ))
+        };
+        let placed = nest(BODY);
+        assert_ne!(digest_at(&placed, 1, "t", &follow, false).unwrap(), written);
+        let punched = |now: &CodeFile, text: &str| {
+            punch_only((&then, 1, &follow), (now, 1, &follow), &written, text)
+        };
+        assert!(punched(&placed, "t"));
+        assert!(!punched(&placed, "u"), "a text edit is read");
+        assert!(!punched(&nest(&BODY.replace("a + 1", "a + 2")), "t"));
+        assert!(!punched(&nest(&BODY.replace("= 1;", "= 2;")), "t"));
+        assert!(
+            !punch_only((&then, 1, &follow), (&placed, 1, &follow), "zzzzz", "t"),
+            "a pin that did not hold then is read"
+        );
     }
 
     const GUIDE: &str = "# Guide\n\n## Billing\n\n<!-- § abcdefgh1@00000 -->\n\nAn invoice is final.\n\n### Detail\n\nMore.\n\n## Other\n\nUnrelated.\n";

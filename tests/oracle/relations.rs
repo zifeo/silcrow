@@ -2428,7 +2428,7 @@ pub fn invariants(w: &World) -> Vec<Failure> {
         .iter()
         .map(|(inv, args, detail)| {
             let (relation, laws): (&'static str, &'static [&'static str]) = if inv == "I1" {
-                ("I1", &["t01d8tt8q", "t01d8tt8q.d", "t01d8tt8q.e"])
+                ("I1", &["t01d8tt8q", "t01d8tt8q.k", "t01d8tt8q.e"])
             } else {
                 ("I2", &["sh08cg85f.o", "m2gcm2ckr.c", "sh08cg85f.j"])
             };

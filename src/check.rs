@@ -146,7 +146,7 @@ impl Others {
 /// Check each project on its own and merge the reports. With `prefix`, every finding names its
 /// project path.
 pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Result<CheckReport> {
-    // § egfcsmhyg.b@jam7p
+    // § egfcsmhyg.b@806ce
     let mut report = CheckReport::empty();
     // Projects share no code, so each is checked beside the others and merged in order.
     let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
@@ -1341,7 +1341,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
     // The code parse and its follow index and the provisional scan do not depend on the note
     // scan, so they run beside it. Errors still surface in the order of the sequential steps.
     std::thread::scope(|s| {
-        // § r4dndth75.f@j3b8j
+        // § r4dndth75.f@0xjap
         let code = crate::par::spawn(s, || {
             let code = span::CodeFile::read_all(root)?;
             let follow = crate::follow::FollowIndex::from_files(&code, &policy.tests);
@@ -1365,7 +1365,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             .extend(unheld_struck_mentions(ws, project, &scan)?);
         let drafts = drafts_of(&scan, Some(root));
         report.drafts = drafts.iter().map(|(line, _)| line.clone()).collect();
-        // § one k4b5m9ywj.a@nn150
+        // § one k4b5m9ywj.a@4ym9y
         if policy.drafts == crate::policy::Drafts::Error {
             report.refused = drafts;
         }
@@ -1415,7 +1415,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             );
         }
         report.errors.extend(blocked_errors(&code, blocked));
-        // § wwam5ewba@167tb
+        // § wwam5ewba@gfjvy
         let wide = crate::par::map(
             code.iter()
                 .filter(|f| f.too_deep().is_none() && f.text.contains('§'))
@@ -1446,8 +1446,24 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             .warnings
             .extend(untracked_reads(root, &code, &follow)?);
         let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
-        let messages = drift_messages(root, &scan, code, follow, &drifts)?;
-        // § jncrstyg1.ba@x27kx
+        let messages = drift_messages(root, &scan, &texts, code, follow, &drifts)?;
+        // § t01d8tt8q.l@8tda7
+        // A pin only the spans nested in it moved is no drift to read and accept: `fix` re-pins it.
+        let mut kept = (Vec::new(), Vec::new(), Vec::new());
+        for ((d, read), (text, scheme_only, punched)) in drifts.into_iter().zip(reads).zip(messages)
+        {
+            match punched {
+                true => report.errors.push(text),
+                false => {
+                    kept.0.push(d);
+                    kept.1.push(read);
+                    kept.2.push((text, scheme_only));
+                }
+            }
+        }
+        let (drifts, reads, messages) = kept;
+        // § end t01d8tt8q.l
+        // § jncrstyg1.ba@3h6av
         // The scheme moved no code the callers of a boundary reach.
         report.warnings.extend(
             drifts
@@ -1675,16 +1691,22 @@ fn drift_reads(
 /// commit does not hold, or under which nothing it reads moved, is read since the commit that
 /// wrote its digest when the block records a scheme, and names every input
 /// when that commit holds nothing either. Each message comes with whether the scheme is the
-/// drift's only cause.
+/// drift's only cause, and whether only the pinned spans nested in it moved it since `HEAD`.
 fn drift_messages(
     root: &Path,
     scan: &Scan,
+    texts: &span::PinTexts,
     code: Vec<span::CodeFile>,
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
-) -> Result<Vec<(String, bool)>> {
-    // § z0xqn70bp.a@x1v5b
-    let fallback = || drifts.iter().map(|d| (d.message(None), false)).collect();
+) -> Result<Vec<(String, bool, bool)>> {
+    // § z0xqn70bp.a@5gxnj
+    let fallback = || {
+        drifts
+            .iter()
+            .map(|d| (d.message(None), false, false))
+            .collect()
+    };
     if drifts.is_empty() {
         return Ok(Vec::new());
     }
@@ -1696,6 +1718,7 @@ fn drift_messages(
     }
     let now = crate::diff::Tree::of(code, follow, &scan.laws);
     let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
+    let punched = punch_only_drifts(root, &then, &now, texts, drifts)?;
     let recorded = scheme::recorded_in(root)?;
     let binary = scheme::Scheme::binary();
     let bump = |recorded: Option<&scheme::Scheme>, path: &Path| {
@@ -1738,7 +1761,13 @@ fn drift_messages(
     // version of a part a pin reads, that pin drifts, so it reads that part as its cause instead.
     let mut earlier: BTreeMap<String, crate::diff::Tree> = BTreeMap::new();
     let mut out = Vec::new();
-    for (d, found) in drifts.iter().zip(causes) {
+    for ((d, found), punched) in drifts.iter().zip(causes).zip(punched) {
+        // § t01d8tt8q.l@ycn2f
+        if punched {
+            out.push((d.punched_message(), false, true));
+            continue;
+        }
+        // § end t01d8tt8q.l
         let tested = crate::span_lang::lang_for_path(&d.path).is_some();
         let moved = bump(recorded.as_ref(), &d.path);
         let found = found?;
@@ -1750,17 +1779,17 @@ fn drift_messages(
             Some(rev) => scheme::recorded_at(root, rev)?,
             None => None,
         };
-        // § z0xqn70bp.f@yhdjf
+        // § z0xqn70bp.f@xhc22
         // A merge can bring a digest that a commit wrote under this binary's scheme while the
         // block records another: the scheme then moved nothing under it.
         let current = written.is_some() && bump(written.as_ref(), &d.path).is_none();
         // § end z0xqn70bp.f
         let scheme_only = found.is_none() && moved.is_some() && !current;
-        // § one t01d8tt8q.d@2d6tz
+        // § one t01d8tt8q.k@9w7ca
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
             None if scheme_only => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@3eyc2
+            // § one z0xqn70bp.e@g933j
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
@@ -1802,9 +1831,63 @@ fn drift_messages(
             },
             None => d.message(None),
         };
-        out.push((message, scheme_only));
+        out.push((message, scheme_only, false));
     }
     Ok(out)
+}
+
+/// For each of `drifts`, whether only the pinned spans nested in it moved it since `then`, the
+/// tree `HEAD` holds, read on `now`: `span::punch_only` of its pin where `then` writes it with the
+/// same digest. A file with no tested grammar, which no tree parses, is read at `HEAD` alone.
+pub fn punch_only_drifts(
+    root: &Path,
+    then: &crate::diff::Tree,
+    now: &crate::diff::Tree,
+    texts: &span::PinTexts,
+    drifts: &[span::Drift],
+) -> Result<Vec<bool>> {
+    // § t01d8tt8q.l@fh5tk
+    let untested: Vec<PathBuf> = drifts
+        .iter()
+        .filter(|d| crate::span_lang::lang_for_path(&d.path).is_none())
+        .map(|d| d.path.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let held: BTreeMap<PathBuf, span::CodeFile> = untested
+        .iter()
+        .cloned()
+        .zip(crate::published::blobs_at(root, "HEAD", &untested)?)
+        .filter_map(|(rel, text)| Some((rel.clone(), span::CodeFile::new(rel, text?))))
+        .collect();
+    Ok(drifts
+        .iter()
+        .map(|d| {
+            let (Some(written), Some(addr_text), Some(file)) =
+                (d.pin.digest.as_deref(), texts.of(&d.pin), now.file(&d.path))
+            else {
+                return false;
+            };
+            let was = match held.get(&d.path) {
+                Some(was) => was
+                    .text
+                    .lines()
+                    .position(|line| line.trim() == d.bit)
+                    .map(|idx| (was, idx)),
+                None => then
+                    .pin(&d.pin, &d.path)
+                    .and_then(|(rel, line, _)| Some((then.file(&rel)?, line - 1))),
+            };
+            was.is_some_and(|(was, idx)| {
+                span::punch_only(
+                    (was, idx, then.follow()),
+                    (file, d.line - 1, now.follow()),
+                    written,
+                    addr_text,
+                )
+            })
+        })
+        .collect())
 }
 
 /// Each pin of the project at `root` that `diff` folds as a scheme remint, by its file and
