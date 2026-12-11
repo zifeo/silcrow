@@ -194,7 +194,7 @@ pub fn plan_scoped(
     project: &ProjectRef,
     staged_only: Option<&[PathBuf]>,
 ) -> Result<ResolvePlan> {
-    // § fxas3vhge.c@g3bj6
+    // § fxas3vhge.c@5mxdf
     let mut actions = Vec::new();
     let mut warnings = Vec::new();
     let mut name_to_id: BTreeMap<String, String> = BTreeMap::new();
@@ -636,11 +636,11 @@ fn refuse_taken_ids(
 }
 
 /// An active clause written by hand on a letter the comparison point holds struck or as a
-/// tombstone, or that the history of the default branch wrote and the point no longer does, is
-/// refused as a taken id is: the letter would name a second obligation. A shallow clone cuts
-/// that history, so there the comparing `check` judges the letter.
+/// tombstone, or that the history of the default branch wrote up to the point and the point no
+/// longer does, is refused as a taken id is: the letter would name a second obligation. A
+/// shallow clone cuts that history, so there the comparing `check` judges the letter.
 fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Result<()> {
-    // § pxb8k3rpp.o@zjerm
+    // § pxb8k3rpp.o@vk2mp
     if crate::side::is_shallow(root) {
         return Ok(());
     }
@@ -661,7 +661,9 @@ fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Res
         return Ok(());
     };
     let published = crate::published::at(root, &base)?;
-    let history = ws.held_letters(root)?;
+    // Up to the point alone: a letter the default branch wrote after it is new to this
+    // branch, not deleted, and a merge brings it in unchanged.
+    let history = crate::published::held_letters(root, &ws.held_point(&base)?)?;
     let mut burned = Vec::new();
     for law in &scan.laws {
         let Some(then) = published.law_of(law) else {
