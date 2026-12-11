@@ -476,6 +476,53 @@ fn a_burned_letter_meets_the_same_fate_in_a_shallow_and_a_full_clone() {
     }
 }
 
+/// A merge that brings into a shared branch a clause the default branch lettered after the
+/// branch forked is not a letter given again (pxb8k3rpp.o): what the default branch wrote after
+/// the point is new to the branch, not deleted.
+#[test]
+fn a_merge_brings_in_letters_the_default_branch_added_after_the_fork() {
+    let dir = installed();
+    let root = dir.path();
+    write(root, "docs/decisions/n.md", LAW);
+    write(root, "pay.py", CODE);
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "base"]);
+    git(root, &["checkout", "-q", "-b", "side"]);
+    write(root, "notes.txt", "side\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "side"]);
+    let remote = tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    git(root, &["push", "-q", "--no-verify", "origin", "side"]);
+    git(root, &["checkout", "-q", "main"]);
+    let note = read(root, "docs/decisions/n.md");
+    let id = note.split("<a id=\"").nth(1).unwrap()[..9].to_string();
+    write(
+        root,
+        "docs/decisions/n.md",
+        &format!("{note}\n- (b) Halves drop.\n"),
+    );
+    let code = read(root, "pay.py");
+    write(
+        root,
+        "pay.py",
+        &format!("{code}\n\ndef half(x):\n    # § {id}.b\n    return x // 2\n"),
+    );
+    run(root, &["fix", "--write"]).success();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "b"]);
+    git(root, &["push", "-q", "--no-verify", "origin", "main"]);
+    git(root, &["checkout", "-q", "side"]);
+    git(root, &["merge", "-q", "--no-ff", "--no-commit", "main"]);
+    let (out, ok) = commit(root, "merge main");
+    assert!(ok, "{out}");
+}
+
 /// A shallow clone is hidden to `pre-commit` (d0ta3jafx.z): it passes, blocks on the tracked
 /// default branch and warns on a new branch as a full clone does, without the history.
 #[test]

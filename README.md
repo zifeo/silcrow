@@ -236,7 +236,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-`VERSION=0.4.2` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
+`VERSION=0.4.3` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
 
 Then, at the root of a git repository:
 
@@ -616,11 +616,11 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.2 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.3 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.4.2` with `version: 0.4.2` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.4.2` holds it for a container job.
+`uses: zifeo/silcrow@v0.4.3` with `version: 0.4.3` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.4.3` holds it for a container job.
 
 With `CI` set, `check` compares against the merge-base of `HEAD` and the merge target the forge names (GitHub, GitLab, Bitbucket, Azure Pipelines, Jenkins, Buildkite, Woodpecker), or `--base <ref>`. It prints the `diff --md` packet, appends it to the GitHub job summary where the person who merges reads it, and names each change under it. Those pass: only what breaks the graph fails, so a legitimate `accept` never turns CI red. Under `drafts="error"`, each draft the tree holds fails it too. The check reads the history of the target for the ids a removed law held, so a shallow clone fails: hence `fetch-depth: 0`.
 
@@ -635,7 +635,7 @@ silcrow:
     GIT_DEPTH: 0
   script:
     - apk add --no-cache bash curl git
-    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.2 OUT_DIR=/usr/local/bin bash
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.3 OUT_DIR=/usr/local/bin bash
     - silcrow check --all --review-out silcrow-review.md
   artifacts:
     paths: [silcrow-review.md]
