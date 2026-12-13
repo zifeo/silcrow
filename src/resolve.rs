@@ -1075,19 +1075,16 @@ fn repin_punched(
     only: Option<&[PathBuf]>,
     dry_run: bool,
 ) -> Result<WritePlan> {
-    // § t01d8tt8q.l@441bh
+    // § t01d8tt8q.l@fbt2f
     let head = crate::git::git(root)
-        .args(["ls-tree", "-r", "-z", "HEAD", "--", "."])
+        .args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
         .output()?;
     if !head.status.success() {
         return Ok(pins);
     }
-    let blobs: BTreeMap<PathBuf, String> = String::from_utf8_lossy(&head.stdout)
-        .split('\0')
-        .filter_map(|entry| {
-            let (meta, path) = entry.split_once('\t')?;
-            Some((PathBuf::from(path), meta.split(' ').nth(2)?.to_string()))
-        })
+    let blobs: BTreeMap<PathBuf, String> = crate::diff::listed_at(root, "HEAD")?
+        .into_iter()
+        .map(|(blob, rel)| (rel, blob))
         .collect();
     let planned: BTreeMap<&Path, &str> = pins
         .writes

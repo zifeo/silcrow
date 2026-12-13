@@ -746,7 +746,7 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@w772e
+    // § rwvvdms6f@4a098
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
@@ -825,64 +825,38 @@ fn verify_rewrite_genealogy(
 
 fn rewrite_changed_paths(root: &Path, before: &str) -> Result<BTreeSet<PathBuf>> {
     let out = crate::git::git(root)
-        .args(["diff", "--relative", "--name-only", before, "HEAD"])
+        .args(["diff", "--relative", "--name-only", "-z", before, "HEAD"])
         .output()?;
     if !out.status.success() {
         return Ok(BTreeSet::new());
     }
     Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|line| !line.is_empty())
+        .split_terminator('\0')
         .map(PathBuf::from)
         .collect())
 }
 
 fn pre_rewrite_law_ids(root: &Path, before: &str) -> Result<BTreeSet<String>> {
-    let mut ids = BTreeSet::new();
-    let project = crate::walk::Project::at_rev(root, before)?;
-    let out = crate::git::git(root)
-        .args(["ls-tree", "-r", "--name-only", before, "--"])
-        .args(
-            project
-                .notes
-                .roots()
-                .iter()
-                .map(|dir| match dir.as_os_str().is_empty() {
-                    true => Path::new("."),
-                    false => dir.as_path(),
-                }),
-        )
-        .output()?;
-    if !out.status.success() {
-        return Ok(ids);
+    if !crate::git::git(root)
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{before}^{{commit}}"),
+        ])
+        .output()?
+        .status
+        .success()
+    {
+        return Ok(BTreeSet::new());
     }
-    for rel in String::from_utf8_lossy(&out.stdout).lines() {
-        if rel.is_empty() || !project.is_note(Path::new(rel)) {
-            continue;
-        }
-        let scan = scan_at_rev(root, before, &PathBuf::from(rel));
-        for law in scan.laws {
-            if !hash::is_provisional_id(&law.id) {
-                ids.insert(law.id);
-            }
-        }
-    }
-    Ok(ids)
-}
-
-fn scan_at_rev(root: &Path, rev: &str, rel: &Path) -> parse::Scan {
-    let spec = format!("{}:./{}", rev, rel.to_string_lossy());
-    let out = crate::git::git(root).args(["show", &spec]).output().ok();
-    let Some(out) = out else {
-        return parse::Scan::default();
-    };
-    if !out.status.success() {
-        return parse::Scan::default();
-    }
-    let Ok(text) = String::from_utf8(out.stdout) else {
-        return parse::Scan::default();
-    };
-    parse::scan_text(rel, &text)
+    // The historical note reader locates the project at that commit and walks blobs by id.
+    Ok(crate::published::at(root, before)?
+        .laws()
+        .iter()
+        .filter(|law| !hash::is_provisional_id(&law.id))
+        .map(|law| law.id.clone())
+        .collect())
 }
 
 /// Every live law under the cap, else only the laws of changed notes, with a warning that
@@ -1393,6 +1367,73 @@ mod tests {
             Some(stale)
         );
         assert!(rewritten_commit(dir.path(), Some("amend"), &mut "".as_bytes()).is_err());
+    }
+
+    /// A rewrite whose replaced commit held the project in another directory reads the laws
+    /// that commit held there, so their genealogy is still verified.
+    #[test]
+    fn the_laws_before_a_rewrite_are_read_where_the_replaced_commit_held_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = scratch_git(dir.path());
+        let write = |rel: &str, text: &str| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        git(&["init", "-q"]);
+        write(
+            "old/AGENTS.md",
+            "<silcrow notes=\"docs/decisions/**/*.md\">\n</silcrow>\n",
+        );
+        write(
+            "old/docs/decisions/n.md",
+            "# N\n\n**§ <a id=\"k7m2x9p4a\">k7m2x9p4a</a> A law.**\n",
+        );
+        // A note name can span lines even though a cat-file batch request cannot.
+        #[cfg(unix)]
+        write(
+            "old/docs/decisions/a\nb.md",
+            "# Other\n\n**§ <a id=\"c2ptr2t4v\">c2ptr2t4v</a> A second law.**\n",
+        );
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+        let before = git(&["rev-parse", "HEAD"]);
+        git(&["mv", "old", "new"]);
+        git(&["commit", "-q", "-m", "move"]);
+        let ids = pre_rewrite_law_ids(&dir.path().join("new"), &before).unwrap();
+        let expected = BTreeSet::from([
+            "k7m2x9p4a".to_string(),
+            #[cfg(unix)]
+            "c2ptr2t4v".to_string(),
+        ]);
+        assert_eq!(ids, expected);
+
+        // At the cap only changed notes are checked. Their paths must match the scan.
+        #[cfg(unix)]
+        {
+            let moved = git(&["rev-parse", "HEAD"]);
+            write(
+                "new/docs/decisions/a\nb.md",
+                "# Changed\n\n**§ <a id=\"c2ptr2t4v\">c2ptr2t4v</a> A second law.**\n",
+            );
+            git(&["commit", "-qam", "change note"]);
+            let project = dir.path().join("new");
+            let changed = rewrite_changed_paths(&project, &moved).unwrap();
+            let live = [
+                (
+                    "k7m2x9p4a".to_string(),
+                    PathBuf::from("docs/decisions/n.md"),
+                ),
+                (
+                    "c2ptr2t4v".to_string(),
+                    PathBuf::from("docs/decisions/a\nb.md"),
+                ),
+            ];
+            assert_eq!(
+                select_genealogy_ids(&live, &changed, live.len()).0,
+                ["c2ptr2t4v"]
+            );
+        }
     }
 
     #[test]

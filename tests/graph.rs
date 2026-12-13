@@ -1829,6 +1829,30 @@ fn a_drift_never_names_the_move_of_its_project_as_the_commit_that_wrote_its_dige
     assert!(!text.contains(moved.trim()), "{text}");
 }
 
+/// z0xqn70bp: a project moved in the index and not yet committed reads each pin where `HEAD`
+/// holds it, so a drift there names what moved under it since `HEAD`, never a commit before it.
+#[test]
+fn a_drift_in_a_project_moved_since_head_names_what_moved_under_it() {
+    let dir = monorepo();
+    let root = dir.path();
+    git(root, &["mv", "packages/billing", "packages/pay"]);
+    let code = read(root, "packages/pay/src/lib.rs");
+    write(
+        root,
+        "packages/pay/src/lib.rs",
+        &code.replace("    mark();\n", "    mark();\n    mark();\n"),
+    );
+    git(root, &["add", "-A"]);
+    let out = run(&root.join("packages/pay"), &["check"]).failure();
+    let text = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+    let line = text
+        .lines()
+        .find(|line| line.contains("changed since its pin"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(line.contains("its span reads otherwise"), "{line}");
+    assert!(!line.contains("the commit that wrote its digest"), "{line}");
+}
+
 /// egfcsmhyg.h, g4vqb5q5m: `log`, `diff A..B` and `stats --history A..B` read their projects
 /// from the commit, so a worktree whose `AGENTS.md` is gone changes none of them, while a verb
 /// that reads the worktree says Silcrow is not installed.
@@ -4095,7 +4119,7 @@ fn a_comparing_check_names_each_repinned_address() {
         )))
         .stdout(predicates::str::contains("\n# Silcrow review against main\n"))
         .stdout(predicates::str::contains(format!(
-            "### {id}.a: behaviour change accepted"
+            "### {id}.a: pin updated"
         )))
         .stdout(predicates::str::contains(
             "Changed since the comparison point, named for the person who merges, as the packet above shows:",

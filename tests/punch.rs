@@ -316,3 +316,43 @@ fn a_pin_head_held_drifted_stays_a_drift_when_a_nested_pin_is_placed() {
         edit(root, FEE, &nested(inner));
     });
 }
+
+/// t01d8tt8q.l: in a project moved since `HEAD` and not yet committed, a nested marker placed
+/// leaves the pin around it to `fix`, which reads `HEAD` where it held the project.
+#[test]
+fn a_nested_pin_placed_in_a_project_moved_since_head_leaves_the_pin_around_it_to_fix() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    ok(root, &["install", "--write"]);
+    let app = root.join("app");
+    write(
+        &app,
+        "AGENTS.md",
+        "<silcrow notes=\"docs/decisions/**/*.md\">\n</silcrow>\n",
+    );
+    ok(&app, &["install", "--write"]);
+    write(&app, "docs/decisions/fees.md", NOTE);
+    write(&app, "src/lib.rs", CODE);
+    ok(root, &["fix", "--all", "--write"]);
+    let note = fs::read_to_string(app.join("docs/decisions/fees.md")).unwrap();
+    let ids: Vec<String> = note
+        .split("id=\"")
+        .skip(1)
+        .map(|rest| rest[..9].to_string())
+        .collect();
+    let (outer, inner) = (format!("{}.a", ids[0]), ids[1].clone());
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "init"]);
+    git(root, &["mv", "app", "pay"]);
+    let pay = root.join("pay");
+    let held = marker(&pay, &outer);
+    edit(&pay, FEE, &nested(&inner));
+    let fixed = ok(&pay, &["fix", "--write"]);
+    assert!(
+        fixed.contains(&format!("REPIN src/lib.rs:2: § {outer}")),
+        "{fixed}"
+    );
+    assert_ne!(marker(&pay, &outer), held);
+    ok(&pay, &["check"]);
+}

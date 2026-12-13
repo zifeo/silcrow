@@ -1995,8 +1995,9 @@ dependencies = [
 
 [[package]]
 name = "silcrow"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "arborium-cedar",
  "assert_cmd",

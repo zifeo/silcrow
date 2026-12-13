@@ -320,11 +320,11 @@ impl World {
             .envs(env.iter().copied())
             .output()
             .map_err(|e| format!("{program}: {e}"))?;
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
+        // Git's stdout supplies commit ids and paths. A warning on stderr is neither.
+        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+        if program != "git" || !out.status.success() {
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+        }
         Ok((out.status.success(), text))
     }
 

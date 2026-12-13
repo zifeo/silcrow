@@ -56,7 +56,7 @@ The file is not the unit of the review: the law is. A reviewer, a person or anot
 
 - (a) A place is a file, holding its pins on both sides, the code they read beyond their spans, and the followed callees that changed.
 
-**§ <a id="x6knpe5fd">x6knpe5fd</a> The review lists the laws by risk: deleted, retired, removed, then accepted behaviour changes, new laws, text changes, and the rest.**
+**§ <a id="kp6eeyee6">kp6eeyee6</a><a id="x6knpe5fd"></a> The review lists the laws by risk: deleted, retired, removed, then laws with updated pins, new laws, text changes, and the rest.**
 
 - (a) A law with an address made a draft, or made plain, ranks after the removed ones, since the `?` or the dropped `!` drops a duty its markers paid.
 
@@ -117,5 +117,9 @@ A line patch shows a reworded sentence as two whole lines to compare by eye, and
 - (i) ~~A changed input that more than one place reads, a followed callee or the YAML keys and entries around a span, shows once under shared causes, with each law and pin that reads it and one `accept` per project of exactly their addresses, and each place names it rather than repeat its patch.~~
 
 - (j) A changed input that more than one place reads, a followed callee or the YAML keys and entries around a span, shows once under shared causes, with each law and pin that reads it and one `accept` of exactly their addresses, and each place names it rather than repeat its patch.
+
+A function that a pin starts reading may have been there all along. Presenting its whole body as an addition makes the change that brought it into scope harder to find.
+
+- (k) When a pin starts following a function, the review folds its body and gives its line count only if the same file on each side identifies one function of that name with identical source. Otherwise the review shows the full addition.
 
 A pin of another project's law whose qualifier a move of that project rewrote shows under the law as each spelling names it, the old address removed and the new one added: the review reads the move as the drift it is ([kv22y3ap6.m](contract.md#kv22y3ap6)).

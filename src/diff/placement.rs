@@ -136,12 +136,14 @@ fn annotation(line: &str) -> bool {
         || crate::follow::parse_decl_mark(line).is_some()
 }
 
-/// The code of `text` with every annotation line set aside, one trimmed line each.
-fn code_of(text: &str) -> Vec<String> {
-    text.lines()
-        .filter(|line| !annotation(line))
-        .map(|line| strip_digests(line.trim()))
-        .collect()
+/// Keep indentation and literal contents when deciding whether only annotations moved.
+fn unannotated(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|line| !annotation(line))
+}
+
+/// Trim lines only for matching the code that entered or left a read.
+fn code_of(text: &str) -> impl Iterator<Item = String> + '_ {
+    unannotated(text).map(|line| strip_digests(line.trim()))
 }
 
 /// The lines of code a side's read of a pin holds in its own file: its span and the
@@ -265,7 +267,7 @@ pub(super) fn placement_of(
     let (Some(old_path), Some(old_line)) = (change.old_path.as_deref(), change.lines[0]) else {
         return Ok(Some(out));
     };
-    // § b97mwqfe3.a@rweea
+    // § b97mwqfe3.a@95ngw
     // A drift holds its span where its marker line was: each side's marker line is read anew.
     let old_text = side_text(files, old, old_path, true)?;
     let bit = |text: &str, line: usize| {
@@ -365,7 +367,7 @@ pub(super) fn placement_of(
     out.left = Listed::of(left);
     out.entered = Listed::of(entered);
     // § end b97mwqfe3.a
-    // § b97mwqfe3.d@s279t
+    // § b97mwqfe3.d@refy3
     let callee_paths: BTreeSet<&str> = then
         .callees
         .iter()
@@ -374,15 +376,13 @@ pub(super) fn placement_of(
         .filter(|read| *read != path && *read != old_path)
         .collect();
     // A file one side lacks, moved or deleted, moved what the pin reads.
-    let side = |side: &Side, read: &str| {
-        side.files
-            .get(Path::new(read))
-            .map(|file| code_of(&file.text))
-    };
-    let same_code = code_of(old_text) == code_of(text)
+    let same_code = unannotated(old_text).eq(unannotated(text))
         && callee_paths.into_iter().all(|read| {
-            let then = side(old, read);
-            then.is_some() && then == side(new, read)
+            let path = Path::new(read);
+            old.files
+                .get(path)
+                .zip(new.files.get(path))
+                .is_some_and(|(a, b)| unannotated(&a.text).eq(unannotated(&b.text)))
         });
     out.annotations = same_code
         && then.binding == now.binding

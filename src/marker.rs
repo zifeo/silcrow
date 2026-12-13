@@ -467,10 +467,13 @@ pub fn entry_for(line: &str, address: &str) -> Option<MarkerAddr> {
     if all.len() <= 1 {
         return all.pop();
     }
-    all.into_iter().find(|pin| {
-        let local = pin.display();
-        address == local || address.ends_with(&format!(":{local}"))
-    })
+    // A qualified entry can share its local id with a pin in the current project.
+    if let Some(at) = all.iter().position(|pin| pin.display() == address) {
+        return Some(all.swap_remove(at));
+    }
+    let (_, local) = address.rsplit_once(':')?;
+    all.into_iter()
+        .find(|pin| pin.project.is_none() && pin.display() == local)
 }
 
 /// The `§ one` line without the entries `gone` names, `None` when no entry stays.
@@ -688,6 +691,15 @@ mod tests {
         );
         assert!(markers_in_line("<!-- § one c2ptr2t4v -->").len() == 1);
         assert!(!is_one("// § c2ptr2t4v"));
+    }
+
+    #[test]
+    fn an_explicit_project_wins_over_the_same_local_address() {
+        let line = "// § one c2ptr2t4v.b@q6q41, lib:c2ptr2t4v.b@k3n7q";
+        let digest = |address| entry_for(line, address).unwrap().digest.unwrap();
+        assert_eq!(digest("lib:c2ptr2t4v.b"), "k3n7q");
+        assert_eq!(digest("c2ptr2t4v.b"), "q6q41");
+        assert_eq!(digest("app:c2ptr2t4v.b"), "q6q41");
     }
 
     #[test]

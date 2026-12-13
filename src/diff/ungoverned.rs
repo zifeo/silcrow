@@ -90,7 +90,7 @@ pub(super) fn ungoverned(
     texts: &FileMap,
     sides: Option<&[Side; 2]>,
 ) -> Result<Vec<FileHunks>> {
-    // § gtp41g8tf@bprrc
+    // § gtp41g8tf@162qg
     let files = git_hunks(root, base)?;
     // § gtp41g8tf.b@9mg0k
     let rows = test_rows(texts, sides);
@@ -121,7 +121,7 @@ struct Read {
 impl Read {
     /// `tests` the 0-based inclusive rows of the side's test code.
     fn of(rel: &Path, text: &str, tests: &[(usize, usize)]) -> Self {
-        // § gtp41g8tf.b@bb68j
+        // § gtp41g8tf.b@t9h0p
         let file = span::CodeFile::new(rel.to_path_buf(), text.to_string());
         let tests = tests
             .iter()
@@ -137,11 +137,20 @@ impl Read {
             .collect();
         // Whitespace inside a literal of a tested grammar is a byte of the program; with no
         // tested grammar its runs collapse too, as the fallback hashes them.
+        let within = |ranges: &[(usize, usize)], at: usize| {
+            ranges.iter().any(|&(start, end)| start <= at && at < end)
+        };
+        let mut field_text = Vec::new();
         let (comments, literals) = match (file.lang, file.tree()) {
-            (Some(lang), Some(tree)) => (
-                span_lang::comment_ranges(lang, tree),
-                span_lang::literal_ranges(lang, tree),
-            ),
+            (Some(lang), Some(tree)) => {
+                let mut comments = span_lang::comment_ranges(lang, tree);
+                if lang.id == "html" {
+                    // silcrow:follow
+                    field_text = span_lang::textarea_ranges(text, tree);
+                    comments.retain(|&(start, _)| !within(&field_text, start));
+                }
+                (comments, span_lang::literal_ranges(lang, tree))
+            }
             (Some(_), None) => {
                 return Self {
                     code: vec![None; lines.len()],
@@ -153,12 +162,17 @@ impl Read {
                 (fallback::comment_ranges(ext, text), Vec::new())
             }
         };
-        let within = |ranges: &[(usize, usize)], at: usize| {
-            ranges.iter().any(|&(start, end)| start <= at && at < end)
-        };
         let code = lines
             .iter()
             .map(|&(start, line)| {
+                if line.trim().is_empty() {
+                    let literal = !within(&comments, start)
+                        && file.lang.zip(file.tree()).is_some_and(|(lang, tree)| {
+                            // silcrow:follow
+                            span_lang::literal_whitespace(lang, text, tree, start)
+                        });
+                    return (!literal).then(String::new);
+                }
                 let end = start + line.len();
                 // A literal that spans a line break reads its break: no line of it compares alone.
                 let broken = literals
@@ -173,7 +187,7 @@ impl Read {
                     if within(&comments, at) {
                         continue;
                     }
-                    if ch.is_whitespace() && !within(&literals, at) {
+                    if ch.is_whitespace() && !within(&literals, at) && !within(&field_text, at) {
                         if !out.ends_with(' ') {
                             out.push(' ');
                         }
@@ -182,6 +196,10 @@ impl Read {
                     }
                 }
                 // Indentation is syntax in Python and YAML, so it stays as written.
+                // Keep spaces at the end of field text even when a real comment follows it.
+                if within(&field_text, end - 1) {
+                    return Some(out.trim_end_matches(['\r', '\n']).to_string());
+                }
                 let code = out.trim();
                 let lead = &line[..line.len() - line.trim_start().len()];
                 Some(match code.is_empty() {
@@ -268,11 +286,11 @@ fn alike(hunk: &Hunk, reads: &[Read; 2]) -> bool {
     }
 }
 
-/// Keep of each hunk of `file` only its lines that are not blank, that no governed line of
+/// Keep of each hunk of `file` only its lines that carry code or data, that no governed line of
 /// their side holds and that lie outside test code, each run of them a hunk of its own, and of
 /// those runs the ones whose two sides read otherwise.
 fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2], reads: &[Read; 2]) {
-    // § gtp41g8tf@bzxcg
+    // § gtp41g8tf@aa71x
     let empty = BTreeSet::new();
     let old_lines = governed[0].get(&file.path).unwrap_or(&empty);
     let new_lines = governed[1].get(&file.path).unwrap_or(&empty);
@@ -289,12 +307,15 @@ fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2], reads: &[Read; 2])
         let mut run: Option<Hunk> = None;
         for line in &hunk.lines {
             let removed = line.starts_with('-');
-            // A blank line carries no rule: it neither stands alone nor joins a run.
-            let governs = line[1..].trim().is_empty()
-                || match removed {
-                    true => old_lines.contains(&old) || reads[0].tests.contains(&old),
-                    false => new_lines.contains(&new) || reads[1].tests.contains(&new),
-                };
+            let (read, lines, number) = if removed {
+                (&reads[0], old_lines, old)
+            } else {
+                (&reads[1], new_lines, new)
+            };
+            // A blank line can be data inside a multiline literal or an unreadable file.
+            let blank =
+                line[1..].trim().is_empty() && !matches!(read.code.get(number - 1), Some(None));
+            let governs = blank || lines.contains(&number) || read.tests.contains(&number);
             if governs {
                 kept.extend(run.take());
             } else {
@@ -627,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_changed_line_is_never_under_no_law() {
+    fn a_blank_line_of_layout_splits_a_run_under_no_law() {
         let mut file = FileHunks {
             path: "src/a.rs".into(),
             old_path: Some("src/a.rs".into()),

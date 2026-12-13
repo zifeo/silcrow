@@ -6,7 +6,7 @@ const TOPICS: &[&str] = &[
 ];
 
 pub fn print(topic: Option<&str>) -> Result<()> {
-    // § xyd17m6cv@vkkp6
+    // § xyd17m6cv@mhzqm
     let text = match topic {
         None => index(),
         Some("explore") => topic_explore(),
@@ -320,22 +320,24 @@ fn topic_squash() -> String {
     )
 }
 
+const CHANGE_PROMISE: &str = "Before changing a promise, give one input for which the old and proposed outcomes differ. If the request settles that difference, quote it and proceed without asking again. If an earlier decision conflicts and the intended outcome is unclear, ask one question using that input.";
+
 fn topic_accept() -> String {
-    // § xnsbksxv6.c@qsspg
+    // § xnsbksxv6.c@kt0gd
     format!(
         concat!(
             "# accept\n\
          \n\
          {workflow}\
-         Accept a law or a clause as it now stands. Run `{} <id>` or `{0} <id>.<letter>`.\n\
+         Accept a law or a clause as it now stands. Run `{} <id>` or `{0} <id>.<letter>`. A pin update records what the code now reads. It leaves the decision with the person. {change_promise}\n\
          \n\
          - Accept only the drift your change caused, by listing its addresses in one call, `{0} <a> <b>`: they are re-pinned in one reading of the tree, much faster than one call each. When one fails, or would remint a law, nothing is written: accept that one alone. A struck address among them loses its markers and keeps its text, as it does alone.\n\
-         - `{0} --drifted` takes every drifted pin of the project, and with `--all` of every project, by the same rule. It approves them all, so use it only when every drift is yours to approve: after `{1} --remint` for a hashing scheme change, or after a refactor you just made and read in `diff`. `{0} --drifted --path <file>`, repeatable, takes only the drifted pins in those files or that read them: the drift of the files you touched.\n\
+         - `{0} --drifted` takes every drifted pin of the project, and with `--all` of every project, by the same rule. It re-pins them all, so use it only when you reviewed every drift and each is yours: after `{1} --remint` for a hashing scheme change, or after a refactor you just made and read in `diff`. `{0} --drifted --path <file>`, repeatable, takes only the drifted pins in those files or that read them: the drift of the files you touched.\n\
          - A law whose sentence moved gets its id reminted and every pointer rewritten. A published id stays in the head as an alias anchor.\n\
          - It acts in the project the address names, whatever directory or spelling named it, and re-pins each pin of the address where it sits, in that project and in every other project that is not external. Read each span against its text first: this is the review step.\n\
          - A remint rewrites the pointers to the law in every other project that is not external, those qualified with its project's path.\n\
          - Use it for form: a typo, a clearer wording, a richer table or diagram. A change of sense is a later clause, or a strike and a successor.\n",
-            // § a74wk4ecd@vavnd
+            // § a74wk4ecd@egyr1
             "- On a struck law or clause it deletes every marker and explicit end of that address in every project, and the adoptions of it, and re-pins each pin that matched and whose span that moved. The struck text stays in its note, on a branch as on the default branch, and each `§` mention of the address in the documentation is struck in place.\n\
          - An id is never minted again once the default branch held it: a carrying sentence that mints one is reworded.\n",
             // § end a74wk4ecd
@@ -343,8 +345,9 @@ fn topic_accept() -> String {
         ),
         cmd("accept"),
         cmd("fix"),
+        change_promise = CHANGE_PROMISE,
         workflow = workflow(
-            // § one xyd17m6cv.r@q00ag
+            // § one xyd17m6cv.r@gs76j
                 "  read[\"diff --law each drift of your change\"] --> holds{\"Does the clause hold?\"}\n  holds -->|no| code[\"Fix the code\"] --> check[\"check\"]\n  holds -->|yes| accept[\"Accept the rest in one accept call\"] --> check\n  check -->|a drift of your change| read\n  check -->|none| done([\"Done\"])\n",
             &[
                 format!(
@@ -523,8 +526,8 @@ fn topic_code() -> String {
                     "Run `{} --path <file>` for each file you will edit, and read the laws and drafts it prints.",
                     cmd("list")
                 ),
-                // § zz2kta2ax.d@kaw9q
-                "Before you write a law or a clause whose text is new or changed, quote the words of the person that decided it. When no words did, ask the person.".to_string(),
+                // § zz2kta2ax.d@9kke4
+                format!("{CHANGE_PROMISE} Before you write a law or a clause whose text is new or changed, quote the words of the person that decided it. When no words did, ask the person."),
                 // § end zz2kta2ax.d
                 "Write the code and a marker on the code that carries each law or clause it implements.".to_string(),
                 format!(
@@ -798,14 +801,14 @@ fn topic_adopt() -> String {
              5. Code: to find carriers and settle what the docs leave open.\n\
              \n",
             // § end xyd17m6cv.c
-            // § xyd17m6cv.d@30ymx
+            // § xyd17m6cv.d@kbb4p
             "## What is a law\n\
              \n\
              A law has a reason the project states, correctness, compatibility or cost, someone relies on it, and changing it silently would hurt. Write it at the altitude of the promise, one decision per law, never as a restatement of the code. It says what the product does or supports, never only an absence: write an unsupported scope as the supported one, and cut a clause that only says what is not done, not needed or not supported, or say what the product does instead.\n\
              \n\
              A model is a law too: an object with states, an order, a subscription, a job, gets one law whose rows are its transitions, and each row is marked on the code that performs it. Write it when two promises move the same object, since a promise per verb lets each verb decide the object's fate on its own.\n\
              \n\
-             Cite its source in the prose beside it, a source independent of the adoption: a design note, the as-built, a test or the code, named by its symbol, never by a line number. A sentence the adoption wrote, in a note or in the docs, is never a source.\n\
+             Cite its source in the prose beside it, a source independent of the adoption: a design note, the as-built, a test or the code, named by its symbol, never by a line number. A sentence the adoption wrote, in a note or in the docs, is never a source. If the reason is unclear, find the change that introduced the rule or fixed a regression. Look for what someone relied on in a regression test, a design note or the original discussion. Treat a reason inferred from current behaviour alone as a hypothesis. Check another path to the same outcome when one exists.\n\
              \n\
              Not a law:\n\
              \n\
@@ -828,7 +831,7 @@ fn topic_adopt() -> String {
              - Read `{stats}` before handing on. A wide pin is a defect: close its span earlier or move it to the deciding code. Shared plumbing every pin follows wants `silcrow:technical`. A law whose pins drift on most unrelated edits, with no narrower carrier, goes to the open list.\n\
              - When marker lines push a file past the repository's line ceiling, move code into a sibling file as a pure move, and prove it by its diff. Never add the file to an allowlist.\n\
              \n",
-            // § xyd17m6cv.e@67say
+            // § xyd17m6cv.e@a6h8h
             "## Gaps between code and docs\n\
              \n\
              Settle each one yourself:\n\
@@ -843,7 +846,7 @@ fn topic_adopt() -> String {
              Each settled gap states the decided behaviour in its law, fixes the reference, and comes with a test in every host it touches. Ask the owner only a business choice no rule settles, such as the support matrix, the product scope or the owner's own rationale, with its evidence.\n\
              \n",
             // § end xyd17m6cv.e
-            // § xyd17m6cv.f@mb681
+            // § xyd17m6cv.f@90arg
             "## Ledger\n\
              \n\
              Keep it in `docs/silcrow-adoption.md`, outside the `notes` list: the notes speak about the product only. Keep three lists in it by hand, never pruned:\n\
@@ -910,7 +913,7 @@ fn topic_review() -> String {
              {workflow}\
              Use when the session reviews a change that another agent or a person made, or its own change once `check` passes, before it is accepted or merged. The main agent spawns every finder and verifier as a fresh agent and runs each stage itself: a finder never spawns a verifier. Without a subagent tool, run each in a fresh session.\n\
              \n",
-            // § pdjjwdpt2.a@ptewh
+            // § pdjjwdpt2.a@y03je
             "## Find\n\
              \n\
              Run `{diff} --md`, with `<ref>` for the point the change started from. The packet holds one entry per law the change touched, riskiest first, then the changes under no law. The law is the unit, never the file.\n\
@@ -918,23 +921,23 @@ fn topic_review() -> String {
              Spawn one finder per law entry. It gets the entry and the repository, never the author's summary. It reads the law's text on both sides, then each place: the span on both sides, the code before the span, the followed callees and the doc sections. It answers the entry's `Check:` line against the text as it now reads:\n\
              \n\
              - Deleted, retired or removed: no place still carries the old rule, and the successor, when there is one, carries it now.\n\
-             - Behaviour change accepted: the author re-pinned it. Judge the new code against the clause, not against the old code.\n\
+             - Pin updated. Check the code against the clause. The update alone tells you neither whether behaviour changed nor whether a person approved it.\n\
              - Reminted from one id to another: the new words state the same decision, since a change of sense is a strike and a successor.\n\
              - New or text changed: the code does what the new text says. A clause with no place under it is not implemented. A law or a clause says what the product does or supports: one that states only an absence, something not done, not needed or not supported, is a finding, answered by the supported scope or by a cut.\n\
              - Code changed: the pin still reads true, whatever moved in its span, its stretches or its callees.\n",
-            // § hr2j2031z.e@z8eqh
+            // § hr2j2031z.e@80cnx
             "- Every law or clause whose text is new or changed: it is singular, verifiable and unambiguous, it holds no vague word such as fast, appropriate or as needed, and it reads no better as a table of row clauses. A miss is a finding that quotes the clause and cites its `path:line` in the note.\n",
             // § end hr2j2031z.e
-            // § hr2j2031z.h@ndsgd
+            // § hr2j2031z.h@ccyva
             "- Every law or clause whose text is new or changed that moves an object of a model law agrees with the row of that step. A change that adds a state or a step to such an object without its row is a finding.\n",
             // § end hr2j2031z.h
-            // § hr2j2031z.i@3k9n1
+            // § hr2j2031z.i@y3n1x
             "- Every law or clause whose text is new or changed contradicts no active law of its note, and a clause contradicts not its own head. A contradiction is a finding that quotes both texts, and only the person's decision answers it: a rewording that keeps what the text permits is no answer.\n",
             // § end hr2j2031z.i
-            // § hr2j2031z.j@cqn3t
+            // § hr2j2031z.j@7a5yx
             "- Every law or clause whose text is new or changed rests on a decision a person made, quoted from the request. One no person decided is a finding, answered by keeping the law and asking the person.\n",
             // § end hr2j2031z.j
-            // § xyd17m6cv.i@thwsn
+            // § xyd17m6cv.i@11bcw
             "- Made a draft: the law or clause is meant to wait for code again, and nothing still relies on the code its markers covered. A draft that is new owes no place yet, and one that is no longer a draft has a marker on the code that carries it.\n",
             // § end xyd17m6cv.i
             "\n\
@@ -942,7 +945,7 @@ fn topic_review() -> String {
              \n\
              Check that a `§ one` marker on a binding carries the decision, and not only a value that the decision uses further down.\n\
              \n",
-            // § pdjjwdpt2.e@qe5kn
+            // § pdjjwdpt2.e@0yyfx
             "Under each new or moved pin the packet lists what judging its place needs: the code that left or entered its read, the lines after its span that use what it binds or writes, the calls of its function in its file when its span reaches the function's result, and the calls it follows to no body. The pins that moved only through markers, ends and marks share one Placement item, and one more finder takes it. A listed line that decides the clause is an important finding, answered by a wider span, a follow mark or a marker of its own. The four places a marker most often misses:\n\
              \n\
              - A `§ one` on a binding whose use decides: `let roots = ...` pinned while the next line, `release_signed(install, &roots)`, is the check.\n\
@@ -953,16 +956,18 @@ fn topic_review() -> String {
             // § end pdjjwdpt2.e
             "One more finder takes the changes under no law and says of each hunk whether it carries a business rule. One that does lacks a marker, or a law.\n\
              \n\
+             For a new path outside the marked code, find the existing path to the same observable result and read its decisions. Try the smallest input that should be refused and a nearby input that should pass on both paths. Sharing a helper alone proves no violation. Report the difference or say what you could not check. Flag a second site that decides the rule without a marker even if both paths agree. For a bug fix, distinguish the case reproduced from related cases actually checked.\n\
+             \n\
              A finding quotes the clause it breaks and cites the `path:line` that breaks it, with why. One without both is dropped. Holds is a full answer, and the right one when nothing breaks the text. Style, naming and taste are not findings.\n\
              \n",
             // § end pdjjwdpt2.a
-            // § pdjjwdpt2.b@jgz3p
+            // § pdjjwdpt2.b@y5jbd
             "## Verify\n\
              \n\
              Spawn one fresh verifier per finding. It gets the law text and the cited code, never the finder's reasoning, and confirms with the line it read, or refutes. Keep only a confirmed finding whose `path:line` and quote resolve.\n\
              \n",
             // § end pdjjwdpt2.b
-            // § pdjjwdpt2.c@dp6y8
+            // § pdjjwdpt2.c@5txkp
             "## Report\n\
              \n\
              Report each law as holds, or does not hold with its confirmed findings, ranked by severity:\n\
@@ -974,7 +979,7 @@ fn topic_review() -> String {
              Name laws as `{cite}` says.\n\
              \n",
             // § end pdjjwdpt2.c
-            // § pdjjwdpt2.d@30539
+            // § pdjjwdpt2.d@v7pn6
             "## Stop\n\
              \n\
              After the author fixes, review again only the laws the fix touched and the open findings. A new finding counts only when the fix caused it, and a refuted one is raised again only with new evidence. Stop when a round confirms nothing new, or after three rounds, and hand what is still open to a person.\n\
@@ -986,7 +991,7 @@ fn topic_review() -> String {
         check = cmd("check"),
         cite = cmd("agent cite"),
         workflow = workflow(
-            // § one xyd17m6cv.r@pc3rw
+            // § one xyd17m6cv.r@w268d
                 "  diff[\"diff --md from the point the change started\"] --> finders[\"A fresh finder per law entry, and one for the changes under no law\"]\n  finders --> verifiers[\"A fresh verifier per finding\"]\n  verifiers --> report[\"Each law: holds, or its confirmed findings by severity\"]\n  report -->|a new finding| author[\"The author fixes\"]\n  author -->|review again only what the fix touched and the open findings| finders\n  report -->|no new finding, or three rounds| done([\"Done: what stays open goes to a person\"])\n",
             &[
                 format!(
@@ -1134,6 +1139,22 @@ mod tests {
         assert!(print(Some("code")).is_ok());
         assert!(topic_code().contains("then review your change as"));
         assert!(topic_review().contains("or its own change once `check` passes"));
+    }
+
+    #[test]
+    fn prompts_seek_evidence_and_resolve_only_open_decisions() {
+        let adoption = topic_adopt();
+        assert!(adoption.contains("a reason inferred from current behaviour alone as a hypothesis"));
+        assert!(adoption.contains("another path to the same outcome"));
+        for topic in [topic_code(), topic_accept()] {
+            assert!(topic.contains("quote it and proceed without asking again"));
+            assert!(topic.contains("ask one question using that input"));
+        }
+        let review = topic_review();
+        assert!(review.contains("Pin updated"));
+        assert!(review.contains("a nearby input that should pass on both paths"));
+        assert!(review.contains("Sharing a helper alone proves no violation"));
+        assert!(review.contains("even if both paths agree"));
     }
 
     #[test]

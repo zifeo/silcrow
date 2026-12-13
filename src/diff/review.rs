@@ -18,7 +18,7 @@ use crate::span_lang;
 /// What happened to a law or to one of its addresses, in the order the review prints them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Status {
-    // § x6knpe5fd@1f9sn
+    // § kp6eeyee6@xqjdd
     Deleted,
     Retired,
     Removed,
@@ -26,6 +26,8 @@ pub(super) enum Status {
     /// A public promise made plain, which drops its documentation duty as a `?` drops a duty.
     Plain,
     Accepted,
+    PinRemoved,
+    PinMoved,
     New,
     /// A remint, read as a text change.
     Reminted,
@@ -38,6 +40,15 @@ pub(super) enum Status {
 }
 
 impl Status {
+    // A lost or relocated pin has the same review priority as a re-pin.
+    fn risk(self) -> Self {
+        // § kp6eeyee6@a8315
+        match self {
+            Status::PinRemoved | Status::PinMoved => Status::Accepted,
+            other => other,
+        }
+    }
+
     pub(super) fn status_key(self) -> &'static str {
         match self {
             Status::Deleted => "deleted",
@@ -45,7 +56,7 @@ impl Status {
             Status::Removed => "removed",
             Status::Drafted => "drafted",
             Status::Plain => "plain",
-            Status::Accepted => "accepted",
+            Status::Accepted | Status::PinRemoved | Status::PinMoved => "accepted",
             Status::New => "new",
             Status::Reminted => "reminted",
             Status::TextChanged => "text-changed",
@@ -56,13 +67,16 @@ impl Status {
     }
 
     fn status_label(self) -> &'static str {
+        // § z0xqn70bp@y5w7s
         match self {
             Status::Deleted => "deleted without a strike",
             Status::Retired => "retired",
             Status::Removed => "removed after a published strike",
             Status::Drafted => "made a draft",
             Status::Plain => "made plain",
-            Status::Accepted => "behaviour change accepted",
+            Status::Accepted => "pin updated",
+            Status::PinRemoved => "pin removed",
+            Status::PinMoved => "pin moved",
             Status::New => "new",
             Status::Reminted => "reminted",
             Status::TextChanged => "text changed",
@@ -74,11 +88,12 @@ impl Status {
 
     /// What the reviewer judges for a law of this status, its addresses named in `what`.
     fn status_check(self, what: &str) -> String {
+        // § t0jfkh0n1.a@k3bsy
         match self {
             Status::Deleted => format!("was {what} meant to go with no strike, and does nothing still rely on it?"),
             Status::Retired | Status::Removed => format!("does nothing still rely on {what}, and does its successor, if any, carry what still holds?"),
             Status::Drafted => format!("was {what} meant to owe no marker until it is implemented, and does nothing still rely on the code its markers covered?"),
-            Status::Accepted | Status::Changed => format!("does the code below still do what {what} says?"),
+            Status::Accepted | Status::PinRemoved | Status::PinMoved | Status::Changed => format!("does the code below still do what {what} says?"),
             Status::New => format!("does the code below do what {what} says, and does every place that carries it hold a marker?"),
             Status::Reminted => format!("does the new text of {what} state the same decision, and does the code below still do what it says?"),
             Status::TextChanged => format!("does the code below still do what the new text of {what} says?"),
@@ -91,21 +106,26 @@ impl Status {
 
 /// The status one change gives its address, `None` for a change that only recalls context.
 fn status_of(change: &Change) -> Option<Status> {
-    // § x6knpe5fd@kfgr4
+    // § kp6eeyee6@bdc5h
     Some(match change.kind {
         Kind::Deleted => Status::Deleted,
         Kind::Retired => Status::Retired,
         Kind::Reminted => Status::Reminted,
         Kind::Removed => Status::Removed,
-        // § x6knpe5fd.a@7smhc
+        // § kp6eeyee6.a@va7z4
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_MADE) => Status::Drafted,
         Kind::Draft if change.why.as_deref() == Some(super::DRAFT_DROPPED) => Status::New,
         Kind::Draft => return None,
         Kind::Public if change.why.as_deref() == Some(super::PUBLIC_DROPPED) => Status::Plain,
         Kind::Public => Status::Public,
-        // § end x6knpe5fd.a
-        Kind::Accepted => Status::Accepted,
-        Kind::Marker if lost_pin(change) => Status::Accepted,
+        // § end kp6eeyee6.a
+        // § z0xqn70bp@zm2v4
+        Kind::Accepted => accepted_status(
+            &[change.old_text.as_deref(), change.new_text.as_deref()]
+                .map(|text| digest_of(text, &change.address)),
+        ),
+        Kind::Marker if lost_pin(change) => Status::PinRemoved,
+        // § end z0xqn70bp
         Kind::Declared | Kind::Reused => Status::New,
         Kind::Clause if change.old_text.is_none() => Status::New,
         Kind::Amended | Kind::Clause => Status::TextChanged,
@@ -157,6 +177,8 @@ impl Rule {
 /// moved for it.
 pub(super) struct Part {
     pub(super) address: String,
+    /// Address as written in this project's source, before workspace qualification.
+    source_address: String,
     pub(super) letter: Option<String>,
     pub(super) status: Option<Status>,
     pub(super) text: [Option<String>; 2],
@@ -200,6 +222,14 @@ pub(super) struct Pin {
 }
 
 impl Pin {
+    fn label(&self, digests: &[Option<String>; 2]) -> &'static str {
+        // § z0xqn70bp@rhz0x
+        match self.kind {
+            "accepted" => accepted_status(digests).status_label(),
+            kind => kind,
+        }
+    }
+
     /// The patch of the pin's code with its marker lines left out: code a removed pin spanned
     /// and the compared side keeps reads as itself, not as deleted.
     fn hunks(&self, exists: [bool; 2], label: &str) -> String {
@@ -225,6 +255,34 @@ pub(super) struct Body {
     pub(super) pins: Vec<usize>,
     /// The index of the shared cause it is, when more than one place reads it.
     pub(super) shared: Option<usize>,
+}
+
+impl Body {
+    fn folded_markdown(&self) -> Option<String> {
+        // § t0jfkh0n1.k@vvc7n
+        let starts = self.diff.unchanged_at?;
+        let why = self.diff.why.as_deref()?;
+        let title = format!("{}:{} · {}", self.diff.path, starts[1], self.diff.name)
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let text = self.diff.new.as_deref();
+        let context = unmarked_hunks(text, text, starts, &self.diff.name);
+        Some(format!(
+            "<details><summary><code>{title}</code> · {why}</summary>\n\n{}</details>\n\n",
+            fence(&context)
+        ))
+    }
+
+    fn tty_hunks(&self, label: &str) -> String {
+        let new = self.diff.new.as_deref();
+        // § t0jfkh0n1.k@yskc3
+        if let (Some(starts), Some(why)) = (self.diff.unchanged_at, &self.diff.why) {
+            let first = new.and_then(|text| text.lines().next());
+            return unmarked_hunks(first, first, starts, &format!("{label}, {why}"));
+        }
+        unmarked_hunks(self.diff.old.as_deref(), new, self.starts, label)
+    }
 }
 
 /// One changed input that more than one place reads, shown once.
@@ -312,9 +370,9 @@ impl Review {
         mut placed: Vec<Placed>,
         ungoverned: Vec<FileHunks>,
     ) -> Self {
-        // § x6knpe5fd@zp8r7
+        // § kp6eeyee6@fs2g9
         rules.sort_by(|a, b| {
-            (a.status, !a.span_moved, &a.id).cmp(&(b.status, !b.span_moved, &b.id))
+            (a.status.risk(), !a.span_moved, &a.id).cmp(&(b.status.risk(), !b.span_moved, &b.id))
         });
         let shared = share(&mut rules);
         placed.sort_by(|a, b| (&a.address, &a.path, a.lines).cmp(&(&b.address, &b.path, b.lines)));
@@ -418,7 +476,7 @@ pub(super) fn law_entries(
     };
     let mut out = Vec::new();
     for (id, law) in nest_changes(changes) {
-        // § x6knpe5fd.b@ajy01
+        // § kp6eeyee6.b@bepgq
         // § n4fbh9vd4.a@mdn1s
         let reminted_from = law
             .changes
@@ -497,7 +555,7 @@ impl Places<'_> {
         markers: &[Change],
         reminted: bool,
     ) -> Part {
-        // § x6knpe5fd@7vh7n
+        // § kp6eeyee6@gjmfy
         // A remint moves the text every pin of its law hashes, and a pin that moved for that
         // alone is part of the remint, not a behaviour change.
         let status = changes
@@ -545,6 +603,7 @@ impl Places<'_> {
         }
         Part {
             address: qualify(self.shown.key, address),
+            source_address: address.to_string(),
             letter: letter.cloned(),
             status,
             text: [
@@ -940,8 +999,10 @@ pub(super) fn shared_summary(review: &Review) -> String {
 
 /// One shared cause: what it is, who reads it, the command that re-pins them, and its patch.
 fn shared_markdown(i: usize, shared: &Shared) -> String {
+    // § t0jfkh0n1.j@djtmq
     let mut out = format!("### Shared cause {}: {}\n\n", i + 1, shared.label());
-    if let Some(why) = &shared.body.diff.why {
+    let folded = shared.body.folded_markdown();
+    if let Some(why) = shared.body.diff.why.as_ref().filter(|_| folded.is_none()) {
         out.push_str(&format!("{why}\n\n"));
     }
     out.push_str(&format!("Read by {} pin(s):\n\n", shared.pins()));
@@ -967,7 +1028,13 @@ fn shared_markdown(i: usize, shared: &Shared) -> String {
     for command in shared.accepts() {
         out.push_str(&format!("    {command}\n"));
     }
+    // § end t0jfkh0n1.j
     out.push('\n');
+    // § t0jfkh0n1.k@cby0r
+    if let Some(folded) = folded {
+        out.push_str(&folded);
+        return out;
+    }
     let label = format!("shared cause {}", i + 1);
     let hunk = unmarked_hunks(
         shared.body.diff.old.as_deref(),
@@ -1012,7 +1079,7 @@ pub(super) fn review_markdown(review: &Review) -> String {
         out.push_str(&fence(&block_diff(&review.block)));
     }
     if !review.shared.is_empty() {
-        // § t0jfkh0n1.j@5d969
+        // § t0jfkh0n1.j@vhf2w
         out.push_str(&format!("## {SHARED}\n\n{SHARED_WHY}\n\n"));
         for (i, shared) in review.shared.iter().enumerate() {
             out.push_str(&shared_markdown(i, shared));
@@ -1058,7 +1125,7 @@ pub(super) fn review_markdown(review: &Review) -> String {
 /// The review a person reads on a TTY: per law, its text as one patch of its note, then the
 /// code that moved for it, then the changes under no law, with no prose and no marker.
 pub(super) fn review_tty(review: &Review) -> String {
-    // § t0jfkh0n1@7kcjp
+    // § t0jfkh0n1@ycvt5
     let mut out = String::new();
     if review.folded > 0 {
         out.push_str(&format!("{}\n\n", super::remint_line(review.folded).trim()));
@@ -1066,15 +1133,10 @@ pub(super) fn review_tty(review: &Review) -> String {
     if !review.block.is_empty() {
         out.push_str(&block_diff(&review.block));
     }
-    // § t0jfkh0n1.j@mz8yq
+    // § t0jfkh0n1.j@0ktd2
     for (i, shared) in review.shared.iter().enumerate() {
         let label = format!("shared cause {}, {} pin(s)", i + 1, shared.pins());
-        let hunk = unmarked_hunks(
-            shared.body.diff.old.as_deref(),
-            shared.body.diff.new.as_deref(),
-            shared.body.starts,
-            &label,
-        );
+        let hunk = shared.body.tty_hunks(&label);
         if !hunk.is_empty() {
             out.push_str(&file_patch(&shared.body.diff.path, [true, true], &[hunk]));
         }
@@ -1177,12 +1239,7 @@ fn rule_tty(rule: &Rule) -> String {
             }
             let own = location.reads.iter().chain(&location.callees);
             for body in own.filter(|body| body.shared.is_none()) {
-                let hunks = unmarked_hunks(
-                    body.diff.old.as_deref(),
-                    body.diff.new.as_deref(),
-                    body.starts,
-                    &body.diff.name,
-                );
+                let hunks = body.tty_hunks(&body.diff.name);
                 add(&body.diff.path, [true, true], hunks);
             }
         }
@@ -1250,7 +1307,7 @@ fn rule_markdown(rule: &Rule) -> String {
 }
 
 fn part_markdown(part: &Part, note: &str) -> String {
-    // § t0jfkh0n1@jfwzh
+    // § t0jfkh0n1@ef1mb
     let mut out = String::new();
     match &part.text {
         [None, None] => {}
@@ -1302,7 +1359,7 @@ fn part_markdown(part: &Part, note: &str) -> String {
     for location in &part.locations {
         out.push_str(&location_markdown(
             location,
-            &part.address,
+            part,
             part.text[0] == part.text[1],
         ));
     }
@@ -1334,26 +1391,32 @@ fn other_change(change: &Change) -> Option<String> {
 
 /// One place of `address`, its code patched unless both it and the text of the address,
 /// `text_kept`, read as they did: then there is nothing under it to judge anew.
-fn location_markdown(location: &Location, address: &str, text_kept: bool) -> String {
+fn location_markdown(location: &Location, part: &Part, text_kept: bool) -> String {
+    let address = &part.address;
     let what = match location.doc {
         true => "doc section",
         false => "span",
     };
     let mut said = Vec::new();
+    let mut folded = String::new();
     let mut sections: Vec<(&str, String)> = Vec::new();
     for pin in &location.pins {
         let line = pin.lines[1]
             .or(pin.lines[0])
             .map_or(String::new(), |l| format!(":{l}"));
-        let pins = [pin.old.as_deref(), pin.new.as_deref()].map(|text| digest_of(text, address));
+        // § z0xqn70bp@wvn88
+        let pins = [pin.old.as_deref(), pin.new.as_deref()]
+            .map(|text| digest_of(text, &part.source_address));
+        let kind = pin.label(&pins);
         let moved = match pins {
             [Some(old), Some(new)] if old != new => format!(" (@{old} → @{new})"),
             _ => String::new(),
         };
         let mut line = format!(
-            "`{}{line}`: {what} of {address}, {}{moved}.",
-            location.path, pin.kind
+            "`{}{line}`: {what} of {address}, {kind}{moved}.",
+            location.path
         );
+        // § end z0xqn70bp
         if let Some(why) = &pin.why {
             line.push_str(&format!(" {}", why.replace('\n', " ")));
         }
@@ -1364,20 +1427,21 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             line.push_str(&placement_markdown(placement));
         }
         said.push(line);
-        // § t0jfkh0n1.h@ctz01
+        // § t0jfkh0n1.h@f09ny
         if text_kept && pin.old == pin.new {
             continue;
         }
         // § end t0jfkh0n1.h
-        let label = format!("{what} of {address}, {}", pin.kind);
+        let label = format!("{what} of {address}, {kind}");
         sections.push((&location.path, pin.hunks(location.exists, &label)));
     }
+    // § t0jfkh0n1.k@53spx
     for body in location.reads.iter().chain(&location.callees) {
         let label = match body.diff.read {
             Some(_) => body.diff.name.clone(),
             None => format!("followed callee {}", body.diff.name),
         };
-        // § t0jfkh0n1.j@zjed7
+        // § t0jfkh0n1.j@zzgcj
         if let Some(i) = body.shared {
             said.push(format!(
                 "`{}`: {label}, shared cause {} above.",
@@ -1387,6 +1451,10 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
             continue;
         }
         // § end t0jfkh0n1.j
+        if let Some(details) = body.folded_markdown() {
+            folded.push_str(&details);
+            continue;
+        }
         if let Some(why) = &body.diff.why {
             said.push(format!("`{}`: {label}. {why}", body.diff.path));
         }
@@ -1419,6 +1487,8 @@ fn location_markdown(location: &Location, address: &str, text_kept: bool) -> Str
     if !patch.is_empty() {
         out.push_str(&fence(&patch));
     }
+    out.push_str(&folded);
+    // § end t0jfkh0n1.k
     out
 }
 
@@ -1476,6 +1546,13 @@ fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], labe
     match run_at {
         Some(run_at) => hunk(&run[0], &run[1], run_at, label),
         None => String::new(),
+    }
+}
+
+fn accepted_status(digests: &[Option<String>; 2]) -> Status {
+    match digests {
+        [Some(a), Some(b)] if a == b => Status::PinMoved,
+        _ => Status::Accepted,
     }
 }
 
@@ -1663,7 +1740,7 @@ pub(super) fn review_json(
     review: &Review,
     declared: &BTreeMap<String, crate::meta::Declared>,
 ) -> String {
-    // § t0jfkh0n1@hc940
+    // § t0jfkh0n1@x6fre
     // § n4fbh9vd4.d@9we46
     let mut fields = vec![("base", J::Str(review.base.clone()))];
     if review.folded > 0 {

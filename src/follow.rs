@@ -213,6 +213,25 @@ pub struct Callee {
     pub end: usize,
 }
 
+/// The complete declaration of a function for a review, including its attributes.
+pub(crate) struct FunctionSource<'a> {
+    pub start: usize,
+    pub text: &'a str,
+    pub owner: Option<&'a str>,
+}
+
+/// Include the decorators of the actual declaration even when its name is ambiguous.
+pub(crate) fn declaration_start(file: &CodeFile, start: usize, end: usize) -> Option<usize> {
+    let node = file
+        .tree()?
+        .root_node()
+        .descendant_for_byte_range(start, end)?;
+    if node.byte_range() != (start..end) {
+        return None;
+    }
+    Some(span_lang::first_byte(&file.text, node).min(with_attributes(node)))
+}
+
 #[derive(Debug, Clone)]
 struct SpanRec {
     path: PathBuf,
@@ -1223,6 +1242,34 @@ impl FollowIndex {
             calls.push(out);
         }
         SpanEdges { calls, calling }
+    }
+
+    /// The source of an unambiguous function in this file, including decorators.
+    pub(crate) fn function_source<'a>(
+        &'a self,
+        file: &'a CodeFile,
+        name: &str,
+    ) -> Option<FunctionSource<'a>> {
+        // § t0jfkh0n1.k@djtvh
+        let mut hits = in_file(&self.fns_in, &file.rel)
+            .iter()
+            .map(|&i| &self.functions[i])
+            .filter(|f| f.name == name);
+        let f = hits.next()?;
+        if hits.next().is_some()
+            || f.kind != Kind::Function
+            || f.broken.is_some()
+            || f.nested_in.is_some()
+            || (!f.top && f.owner.is_none())
+        {
+            return None;
+        }
+        let start = declaration_start(file, f.start, f.end)?;
+        Some(FunctionSource {
+            start,
+            text: file.text.get(start..f.end)?,
+            owner: f.owner.as_deref(),
+        })
     }
 
     /// The bodies the span follows, directly or through followed calls, sorted by file and

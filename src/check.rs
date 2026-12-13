@@ -1700,7 +1700,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@5gxnj
+    // § z0xqn70bp.a@rf9k0
     let fallback = || {
         drifts
             .iter()
@@ -1760,9 +1760,24 @@ fn drift_messages(
     // commit that wrote its digest, read once per such commit. While the block records another
     // version of a part a pin reads, that pin drifts, so it reads that part as its cause instead.
     let mut earlier: BTreeMap<String, crate::diff::Tree> = BTreeMap::new();
+    // The commits that wrote these pins are read in one walk of the history, not one per pin.
+    let unexplained: Vec<usize> = (0..drifts.len())
+        .filter(|&i| {
+            !punched[i]
+                && matches!(causes[i], Ok(None))
+                && crate::span_lang::lang_for_path(&drifts[i].path).is_some()
+                && recorded.is_some()
+        })
+        .collect();
+    let unexplained_drifts: Vec<&span::Drift> = unexplained.iter().map(|&i| &drifts[i]).collect();
+    let mut writers: BTreeMap<usize, Option<String>> = unexplained
+        .iter()
+        .copied()
+        .zip(digest_writers(root, &unexplained_drifts)?)
+        .collect();
     let mut out = Vec::new();
-    for ((d, found), punched) in drifts.iter().zip(causes).zip(punched) {
-        // § t01d8tt8q.l@ycn2f
+    for (i, ((d, found), punched)) in drifts.iter().zip(causes).zip(punched).enumerate() {
+        // § t01d8tt8q.l@bz872
         if punched {
             out.push((d.punched_message(), false, true));
             continue;
@@ -1772,24 +1787,24 @@ fn drift_messages(
         let moved = bump(recorded.as_ref(), &d.path);
         let found = found?;
         let writer = match (&found, tested && recorded.is_some()) {
-            (None, true) => digest_writer(root, d)?,
+            (None, true) => writers.remove(&i).flatten(),
             _ => None,
         };
         let written = match &writer {
             Some(rev) => scheme::recorded_at(root, rev)?,
             None => None,
         };
-        // § z0xqn70bp.f@xhc22
+        // § z0xqn70bp.f@r1hj9
         // A merge can bring a digest that a commit wrote under this binary's scheme while the
         // block records another: the scheme then moved nothing under it.
         let current = written.is_some() && bump(written.as_ref(), &d.path).is_none();
         // § end z0xqn70bp.f
         let scheme_only = found.is_none() && moved.is_some() && !current;
-        // § one t01d8tt8q.k@9w7ca
+        // § one t01d8tt8q.k@p61vs
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
             None if scheme_only => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@g933j
+            // § one z0xqn70bp.e@j0j0n
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
@@ -1996,37 +2011,117 @@ fn one_accept_lines<'a>(
         .collect()
 }
 
-/// The last commit in the history of `HEAD` that wrote the pin of `d` as it stands, `None`
-/// outside git or when no commit holds it.
-fn digest_writer(root: &Path, d: &span::Drift) -> Result<Option<String>> {
-    let Some(digest) = &d.pin.digest else {
-        return Ok(None);
-    };
-    let needle = format!("{}@{digest}", d.pin.display());
-    // The pin is found by its text alone, never by its path: a rename since that commit, which
-    // git may not detect, leaves the count of the pin's text unchanged. It is counted across the
-    // repository, so a commit that moved the project wrote no pin.
-    let out = crate::git::git(root)
-        .args(["log", "--format=%H", "-S", &needle, "HEAD", "--", ":/"])
-        .output()?;
-    if !out.status.success() {
-        return Ok(None);
+/// For each of `drifts`, the last commit in the history of `HEAD` that wrote its pin as it
+/// stands, `None` outside git or when no commit holds it. One walk of that history reads them
+/// all, its cost the length of the history whatever the count of pins.
+fn digest_writers(root: &Path, drifts: &[&span::Drift]) -> Result<Vec<Option<String>>> {
+    let needles: Vec<Option<String>> = drifts
+        .iter()
+        .map(|d| {
+            let digest = d.pin.digest.as_ref()?;
+            Some(format!("{}@{digest}", d.pin.display()))
+        })
+        .collect();
+    let wanted: Vec<&str> = needles
+        .iter()
+        .flatten()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if wanted.is_empty() {
+        return Ok(vec![None; drifts.len()]);
     }
-    let count = |rev: &str| -> Result<usize> {
-        let out = crate::git::git(root)
-            .args(["grep", "-F", "-c", &needle, rev, "--", ":/"])
-            .output()?;
-        Ok(String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|line| line.rsplit(':').next()?.parse::<usize>().ok())
-            .sum())
-    };
-    for rev in String::from_utf8_lossy(&out.stdout).lines() {
-        if count(rev)? > count(&format!("{rev}^"))? {
-            return Ok(Some(rev.to_string()));
+    // A pin is found by its text alone, never by its path: a rename since that commit, which git
+    // may not detect, leaves the count of the pin's text unchanged. It is counted across the
+    // repository, so a commit that moved the project wrote no pin. A qualified pin holds the text
+    // of the bare one, so the search reads overlapping matches.
+    let finder = aho_corasick::AhoCorasick::new(&wanted)?;
+    // Read the pin text even when Git classifies a large source file as binary.
+    let mut child = crate::git::git(root)
+        .args([
+            "log",
+            "-p",
+            "--text",
+            "-U0",
+            "--format=%x00%H",
+            "HEAD",
+            "--",
+            ":/",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let mut lines = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));
+    // Per pin, the commits, newest first as `git log` walks them, whose diff changed its text.
+    // `git log -S` lists a commit where a file pair changed the count of a pin's text, and such
+    // a commit wrote it when it holds more lines of that text than its parent: as many more as
+    // its diff adds lines of it beyond those it removes.
+    let mut touched: Vec<Vec<(usize, bool, i64)>> = vec![Vec::new(); wanted.len()];
+    let mut commits: Vec<String> = Vec::new();
+    let mut pair: BTreeMap<usize, i64> = BTreeMap::new();
+    let mut commit: BTreeMap<usize, (bool, i64)> = BTreeMap::new();
+    let close_pair = |pair: &mut BTreeMap<usize, i64>,
+                      commit: &mut BTreeMap<usize, (bool, i64)>| {
+        for (needle, net) in std::mem::take(pair) {
+            commit.entry(needle).or_default().0 |= net != 0;
         }
+    };
+    let mut close_commit = |commit: &mut BTreeMap<usize, (bool, i64)>, at: usize| {
+        for (needle, (changed, net)) in std::mem::take(commit) {
+            touched[needle].push((at, changed, net));
+        }
+    };
+    let (mut line, mut in_hunk) = (Vec::new(), false);
+    while std::io::BufRead::read_until(&mut lines, b'\n', &mut line)? > 0 {
+        let text = line.strip_suffix(b"\n").unwrap_or(&line);
+        if let Some(sha) = text.strip_prefix(b"\0") {
+            close_pair(&mut pair, &mut commit);
+            if let Some(at) = commits.len().checked_sub(1) {
+                close_commit(&mut commit, at);
+            }
+            commits.push(String::from_utf8_lossy(sha).into_owned());
+            in_hunk = false;
+        } else if text.starts_with(b"diff ") {
+            close_pair(&mut pair, &mut commit);
+            in_hunk = false;
+        } else if text.starts_with(b"@@") {
+            in_hunk = true;
+        } else if let (true, Some(&sign @ (b'+' | b'-'))) = (in_hunk, text.first()) {
+            let step = if sign == b'+' { 1 } else { -1 };
+            let mut seen = BTreeSet::new();
+            for hit in finder.find_overlapping_iter(&text[1..]) {
+                let needle = hit.pattern().as_usize();
+                *pair.entry(needle).or_default() += step;
+                if seen.insert(needle) {
+                    commit.entry(needle).or_default().1 += step;
+                }
+            }
+        }
+        line.clear();
     }
-    Ok(None)
+    close_pair(&mut pair, &mut commit);
+    if let Some(at) = commits.len().checked_sub(1) {
+        close_commit(&mut commit, at);
+    }
+    if !child.wait()?.success() {
+        return Ok(vec![None; drifts.len()]);
+    }
+    let writer: Vec<Option<&String>> = touched
+        .iter()
+        .map(|hits| {
+            hits.iter()
+                .find(|(_, changed, net)| *changed && *net > 0)
+                .map(|(at, _, _)| &commits[*at])
+        })
+        .collect();
+    Ok(needles
+        .iter()
+        .map(|needle| {
+            let at = wanted.binary_search(&needle.as_deref()?).ok()?;
+            writer[at].cloned()
+        })
+        .collect())
 }
 
 /// One error per parse error that keeps pins from being hashed, at its file and line, naming
@@ -5885,5 +5980,135 @@ const X: u8 = 1;
         ] {
             assert!(!gated(&format!("{gate}\nfn f() {{}}\n")), "{gate}");
         }
+    }
+
+    /// `digest_writer` as each pin read it before one walk read them all: a pickaxe over the
+    /// history per pin, then a count of its lines in each commit it lists and in its parent.
+    fn digest_writer_per_pin(root: &Path, d: &span::Drift) -> Option<String> {
+        let needle = format!("{}@{}", d.pin.display(), d.pin.digest.as_ref()?);
+        let out = crate::git::git(root)
+            .args(["log", "--format=%H", "-S", &needle, "HEAD", "--", ":/"])
+            .output()
+            .unwrap();
+        let count = |rev: &str| -> usize {
+            let out = crate::git::git(root)
+                .args(["grep", "-F", "-c", &needle, rev, "--", ":/"])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|line| line.rsplit(':').next()?.parse::<usize>().ok())
+                .sum()
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|rev| count(rev) > count(&format!("{rev}^")))
+            .map(str::to_string)
+    }
+
+    /// z0xqn70bp.e: one walk of the history names, for every pin, the commit the pickaxe per pin
+    /// named: through a rename, a digest replaced, a branch merged, a pin removed and written
+    /// again, a qualified pin that holds the text of a bare one, and a merge that wrote a pin.
+    #[test]
+    fn one_history_walk_names_the_commit_each_pin_walk_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let out = crate::test_git()
+                .args(args)
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let commit = |msg: &str| {
+            git(&["add", "-A"]);
+            git(&["commit", "-q", "--no-verify", "-m", msg]);
+            git(&["rev-parse", "HEAD"])
+        };
+        git(&["init", "-q", "-b", "main"]);
+        write("a.rs", "x aaaaaaaa1.a@11111\ny bbbbbbbb1@22222\n");
+        let first = commit("first");
+        git(&["mv", "a.rs", "moved.rs"]);
+        commit("rename");
+        write("moved.rs", "x aaaaaaaa1.a@11111\ny bbbbbbbb1@33333\n");
+        let redigested = commit("digest");
+        git(&["checkout", "-q", "-b", "side"]);
+        write("side.rs", "z cccccccc1@44444\n");
+        let side = commit("side");
+        git(&["checkout", "-q", "main"]);
+        write("q.rs", "w app:aaaaaaaa1.a@11111\n");
+        let qualified = commit("qualified");
+        git(&["merge", "-q", "--no-ff", "--no-commit", "side"]);
+        write("evil.rs", "e eeeeeeee1@66666\n");
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "--no-verify", "-m", "merge"]);
+        write("moved.rs", "y bbbbbbbb1@33333\n");
+        commit("remove");
+        write("b.rs", "x aaaaaaaa1.a@11111\n");
+        let again = commit("again");
+        write("d.rs", "v dddddddd1@55555 dddddddd1@55555\n");
+        let twice = commit("twice");
+        let drift =
+            |project: Option<&str>, id: &str, letter: Option<&str>, digest: Option<&str>| {
+                span::Drift {
+                    path: PathBuf::from("a.rs"),
+                    line: 1,
+                    pin: crate::marker::MarkerAddr {
+                        project: project.map(str::to_string),
+                        id: id.to_string(),
+                        letter: letter.map(str::to_string),
+                        digest: digest.map(str::to_string),
+                    },
+                    bit: String::new(),
+                    notice: None,
+                }
+            };
+        let drifts = [
+            drift(None, "aaaaaaaa1", Some("a"), Some("11111")),
+            drift(Some("app"), "aaaaaaaa1", Some("a"), Some("11111")),
+            drift(None, "bbbbbbbb1", None, Some("22222")),
+            drift(None, "bbbbbbbb1", None, Some("33333")),
+            drift(None, "cccccccc1", None, Some("44444")),
+            drift(None, "dddddddd1", None, Some("55555")),
+            drift(None, "eeeeeeee1", None, Some("66666")),
+            drift(None, "ffffffff1", None, Some("77777")),
+            drift(None, "aaaaaaaa1", Some("a"), None),
+        ];
+        let refs: Vec<&span::Drift> = drifts.iter().collect();
+        let walked = digest_writers(root, &refs).unwrap();
+        let per_pin: Vec<Option<String>> = drifts
+            .iter()
+            .map(|d| digest_writer_per_pin(root, d))
+            .collect();
+        assert_eq!(walked, per_pin);
+        // A repository's file size limit can suppress patches even for plain source.
+        git(&["config", "core.bigFileThreshold", "1"]);
+        assert_eq!(digest_writers(root, &refs).unwrap(), per_pin);
+        let some = |rev: &String| Some(rev.clone());
+        assert_eq!(
+            walked,
+            vec![
+                some(&again),
+                some(&qualified),
+                some(&first),
+                some(&redigested),
+                some(&side),
+                some(&twice),
+                None,
+                None,
+                None,
+            ]
+        );
     }
 }

@@ -2769,7 +2769,7 @@ type Step<'a> = (Node<'a>, Option<&'a str>);
 const CLOSE: &str = ".";
 
 fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
-    // § k6rfj5k37.a@s7m6p
+    // § k6rfj5k37.a@pdg11
     if node.end_byte() <= walk.start || node.start_byte() >= walk.end {
         return;
     }
@@ -3411,6 +3411,15 @@ fn strip_html_comments(text: &str) -> String {
     out
 }
 
+/// Whether whitespace at this byte is data. An interpolation can put code inside a
+/// template, and another string can occur inside that code, so the nearest effect wins.
+pub fn literal_whitespace(lang: &LangSpec, source: &str, tree: &Tree, at: usize) -> bool {
+    let node = tree.root_node().descendant_for_byte_range(at, at + 1);
+    std::iter::successors(node, |n| n.parent())
+        .find_map(|n| literal_effect(lang, source, n))
+        .unwrap_or(false)
+}
+
 /// Whether entering `node` opens a literal, where every byte is written as it stands, or
 /// closes one, for code inside a literal. `None` keeps the state of the parent.
 fn literal_effect(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<bool> {
@@ -3684,14 +3693,41 @@ fn block_scalar(source: &str, node: Node<'_>, text: &str) -> Option<String> {
     ))
 }
 
-/// An HTML element whose text keeps its whitespace as written.
-fn keeps_whitespace(source: &str, element: Node<'_>) -> bool {
-    let tag = element
+fn html_tag<'a>(source: &'a str, element: Node<'_>) -> &'a str {
+    element
         .named_child(0)
         .filter(|t| t.kind() == "start_tag")
         .and_then(|t| t.named_child(0))
         .and_then(|n| n.utf8_text(source.as_bytes()).ok())
-        .unwrap_or("");
+        .unwrap_or("")
+}
+
+/// The whole value of each textarea is data, even where the grammar sees a comment.
+pub fn textarea_ranges(source: &str, tree: &Tree) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "element" && html_tag(source, node).eq_ignore_ascii_case("textarea") {
+            let start = node
+                .named_child(0)
+                .expect("textarea opening tag")
+                .end_byte();
+            let end = node
+                .named_children(&mut node.walk())
+                .last()
+                .filter(|tag| tag.kind() == "end_tag")
+                .map_or(node.end_byte(), |tag| tag.start_byte());
+            ranges.push((start, end));
+        } else {
+            stack.extend(node.named_children(&mut node.walk()));
+        }
+    }
+    ranges
+}
+
+/// An HTML element whose text keeps its whitespace as written.
+fn keeps_whitespace(source: &str, element: Node<'_>) -> bool {
+    let tag = html_tag(source, element);
     ["pre", "textarea", "listing", "plaintext", "xmp"]
         .iter()
         .any(|t| t.eq_ignore_ascii_case(tag))
@@ -4695,7 +4731,7 @@ fn is_loop_kind(lang: &LangSpec, kind: &str) -> bool {
 
 /// The first byte of `node` with the decorators and the Rust attributes the walk keeps written
 /// before it.
-fn first_byte(source: &str, node: Node<'_>) -> usize {
+pub(crate) fn first_byte(source: &str, node: Node<'_>) -> usize {
     if let Some(decorated) = node.parent().filter(|p| p.kind() == "decorated_definition") {
         return decorated.start_byte();
     }
@@ -5023,6 +5059,21 @@ pub enum Read {
     /// What a YAML span sits under, as kv22y3ap6.j reads it: the keys and scalar entries
     /// around it and the position of each sequence item around it.
     Above,
+}
+
+/// Compare a stretch as syntax, keeping names as written for the review. Collapsing
+/// whitespace in its source would lose block boundaries and spaces inside literals.
+pub fn stretch_shape(lang: &LangSpec, source: &str, tree: &Tree, stretch: &Stretch) -> String {
+    let (start, end, punch) = stretch;
+    serialize_range(
+        lang,
+        source,
+        tree,
+        (*start, *end),
+        (punch, false),
+        WalkMode::Complete,
+        &HashMap::new(),
+    )
 }
 
 /// Every stretch `shape_in_span` reads for the span `start..end` beyond the span, outer first,
