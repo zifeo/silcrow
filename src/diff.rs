@@ -3098,8 +3098,17 @@ impl Tree {
     /// the same text.
     pub fn at_reusing(root: &Path, rev: &str, now: Option<&Tree>) -> Result<Self> {
         let project = walk::Project::at_rev(root, rev)?;
+        // A project `rev` holds in another directory, one moved since, is listed where `rev`
+        // holds it, the directory its files are read from: listed at its present path, it
+        // would hold no file and no pin there.
+        let (top, dir) = crate::published::located(root, rev)?;
+        let (at, dir) = match dir {
+            Some(dir) => (top, dir),
+            None => (root.to_path_buf(), String::new()),
+        };
+        let spec = if dir.is_empty() { "." } else { dir.as_str() };
         // Each entry as `<mode> <type> <blob>\t<path>`, the path as `--name-only` writes it.
-        let entries: Vec<(String, PathBuf)> = git_lines(root, &["ls-tree", "-r", rev, "--", "."])?
+        let entries: Vec<(String, PathBuf)> = git_lines(&at, &["ls-tree", "-r", rev, "--", spec])?
             .into_iter()
             .filter_map(|line| {
                 let text = line.to_string_lossy().into_owned();
@@ -3107,7 +3116,10 @@ impl Tree {
                 let mut fields = meta.split(' ');
                 let (mode, blob) = (fields.next()?, fields.nth(1)?);
                 let blob = matches!(mode, "100644" | "100755").then(|| blob.to_string());
-                Some((blob.unwrap_or_default(), PathBuf::from(path)))
+                Some((
+                    blob.unwrap_or_default(),
+                    PathBuf::from(path.strip_prefix(&dir)?),
+                ))
             })
             .collect();
         let blobs: BTreeMap<&Path, &str> = entries
