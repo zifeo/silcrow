@@ -219,7 +219,7 @@ pub struct Range {
 }
 
 fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Result<History> {
-    // § bx4hdwv3s@wtqx1
+    // § bx4hdwv3s@10wkm
     let since_arg = since.map(|date| format!("--since={date}"));
     let mut args = vec![
         "--first-parent",
@@ -586,7 +586,7 @@ fn weigh(root: &Path, commit: &Commit, last: &mut Option<(String, Tree)>) -> Res
     if repinned.is_empty() {
         return Ok(facts);
     }
-    // § bx4hdwv3s.a@rfy1h
+    // § bx4hdwv3s.a@hv1pe
     let scheme = crate::log::is_scheme_remint(root, &commit.sha)?;
     let needs_trees = !scheme && repinned.iter().any(|(old, new)| old.addr.id == new.addr.id);
     let trees = match (needs_trees, &commit.parent) {

@@ -611,6 +611,34 @@ fn side_sources(
         .collect())
 }
 
+/// Each file `rev` holds in the project at `root`, relative to the project, with its blob id,
+/// empty for an entry that is not a regular file.
+pub fn listed_at(root: &Path, rev: &str) -> Result<Vec<(String, PathBuf)>> {
+    // A project `rev` holds in another directory, one moved since, is listed where `rev` holds
+    // it, the directory its files are read from: listed at its present path, it would hold no
+    // file and no pin there.
+    let (top, dir) = crate::published::located(root, rev)?;
+    let (at, dir) = match dir {
+        Some(dir) => (top, dir),
+        None => (root.to_path_buf(), String::new()),
+    };
+    let spec = if dir.is_empty() { "." } else { dir.as_str() };
+    // Each entry as `<mode> <type> <blob>\t<path>`.
+    Ok(git_stdout(&at, &["ls-tree", "-r", "-z", rev, "--", spec])?
+        .split('\0')
+        .filter_map(|entry| {
+            let (meta, path) = entry.split_once('\t')?;
+            let mut fields = meta.split(' ');
+            let (mode, blob) = (fields.next()?, fields.nth(1)?);
+            let blob = matches!(mode, "100644" | "100755").then(|| blob.to_string());
+            Some((
+                blob.unwrap_or_default(),
+                PathBuf::from(path.strip_prefix(&dir)?),
+            ))
+        })
+        .collect())
+}
+
 /// The code files of the compared side, relative to `root`: those of the worktree, or those
 /// the right end of a range holds.
 fn new_side_paths(project: &walk::Project, new_rev: Option<&str>) -> Result<Vec<PathBuf>> {
@@ -3098,30 +3126,7 @@ impl Tree {
     /// the same text.
     pub fn at_reusing(root: &Path, rev: &str, now: Option<&Tree>) -> Result<Self> {
         let project = walk::Project::at_rev(root, rev)?;
-        // A project `rev` holds in another directory, one moved since, is listed where `rev`
-        // holds it, the directory its files are read from: listed at its present path, it
-        // would hold no file and no pin there.
-        let (top, dir) = crate::published::located(root, rev)?;
-        let (at, dir) = match dir {
-            Some(dir) => (top, dir),
-            None => (root.to_path_buf(), String::new()),
-        };
-        let spec = if dir.is_empty() { "." } else { dir.as_str() };
-        // Each entry as `<mode> <type> <blob>\t<path>`, the path as `--name-only` writes it.
-        let entries: Vec<(String, PathBuf)> = git_lines(&at, &["ls-tree", "-r", rev, "--", spec])?
-            .into_iter()
-            .filter_map(|line| {
-                let text = line.to_string_lossy().into_owned();
-                let (meta, path) = text.split_once('\t')?;
-                let mut fields = meta.split(' ');
-                let (mode, blob) = (fields.next()?, fields.nth(1)?);
-                let blob = matches!(mode, "100644" | "100755").then(|| blob.to_string());
-                Some((
-                    blob.unwrap_or_default(),
-                    PathBuf::from(path.strip_prefix(&dir)?),
-                ))
-            })
-            .collect();
+        let entries = listed_at(root, rev)?;
         let blobs: BTreeMap<&Path, &str> = entries
             .iter()
             .map(|(blob, rel)| (rel.as_path(), blob.as_str()))

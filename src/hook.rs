@@ -746,7 +746,7 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@w772e
+    // § rwvvdms6f@cw031
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
@@ -839,50 +839,35 @@ fn rewrite_changed_paths(root: &Path, before: &str) -> Result<BTreeSet<PathBuf>>
 
 fn pre_rewrite_law_ids(root: &Path, before: &str) -> Result<BTreeSet<String>> {
     let mut ids = BTreeSet::new();
-    let project = crate::walk::Project::at_rev(root, before)?;
-    let out = crate::git::git(root)
-        .args(["ls-tree", "-r", "--name-only", before, "--"])
-        .args(
-            project
-                .notes
-                .roots()
-                .iter()
-                .map(|dir| match dir.as_os_str().is_empty() {
-                    true => Path::new("."),
-                    false => dir.as_path(),
-                }),
-        )
-        .output()?;
-    if !out.status.success() {
+    if !crate::git::git(root)
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{before}^{{commit}}"),
+        ])
+        .output()?
+        .status
+        .success()
+    {
         return Ok(ids);
     }
-    for rel in String::from_utf8_lossy(&out.stdout).lines() {
-        if rel.is_empty() || !project.is_note(Path::new(rel)) {
-            continue;
-        }
-        let scan = scan_at_rev(root, before, &PathBuf::from(rel));
-        for law in scan.laws {
+    let project = crate::walk::Project::at_rev(root, before)?;
+    let notes: Vec<PathBuf> = crate::diff::listed_at(root, before)?
+        .into_iter()
+        .map(|(_, rel)| rel)
+        .filter(|rel| project.is_note(rel))
+        .collect();
+    let texts = crate::published::blobs_at(root, before, &notes)?;
+    for (rel, text) in notes.iter().zip(texts) {
+        let Some(text) = text else { continue };
+        for law in parse::scan_text(rel, &text).laws {
             if !hash::is_provisional_id(&law.id) {
                 ids.insert(law.id);
             }
         }
     }
     Ok(ids)
-}
-
-fn scan_at_rev(root: &Path, rev: &str, rel: &Path) -> parse::Scan {
-    let spec = format!("{}:./{}", rev, rel.to_string_lossy());
-    let out = crate::git::git(root).args(["show", &spec]).output().ok();
-    let Some(out) = out else {
-        return parse::Scan::default();
-    };
-    if !out.status.success() {
-        return parse::Scan::default();
-    }
-    let Ok(text) = String::from_utf8(out.stdout) else {
-        return parse::Scan::default();
-    };
-    parse::scan_text(rel, &text)
 }
 
 /// Every live law under the cap, else only the laws of changed notes, with a warning that
@@ -1393,6 +1378,35 @@ mod tests {
             Some(stale)
         );
         assert!(rewritten_commit(dir.path(), Some("amend"), &mut "".as_bytes()).is_err());
+    }
+
+    /// A rewrite whose replaced commit held the project in another directory reads the laws
+    /// that commit held there, so their genealogy is still verified.
+    #[test]
+    fn the_laws_before_a_rewrite_are_read_where_the_replaced_commit_held_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = scratch_git(dir.path());
+        let write = |rel: &str, text: &str| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        git(&["init", "-q"]);
+        write(
+            "old/AGENTS.md",
+            "<silcrow notes=\"docs/decisions/**/*.md\">\n</silcrow>\n",
+        );
+        write(
+            "old/docs/decisions/n.md",
+            "# N\n\n**§ <a id=\"k7m2x9p4a\">k7m2x9p4a</a> A law.**\n",
+        );
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+        let before = git(&["rev-parse", "HEAD"]);
+        git(&["mv", "old", "new"]);
+        git(&["commit", "-q", "-m", "move"]);
+        let ids = pre_rewrite_law_ids(&dir.path().join("new"), &before).unwrap();
+        assert_eq!(ids, BTreeSet::from(["k7m2x9p4a".to_string()]));
     }
 
     #[test]

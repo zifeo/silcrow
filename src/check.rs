@@ -1700,7 +1700,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@jwpd8
+    // § z0xqn70bp.a@esqag
     let fallback = || {
         drifts
             .iter()
@@ -1804,7 +1804,7 @@ fn drift_messages(
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
             None if scheme_only => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@t4s64
+            // § one z0xqn70bp.e@j0j0n
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
