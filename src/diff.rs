@@ -474,7 +474,7 @@ pub fn folded_pins(
     root: &Path,
     base: &str,
 ) -> Result<BTreeMap<(PathBuf, usize), String>> {
-    // § n4fbh9vd4.d@mktf0
+    // § n4fbh9vd4.d@6zfyr
     let paths = changed_paths(root, base)?;
     let (_, _, markers, files) = scan_sides(ws, root, base, &paths)?;
     let (_, folded, _) = sort_markers(ws, root, base, markers, &files, false)?;
@@ -1381,7 +1381,9 @@ struct CalleeDiff {
     path: String,
     old: Option<String>,
     new: Option<String>,
-    /// Why a callee the comparison point followed is followed no longer.
+    /// Where a newly followed function already stood unchanged, on both sides.
+    unchanged_at: Option<[usize; 2]>,
+    /// Why the set of followed declarations changed.
     why: Option<String>,
     /// For a stretch the pin reads beyond its span rather than a callee, what it is: `name` is
     /// then its label and `path` the span's file.
@@ -2763,7 +2765,7 @@ fn sort_markers(
     let mut kept = Vec::new();
     let mut folded = Vec::new();
     for change in changes {
-        // § n4fbh9vd4.c@t2nz6
+        // § n4fbh9vd4.c@927s3
         if !weighed_pin(&change) {
             kept.push(change);
             continue;
@@ -2771,7 +2773,7 @@ fn sort_markers(
         // A digest that moved with its span, callees and address text unchanged, and that the
         // current scheme reads the same on both sides, is a scheme remint. One whose clause or
         // carrying sentence moved was accepted against new text.
-        let digest_moved = change.old_text != change.new_text;
+        let digest_moved = pin_digest_moved(&change);
         // A pin that kept its digest over a text that moved no longer holds, and is a drift.
         let text_moved = match digest_moved {
             true => !texts.unchanged(&change.address)?,
@@ -2932,7 +2934,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@bqdya
+        // § n4fbh9vd4.d@sfgsk
         let (
             Some(old_path),
             Some(new_path),
@@ -2961,7 +2963,7 @@ impl<'a> SchemeReads<'a> {
     /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
     /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@zcgcd
+        // § n4fbh9vd4.d@9te7p
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -3297,7 +3299,7 @@ pub fn fallback_moved(
 
 /// What moved under the pin of `address` from `old` to `new`.
 pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<Moved> {
-    // § bx4hdwv3s.a@9z1eq
+    // § bx4hdwv3s.a@zgyjg
     let side = |(tree, pin): &(&Tree, PinAt)| {
         span_side(pin.path, pin.text, (Some(pin.line), pin.bit), &tree.side)
     };
@@ -3378,7 +3380,7 @@ fn drift_of(
     new: &Side,
     text_moved: bool,
 ) -> Result<Option<Change>> {
-    // § n4fbh9vd4.d@kdq5q
+    // § n4fbh9vd4.d@8q9nv
     let (Some(old_path), Some(new_path), Some(old_bit), Some(new_bit)) = (
         change.old_path.as_deref(),
         change.new_path.as_deref(),
@@ -3387,7 +3389,7 @@ fn drift_of(
     ) else {
         bail!("§ {} cannot be weighed: a side has no pin", change.address);
     };
-    // § yjrm4q97t.a@5332a
+    // § yjrm4q97t.a@19esj
     let old_span = span_side(
         old_path,
         side_text(files, old, old_path, true)?,
@@ -3401,14 +3403,50 @@ fn drift_of(
         new,
     )?;
     let (mut reads, reads_why) = read_diffs(new_path, &old_span.reads, &new_span.reads);
-    let callees = callee_diffs(&old_span, &new_span, new_path, &new.follow);
+    let mut callees = callee_diffs(&old_span, &new_span, new_path, &new.follow);
     // § end yjrm4q97t.a
+    // § t0jfkh0n1.k@30081
+    for callee in callees.iter_mut().filter(|d| d.old.is_none()) {
+        let path = Path::new(&callee.path);
+        let Some(after) = new.files.get(path) else {
+            continue;
+        };
+        let Some(now) = new.follow.function_source(after, &callee.name) else {
+            continue;
+        };
+        let Some(before) = old.files.get(path) else {
+            continue;
+        };
+        let Some(then) = old.follow.function_source(before, &callee.name) else {
+            continue;
+        };
+        if then.owner != now.owner
+            || then.text != now.text
+            || callee.new.as_deref() != Some(now.text)
+        {
+            continue;
+        }
+        callee.unchanged_at = Some([
+            byte_line(&before.text, then.start),
+            byte_line(&after.text, now.start),
+        ]);
+        let lines = now.text.lines().count();
+        let unit = if lines == 1 { "line" } else { "lines" };
+        callee.why = Some(format!("newly followed, unchanged ({lines} {unit})"));
+    }
+    // § end t0jfkh0n1.k
     let same_span = strip_digests(&old_span.span) == strip_digests(&new_span.span);
-    // § n4fbh9vd4.c@x05nj
+    // § n4fbh9vd4.c@bygpf
     // A followed body or constant edited moves the hash its call writes in `names` too, so
     // only names that move while every body shown reads alike are a rebinding.
     let renamed = if !callees.is_empty() {
-        same_span.then(|| CALLEE_EDIT.to_string())
+        same_span.then(|| {
+            if callees.iter().any(|c| c.unchanged_at.is_some()) {
+                "The set of followed functions changed.".to_string()
+            } else {
+                CALLEE_EDIT.to_string()
+            }
+        })
     } else {
         (same_span && reads.is_empty() && old_span.names != new_span.names)
             .then(|| REBOUND.to_string())
@@ -3425,7 +3463,7 @@ fn drift_of(
     }
     // § end n4fbh9vd4.c
     reads.extend(callees);
-    // § x6knpe5fd@pjh83
+    // § kp6eeyee6@68fdh
     // `weighed_pin` already holds the two pins equal but for their digests.
     let moved = match (&old_span.binding, &new_span.binding) {
         (Some(then), Some(now)) if then != now => Some(format!(
@@ -3435,12 +3473,12 @@ fn drift_of(
         )),
         _ => None,
     };
-    let kind = if change.old_text == change.new_text && moved.is_none() {
+    let kind = if !pin_digest_moved(change) && moved.is_none() {
         Kind::Drift
     } else {
         Kind::Accepted
     };
-    // § end x6knpe5fd
+    // § end kp6eeyee6
     Ok(Some(Change {
         kind,
         old_text: Some(old_span.span),
@@ -3545,8 +3583,7 @@ struct SpanSide {
     callees: Vec<(String, String, usize, String)>,
     /// The names of the constructs around the span, `None` without a grammar.
     binding: Option<Vec<String>>,
-    /// Each stretch the pin reads beyond the span: what it is, its lines as shown, and the text
-    /// it reads, punched and with its whitespace collapsed.
+    /// Each stretch the pin reads beyond the span, its lines as shown and its punched syntax.
     reads: Vec<(span_lang::Read, String, String)>,
     /// Each name a call of the span spells that follows nothing only because its one
     /// declaration, in the file given, lies outside the cone of the span's file.
@@ -3573,21 +3610,17 @@ fn read_stretches_of(
     start: usize,
     end: usize,
 ) -> Vec<(span_lang::Read, String, String)> {
-    // § n4fbh9vd4.c@630gf
+    // § n4fbh9vd4.c@hd6z9
     let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
         return Vec::new();
     };
     let text = file.text.as_str();
     span_lang::read_stretches(lang, text, tree, start, end)
         .into_iter()
-        .map(|(read, (from, to, punch))| {
+        .map(|(read, stretch)| {
+            let shape = span_lang::stretch_shape(lang, text, tree, &stretch);
+            let (from, to, punch) = stretch;
             let punched = |at: usize| punch.iter().any(|&(s, e)| s <= at && at < e);
-            let mut read_text = String::new();
-            for (at, c) in text[from..to].char_indices() {
-                if !punched(from + at) {
-                    read_text.push(c);
-                }
-            }
             let mut shown = String::new();
             let mut at = text[..from].rfind('\n').map_or(0, |nl| nl + 1);
             for line in text[at..].split_inclusive('\n') {
@@ -3597,17 +3630,13 @@ fn read_stretches_of(
                 let kept = line.char_indices().any(|(i, c)| {
                     !c.is_whitespace() && (from..to).contains(&(at + i)) && !punched(at + i)
                 });
-                if kept {
+                if kept || (line.trim().is_empty() && (from..to).contains(&at) && !punched(at)) {
                     shown.push_str(line.trim_end_matches(['\n', '\r']));
                     shown.push('\n');
                 }
                 at += line.len();
             }
-            let read_text = strip_digests(&read_text)
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            (read, shown, read_text)
+            (read, shown, shape)
         })
         .collect()
 }
@@ -3638,6 +3667,7 @@ fn read_diffs(
             path: path.to_string(),
             old: old.get(read).map(|o| o.0.clone()),
             new: new.get(read).map(|n| n.0.clone()),
+            unchanged_at: None,
             why: None,
             read: Some(*read),
         })
@@ -3680,7 +3710,7 @@ fn span_side(
     (at, bit): (Option<usize>, &str),
     side: &Side,
 ) -> Result<SpanSide> {
-    // § n4fbh9vd4.e@qy9fw
+    // § n4fbh9vd4.e@rj4mt
     let rel = Path::new(path);
     let written = |idx: usize| text.lines().nth(idx).is_some_and(|line| line.trim() == bit);
     let line = match at {
@@ -3711,19 +3741,18 @@ fn span_side(
     let callees = followed
         .into_iter()
         .map(|callee| {
-            let text = side.files.get(&callee.path).map(|file| file.text.as_str());
-            let at = text
-                .and_then(|t| t.get(..callee.start))
-                .map_or(1, |before| before.matches('\n').count() + 1);
-            let body = text
-                .and_then(|t| t.get(callee.start..callee.end))
-                .with_context(|| {
-                    format!(
-                        "{path}:{line}: the callee {} in {} cannot be read",
-                        callee.name,
-                        callee.path.display()
-                    )
-                })?;
+            let unreadable = || {
+                format!(
+                    "{path}:{line}: the callee {} in {} cannot be read",
+                    callee.name,
+                    callee.path.display()
+                )
+            };
+            let file = side.files.get(&callee.path).with_context(unreadable)?;
+            let start = crate::follow::declaration_start(file, callee.start, callee.end)
+                .unwrap_or(callee.start);
+            let body = file.text.get(start..callee.end).with_context(unreadable)?;
+            let at = byte_line(&file.text, start);
             Ok((callee.name, path_of(&callee.path), at, body.to_string()))
         })
         .collect::<Result<_>>()?;
@@ -3850,6 +3879,7 @@ fn callee_diffs(
             path: path.clone(),
             old: old.get(&(path.clone(), name.clone())).cloned(),
             new: new.get(&(path.clone(), name.clone())).cloned(),
+            unchanged_at: None,
             why: (!new.contains_key(&(path.clone(), name.clone()))).then(|| {
                 match new_span.left.get(name) {
                     Some(decl) => left_cone(name, decl, caller),
@@ -3934,6 +3964,12 @@ fn recalls(scan: &Scan, marked: &BTreeSet<String>, changes: &[Change]) -> Vec<Ch
     out
 }
 
+/// A shared statement has a separate digest for each address.
+fn pin_digest_moved(change: &Change) -> bool {
+    let digest = |line: &str| marker::entry_for(line, &change.address).and_then(|pin| pin.digest);
+    change.old_text.as_deref().and_then(digest) != change.new_text.as_deref().and_then(digest)
+}
+
 /// A marker that kept its pin, or changed only its pinned digest.
 fn weighed_pin(change: &Change) -> bool {
     change.kind == Kind::Marker
@@ -3981,6 +4017,7 @@ mod tests {
             path: "src/lib.rs".into(),
             old: Some("a".into()),
             new: Some("b".into()),
+            unchanged_at: None,
             why: None,
             read: Some(kind),
         };
@@ -4367,8 +4404,8 @@ mod tests {
             at("## § abcdefgh4: retired\n"),
             at("### abcdefgh4.a: retired\n"),
             at("-Struck clause."),
-            at("## § abcdefgh3: behaviour change accepted\n"),
-            at("### abcdefgh3.a: behaviour change accepted\n"),
+            at("## § abcdefgh3: pin updated\n"),
+            at("### abcdefgh3.a: pin updated\n"),
             at("\n> Kept.\n"),
             at("-save();"),
             at("+drop();"),
@@ -4829,6 +4866,7 @@ mod tests {
                     path: "src/rate.rs".into(),
                     old: Some("fn rate() {\n    one();\n}".into()),
                     new: Some("fn rate() {\n    two();\n}".into()),
+                    unchanged_at: None,
                     why: None,
                     read: None,
                 }];

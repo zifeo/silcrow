@@ -312,7 +312,7 @@ Here the branch of the loop also struck `hsqwqt1vn` and declared a successor tha
 ````markdown
 # Silcrow review against 53fb6ddb29d769ca21e68d4285480c0064f04228
 
-3 laws: 1 retired, 1 behaviour change accepted, 1 new. 1 file changed under no law.
+3 laws: 1 retired, 1 pin updated, 1 new. 1 file changed under no law.
 
 Each section is one law. Read its text, then each place under it: the spans, the code before them, the followed callees and the doc sections that changed. Judge whether they still do what the text says. Then judge whether a change under no law carries a rule that lacks a law or a marker.
 
@@ -349,7 +349,7 @@ diff --git a/src/refunds.ts b/src/refunds.ts
 -}
 ```
 
-## § c09206qct: behaviour change accepted
+## § c09206qct: pin updated
 
 Decision note `docs/decisions/refunds.md`.
 
@@ -357,18 +357,18 @@ Check: does the code below still do what c09206qct.a says?
 
 > A refund over 500 is paid only after a second person approves it.
 
-### c09206qct.a: behaviour change accepted
+### c09206qct.a: pin updated
 
 > The person who requested the refund cannot be its approver.
 
-* `src/refunds.ts:8`: span of c09206qct.a, accepted (@w5y2q → @1e8cb). A callee changed: its patch is below.
+* `src/refunds.ts:8`: span of c09206qct.a, pin updated (@w5y2q → @1e8cb). A callee changed: its patch is below.
 * Used after its span: `src/refunds.ts:11` `return approvers.length >= 1;`.
 
 ```diff
 diff --git a/src/refunds.ts b/src/refunds.ts
 --- a/src/refunds.ts
 +++ b/src/refunds.ts
-@@ -9,1 +9,1 @@ span of c09206qct.a, accepted
+@@ -9,1 +9,1 @@ span of c09206qct.a, pin updated
    const approvers = refund.approvals.filter((who) => !samePerson(who, refund.requestedBy));
 @@ -14,3 +14,3 @@ followed callee samePerson
  function samePerson(a: string, b: string): boolean {
@@ -430,7 +430,8 @@ diff --git a/src/format.ts b/src/format.ts
 ````
 
 - **retired**: the law was struck in its note, and its marker went with it.
-- **behaviour change accepted**: the text is unchanged and the code under it moved. This is the entry to read before approving.
+- **pin updated** marks a re-pin. **pin moved** and **pin removed** flag a change in coverage. Check whether the code still keeps the promise. The JSON status remains `accepted` for all three.
+- **newly followed, unchanged** marks a function the pin now reads. Expand it to read the existing code. A new, edited or ambiguous declaration gets the full patch.
 - **new**: the successor and each place that now carries it.
 - A reworded law reads as **reminted from `<old>` to `<new>`**, its text as ~~old~~ **new**. A law deleted without a strike is listed first, with its last text and code, so nothing disappears unseen.
 - **Changes under no law** lists each changed line no marker covers and no pin reads, here the formatter.
@@ -450,7 +451,7 @@ One agent makes the change and fresh agents review it before a person merges. Th
 The reviewer never runs `accept` or `fix` on the change under review: a re-pin approves it. On the packet above, a verdict reads like this:
 
 > - `hsqwqt1vn`, retired: holds. No place still returns `paidWith` alone, and `ngd1hef99` carries the rule.
-> - `c09206qct.a`, accepted: holds. `samePerson` now compares lowercase, so the requester still cannot approve, whatever the case.
+> - `c09206qct.a`, pin updated: holds. `samePerson` now compares lowercase, so the requester still cannot approve, whatever the case.
 > - `ngd1hef99`, new: holds in `src/refunds.ts:19`, and rests on your words: "A customer who asks for store credit gets store credit."
 > - Under no law, important: `src/format.ts:2` fixes the currency of every amount to EUR. That is a rule without a law. Is it a decision to keep, which then gets a law, or one to drop?
 
@@ -649,7 +650,7 @@ silcrow:
 The id is a hash of the sentence, nine characters. Two branches that write the same sentence get the same id with no counter to coordinate, and moving a note breaks nothing. People read the sentence, which `list`, `diff` and `log` print next to it. A published id stays as an alias after a rewording, so old links resolve.
 
 **Can the agent re-pin until `check` passes?**
-It can run `accept`, and every accept is visible: `diff` lists it as a behaviour change accepted, `log` counts it, and the check in CI names it for the person who merges. Deleting a digest is no way around it: `fix` leaves a marker bare when its span changed since its last pin. A digest is 25 bits, so it guards against accidental drift, not against a deliberate search for a matching span.
+It can run `accept`. For a re-pin, `diff` reports **pin updated**, `log` counts it, and the check in CI names it for the person who merges. The reviewer still judges whether the promise holds. Deleting a digest is no way around it: `fix` leaves a marker bare when its span changed since its last pin. A digest is 25 bits, so it guards against accidental drift, not against a deliberate search for a matching span.
 
 **Do I write the notes?**
 No. The agent extracts the decisions from what you discuss and writes the notes, and you correct them in plain words. You read the laws in `diff`, and `silcrow list` prints every active one.

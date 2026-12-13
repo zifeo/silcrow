@@ -1700,7 +1700,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@esqag
+    // § z0xqn70bp.a@rf9k0
     let fallback = || {
         drifts
             .iter()
@@ -2037,8 +2037,18 @@ fn digest_writers(root: &Path, drifts: &[&span::Drift]) -> Result<Vec<Option<Str
     // repository, so a commit that moved the project wrote no pin. A qualified pin holds the text
     // of the bare one, so the search reads overlapping matches.
     let finder = aho_corasick::AhoCorasick::new(&wanted)?;
+    // Read the pin text even when Git classifies a large source file as binary.
     let mut child = crate::git::git(root)
-        .args(["log", "-p", "-U0", "--format=%x00%H", "HEAD", "--", ":/"])
+        .args([
+            "log",
+            "-p",
+            "--text",
+            "-U0",
+            "--format=%x00%H",
+            "HEAD",
+            "--",
+            ":/",
+        ])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()?;
@@ -6082,6 +6092,9 @@ const X: u8 = 1;
             .map(|d| digest_writer_per_pin(root, d))
             .collect();
         assert_eq!(walked, per_pin);
+        // A repository's file size limit can suppress patches even for plain source.
+        git(&["config", "core.bigFileThreshold", "1"]);
+        assert_eq!(digest_writers(root, &refs).unwrap(), per_pin);
         let some = |rev: &String| Some(rev.clone());
         assert_eq!(
             walked,

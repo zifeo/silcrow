@@ -4119,7 +4119,7 @@ fn a_comparing_check_names_each_repinned_address() {
         )))
         .stdout(predicates::str::contains("\n# Silcrow review against main\n"))
         .stdout(predicates::str::contains(format!(
-            "### {id}.a: behaviour change accepted"
+            "### {id}.a: pin updated"
         )))
         .stdout(predicates::str::contains(
             "Changed since the comparison point, named for the person who merges, as the packet above shows:",

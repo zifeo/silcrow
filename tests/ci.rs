@@ -111,7 +111,7 @@ fn each_forge_variable_names_the_merge_target_and_the_check_names_the_re_pin() {
             .stdout(predicate::str::contains(format!(
                 "\n# Silcrow review against {main}\n"
             )))
-            .stdout(predicate::str::contains("behaviour change accepted"))
+            .stdout(predicate::str::contains("pin updated"))
             .stdout(predicate::str::contains(NAMED))
             .stdout(predicate::str::contains("it was re-pinned."))
             .stdout(predicate::str::contains(

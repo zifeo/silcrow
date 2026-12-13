@@ -746,7 +746,7 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@cw031
+    // § rwvvdms6f@na5sb
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
@@ -838,7 +838,6 @@ fn rewrite_changed_paths(root: &Path, before: &str) -> Result<BTreeSet<PathBuf>>
 }
 
 fn pre_rewrite_law_ids(root: &Path, before: &str) -> Result<BTreeSet<String>> {
-    let mut ids = BTreeSet::new();
     if !crate::git::git(root)
         .args([
             "rev-parse",
@@ -850,24 +849,15 @@ fn pre_rewrite_law_ids(root: &Path, before: &str) -> Result<BTreeSet<String>> {
         .status
         .success()
     {
-        return Ok(ids);
+        return Ok(BTreeSet::new());
     }
-    let project = crate::walk::Project::at_rev(root, before)?;
-    let notes: Vec<PathBuf> = crate::diff::listed_at(root, before)?
-        .into_iter()
-        .map(|(_, rel)| rel)
-        .filter(|rel| project.is_note(rel))
-        .collect();
-    let texts = crate::published::blobs_at(root, before, &notes)?;
-    for (rel, text) in notes.iter().zip(texts) {
-        let Some(text) = text else { continue };
-        for law in parse::scan_text(rel, &text).laws {
-            if !hash::is_provisional_id(&law.id) {
-                ids.insert(law.id);
-            }
-        }
-    }
-    Ok(ids)
+    // The historical note reader locates the project at that commit and walks blobs by id.
+    Ok(crate::published::at(root, before)?
+        .laws()
+        .iter()
+        .filter(|law| !hash::is_provisional_id(&law.id))
+        .map(|law| law.id.clone())
+        .collect())
 }
 
 /// Every live law under the cap, else only the laws of changed notes, with a warning that
@@ -1400,13 +1390,24 @@ mod tests {
             "old/docs/decisions/n.md",
             "# N\n\n**§ <a id=\"k7m2x9p4a\">k7m2x9p4a</a> A law.**\n",
         );
+        // A note name can span lines even though a cat-file batch request cannot.
+        #[cfg(unix)]
+        write(
+            "old/docs/decisions/a\nb.md",
+            "# Other\n\n**§ <a id=\"c2ptr2t4v\">c2ptr2t4v</a> A second law.**\n",
+        );
         git(&["add", "."]);
         git(&["commit", "-q", "-m", "init"]);
         let before = git(&["rev-parse", "HEAD"]);
         git(&["mv", "old", "new"]);
         git(&["commit", "-q", "-m", "move"]);
         let ids = pre_rewrite_law_ids(&dir.path().join("new"), &before).unwrap();
-        assert_eq!(ids, BTreeSet::from(["k7m2x9p4a".to_string()]));
+        let expected = BTreeSet::from([
+            "k7m2x9p4a".to_string(),
+            #[cfg(unix)]
+            "c2ptr2t4v".to_string(),
+        ]);
+        assert_eq!(ids, expected);
     }
 
     #[test]

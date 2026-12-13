@@ -1210,6 +1210,10 @@ fn a_comparing_check_names_a_pin_repinned_after_its_clause_was_edited_in_place()
 /// A tree with one law `fee` pinned in the body of `fee.py`, committed on `main`, and a
 /// branch `feat` checked out.
 fn fee_tree() -> (tempfile::TempDir, String) {
+    fee_tree_with("def fee(amount, cap=10):\n    # § +fee\n    return min(amount, cap)\n")
+}
+
+fn fee_tree_with(source: &str) -> (tempfile::TempDir, String) {
     let dir = tempdir().unwrap();
     let root = dir.path();
     write(
@@ -1217,11 +1221,7 @@ fn fee_tree() -> (tempfile::TempDir, String) {
         "docs/decisions/n.md",
         "# N\n\n**§ +fee The fee is capped.**\n",
     );
-    write(
-        root,
-        "fee.py",
-        "def fee(amount, cap=10):\n    # § +fee\n    return min(amount, cap)\n",
-    );
+    write(root, "fee.py", source);
     git(root, &["init", "-b", "main", "--template="]);
     run(root, &["install", "--write"]).success();
     run(root, &["fix", "--write"]).success();
@@ -1234,6 +1234,68 @@ fn fee_tree() -> (tempfile::TempDir, String) {
 
 fn law_of(root: &Path, rel: &str) -> String {
     read(root, rel).split("id=\"").nth(1).unwrap()[..9].to_string()
+}
+
+#[test]
+fn a_prefix_keeps_significant_whitespace_before_and_after_accept() {
+    let (dir, id) = fee_tree_with(
+        "def fee(vip):\n    price = 100\n    if vip:\n        price -= 10\n        price -= 20\n    # § one +fee\n    return price\n",
+    );
+    let root = dir.path();
+    let original = read(root, "fee.py");
+    write(root, "fee.py", &original.replace("price =", "price  ="));
+    run(root, &["check"]).success();
+    assert_eq!(json(root, &["diff"])["laws"], serde_json::json!([]));
+    write(
+        root,
+        "fee.py",
+        &original.replace("        price -= 20", "    price -= 20"),
+    );
+    run(root, &["check"]).failure();
+    let review = || {
+        run(root, &["diff", "--law", &id, "--md"])
+            .success()
+            .stdout(predicates::str::contains(
+                "-        price -= 20\n+    price -= 20",
+            ));
+        let out = json(root, &["diff", "--law", &id]);
+        let prefix = &out["laws"][0]["sentence"]["locations"][0]["reads"][0];
+        assert_eq!(prefix["read"], "prefix", "{out}");
+        for (side, line) in [("old", "        price -= 20"), ("new", "    price -= 20")] {
+            assert!(prefix[side].as_str().unwrap().lines().any(|l| l == line));
+        }
+    };
+    review();
+    run(root, &["accept", &id, "--write"]).success();
+    run(root, &["check", "--base", "main"])
+        .success()
+        .stdout(predicates::str::contains(
+            "the code before the span in its function, which changed",
+        ));
+    review();
+}
+
+#[test]
+fn a_prefix_keeps_spaces_and_empty_lines_in_a_string() {
+    let (dir, id) = fee_tree_with(
+        "def fee(label):\n    name = label.split(\" \")[0]\n    note = \"\"\"first\nsecond\"\"\"\n    # § one +fee\n    return name + note\n",
+    );
+    let root = dir.path();
+    let original = read(root, "fee.py");
+    for (before, after, added) in [
+        (
+            "split(\" \")",
+            "split(\"  \")",
+            "+    name = label.split(\"  \")[0]\n",
+        ),
+        ("first\nsecond", "first\n\nsecond", "\n+\n"),
+    ] {
+        write(root, "fee.py", &original.replace(before, after));
+        run(root, &["check"]).failure();
+        run(root, &["diff", "--law", &id, "--md"])
+            .success()
+            .stdout(predicates::str::contains(added));
+    }
 }
 
 #[test]
@@ -1454,6 +1516,119 @@ fn a_range_is_held_to_the_graph_of_its_right_end_and_not_the_worktree() {
         vec![format!("{id}.b")],
         "{diff}"
     );
+}
+
+#[test]
+fn a_newly_followed_function_that_already_stood_there_is_context_even_when_shared() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let path = "src/lib.rs";
+    let helper = "fn report() {\n    record(42);\n}";
+    let base = format!("{}\n{helper}\n", read(root, path));
+    write(root, path, &base);
+    commit(root, "existing helper");
+    for callers in [1, 2] {
+        let changed = base.replacen("retry();", "retry();\n    report();", callers);
+        write(root, path, &changed);
+        let line = changed.lines().position(|s| s == "fn report() {").unwrap() + 1;
+        let packet = stdout(&run(root, &["diff", "--md"]).success());
+        let why = "newly followed, unchanged (3 lines)";
+        assert_eq!(packet.matches(why).count(), 1, "{packet}");
+        let summary = format!("<details><summary><code>{path}:{line} · report</code> · {why}");
+        assert!(packet.contains(&summary), "{packet}");
+        assert!(packet.contains("+    report();"), "{packet}");
+        assert!(
+            packet.contains("\n fn report() {\n     record(42);\n }\n"),
+            "{packet}"
+        );
+        assert!(!packet.contains("+fn report()"), "{packet}");
+        let plain = stdout(&run(root, &["diff"]).success());
+        assert_eq!(plain.matches(why).count(), 1, "{plain}");
+        assert!(!plain.contains("record(42)"), "{plain}");
+        let diff = json(root, &["diff"]);
+        let body = if callers == 1 {
+            &diff["laws"][0]["clauses"][0]["locations"][0]["callees"][0]
+        } else {
+            assert_eq!(
+                packet.matches("shared cause 1 above").count(),
+                2,
+                "{packet}"
+            );
+            &diff["shared"][0]
+        };
+        assert!(body["old"].is_null(), "{diff}");
+        assert_eq!(body["new"], helper, "{diff}");
+        assert_eq!(body["why"], why, "{diff}");
+    }
+}
+
+#[test]
+fn a_newly_followed_function_shows_in_full_when_new_edited_or_ambiguous() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let path = "src/lib.rs";
+    let lib = read(root, path);
+    let old = "fn report() {\n    record(42);\n}\n";
+    for (before, after) in [
+        (String::new(), old.to_string()),
+        (old.replace("42", "41"), old.to_string()),
+        (format!("#[inline]\n{old}"), old.to_string()),
+        (
+            format!("{old}struct X;\nimpl X {{ {old} }}\n"),
+            old.to_string(),
+        ),
+    ] {
+        write(root, path, &format!("{lib}{before}"));
+        git(root, &["add", "."]);
+        git(
+            root,
+            &["commit", "--allow-empty", "--no-verify", "-m", "base"],
+        );
+        let changed = lib.replacen("retry();", "retry();\n    report();", 1);
+        write(root, path, &format!("{changed}{after}"));
+        let packet = stdout(&run(root, &["diff", "HEAD", "--md"]).success());
+        assert!(!packet.contains("newly followed, unchanged"), "{packet}");
+        assert!(
+            packet.contains("+fn report() {\n+    record(42);"),
+            "{packet}"
+        );
+    }
+}
+
+#[test]
+fn a_newly_followed_method_keeps_a_changed_decorator_in_view() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let path = "src/log.ts";
+    let src = format!(
+        "class A {{\n  run() {{\n    // § {id}.a\n    retry();\n  }}\n  @memo(10)\n  report() {{\n    record(42);\n  }}\n}}\n"
+    );
+    write(root, path, &src);
+    run(root, &["fix", "--write"]).success();
+    commit(root, "method with decorator");
+    let added = read(root, path).replace("retry();", "retry();\n    this.report();");
+    write(root, path, &added);
+    let packet = stdout(&run(root, &["diff", "--md"]).success());
+    assert!(packet.contains("newly followed, unchanged"), "{packet}");
+    write(root, path, &added.replace("@memo(10)", "@memo(20)"));
+    let packet = stdout(&run(root, &["diff", "--md", "--law", &format!("{id}.a")]).success());
+    assert!(!packet.contains("newly followed, unchanged"), "{packet}");
+    assert!(packet.contains("+@memo(20)\n+  report() {"), "{packet}");
+
+    // The call still resolves to A, even when looking up the method by name alone is ambiguous.
+    let second = "class B { report() {} }\n";
+    write(root, path, &format!("{src}{second}"));
+    run(root, &["fix", "--write"]).success();
+    commit(root, "same name on another class");
+    write(
+        root,
+        path,
+        &format!("{}{second}", added.replace("@memo(10)", "@memo(20)")),
+    );
+    let packet =
+        stdout(&run(root, &["diff", "HEAD", "--md", "--law", &format!("{id}.a")]).success());
+    assert!(!packet.contains("newly followed, unchanged"), "{packet}");
+    assert!(packet.contains("+@memo(20)\n+  report() {"), "{packet}");
 }
 
 #[test]
@@ -1989,6 +2164,8 @@ fn a_patch_shows_the_code_and_no_marker_and_a_lone_removed_marker_keeps_its_code
     );
     write(root, "src/pay.rs", &pay.replace(&format!("{law}\n"), ""));
     let packet = stdout(&run(root, &["diff", "--md"]).success());
+    assert!(packet.contains(": pin removed\n"), "{packet}");
+    assert!(!packet.contains("pin updated"), "{packet}");
     assert!(
         packet.contains("removed. Only its marker went: the code it spanned stands unchanged."),
         "{packet}"
@@ -2185,6 +2362,68 @@ fn twin_tree() -> (tempfile::TempDir, String) {
 }
 
 #[test]
+fn a_nested_move_has_the_same_label_on_the_law_and_its_local_marker() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    write(root, "lib/AGENTS.md", &read(root, "AGENTS.md"));
+    write(
+        root,
+        "lib/docs/decisions/m.md",
+        "**§ +cap Prices have a cap.**\n",
+    );
+    let path = "lib/src/pay.rs";
+    write(
+        root,
+        path,
+        "fn now() {\n    // § +cap\n    cap(5);\n}\nfn then() {\n    cap(5);\n}\n",
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    commit(root, "nested");
+    let before = read(root, path);
+    let marker = before.lines().nth(1).unwrap();
+    let after = before
+        .replacen(&format!("{marker}\n    cap(5)"), "    cap(6)", 1)
+        .replace("fn then() {\n", &format!("fn then() {{\n{marker}\n"));
+    write(root, path, &after);
+    let packet = stdout(&run(root, &["diff", "--all", "--md"]).success());
+    assert!(packet.contains(": pin moved\n"), "{packet}");
+    assert!(packet.contains(", pin moved."), "{packet}");
+    assert!(!packet.contains("pin updated"), "{packet}");
+}
+
+#[test]
+fn repinning_one_address_of_a_statement_leaves_the_other_in_place() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let path = "src/joint.rs";
+    write(
+        root,
+        path,
+        &format!("fn joint() {{\n    // § one {id}.a, {id}.b\n    go(1);\n}}\n"),
+    );
+    run(root, &["fix", "--write"]).success();
+    commit(root, "shared statement");
+    let note = "docs/decisions/graph.md";
+    write(
+        root,
+        note,
+        &read(root, note).replace("Never fail closed.", "Always fail open."),
+    );
+    write(root, path, &read(root, path).replace("go(1)", "go( 1 )"));
+    run(root, &["accept", &format!("{id}.b"), "--write"]).success();
+    let packet = stdout(&run(root, &["diff", "--md"]).success());
+    assert!(!packet.contains("pin moved"), "{packet}");
+    assert!(
+        packet.contains(&format!("### {id}.a: code changed")),
+        "{packet}"
+    );
+    assert!(
+        packet.contains(&format!("### {id}.b: pin updated")),
+        "{packet}"
+    );
+}
+
+#[test]
 fn a_marker_moved_onto_a_twin_that_reads_alike_is_an_accept() {
     let (dir, id) = twin_tree();
     let root = dir.path();
@@ -2204,6 +2443,12 @@ fn a_marker_moved_onto_a_twin_that_reads_alike_is_an_accept() {
             "src/lib.rs:6: § {id} pins `needs_approval_legacy` now, and"
         )))
         .stdout(predicates::str::contains("pinned `needs_approval` with @"));
+    let packet = stdout(&run(root, &["diff", "--md"]).success());
+    assert!(
+        packet.contains(&format!("## § {id}: pin moved\n")),
+        "{packet}"
+    );
+    assert!(!packet.contains("pin updated"), "{packet}");
     let diff = json(root, &["diff", "--json"]);
     let accepted = group(&diff, "accepted");
     let change = accepted
@@ -2503,16 +2748,18 @@ fn the_markdown_packet_reads_the_same_review_rule_by_rule() {
     };
     let order = [
         at("# Silcrow review against "),
-        at("3 laws: 1 retired, 1 behaviour change accepted, 1 new. 1 file changed under no law."),
+        at("3 laws: 1 retired, 1 pin updated, 1 new. 1 file changed under no law."),
         at(&format!("## § {target}: retired\n")),
         at("diff --git a/docs/guide/refunds.md b/docs/guide/refunds.md\n"),
-        at(&format!("## § {approval}: behaviour change accepted\n")),
+        at(&format!("## § {approval}: pin updated\n")),
         at(&format!(
             "Check: does the code below still do what {approval}.a says?"
         )),
-        at(&format!("### {approval}.a: behaviour change accepted\n")),
+        at(&format!("### {approval}.a: pin updated\n")),
         at("> The person who requested the refund cannot be its approver.\n"),
-        at(&format!("@@ -9,1 +9,1 @@ span of {approval}.a, accepted\n")),
+        at(&format!(
+            "@@ -9,1 +9,1 @@ span of {approval}.a, pin updated\n"
+        )),
         at("@@ -14,3 +14,3 @@ followed callee samePerson\n"),
         at("+  return a.toLowerCase() === b.toLowerCase();\n"),
         at(&format!("## § {credit}: new\n")),
@@ -3086,6 +3333,71 @@ fn a_line_of_a_rust_test_module_is_under_no_law_no_longer() {
         &PLAIN.replace("plain(1), 2", "plain(2), 3"),
     );
     assert_eq!(under_no_law(root), Vec::<String>::new());
+}
+
+#[test]
+fn an_empty_line_inside_a_multiline_string_stays_under_no_law() {
+    let dir = plain_tree("src/plain.py", "print(\"\"\"first\nsecond\"\"\")\n");
+    write(
+        dir.path(),
+        "src/plain.py",
+        "print(\"\"\"first\n\nsecond\"\"\")\n",
+    );
+    assert_eq!(under_no_law(dir.path()), ["+"]);
+}
+
+#[test]
+fn a_blank_line_in_an_expression_or_comment_is_layout_even_in_literal_text() {
+    for (path, source, layout) in [
+        (
+            "src/plain.js",
+            "const label = `price:\n${\n  amount\n}`;\n",
+            "{",
+        ),
+        (
+            "src/plain.html",
+            "<pre>price:\n<!--first\nsecond--></pre>\n",
+            "first",
+        ),
+    ] {
+        let dir = plain_tree(path, source);
+        let insert = |after: &str| {
+            write(
+                dir.path(),
+                path,
+                &source.replace(after, &format!("{after}\n")),
+            );
+            under_no_law(dir.path())
+        };
+        assert!(insert(layout).is_empty(), "{path}");
+        assert_eq!(insert("price:"), ["+"], "{path}");
+    }
+}
+
+#[test]
+fn comment_delimiters_in_a_textarea_are_part_of_the_value() {
+    let path = "src/plain.html";
+    let source = "<TEXTAREA name=\"label\">price:\n<!--first\nsecond--></TEXTAREA>\n";
+    let dir = plain_tree(path, source);
+    write(dir.path(), path, &source.replace("first\n", "first\n\n"));
+    assert_eq!(under_no_law(dir.path()), ["+"]);
+    write(dir.path(), path, &source.replace("second", "third"));
+    assert_eq!(
+        under_no_law(dir.path()),
+        ["-second--></TEXTAREA>", "+third--></TEXTAREA>"]
+    );
+    let with_comment = "<textarea><!--a\nb--></textarea><!--old-->\n";
+    let dir = plain_tree(path, with_comment);
+    write(dir.path(), path, &with_comment.replace("old", "new"));
+    assert!(under_no_law(dir.path()).is_empty());
+
+    let value = "<textarea><!--a\nb-->one two</textarea>\n";
+    let dir = plain_tree(path, value);
+    write(dir.path(), path, &value.replace("one two", "one  two"));
+    assert_eq!(
+        under_no_law(dir.path()),
+        ["-b-->one two</textarea>", "+b-->one  two</textarea>"]
+    );
 }
 
 #[test]

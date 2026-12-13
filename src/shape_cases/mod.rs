@@ -29,6 +29,7 @@ mod toml;
 mod tsx;
 mod typescript;
 mod wit;
+mod witness;
 mod yaml;
 
 fn moves(lang: &LangSpec, a: &str, b: &str, line: usize) {
