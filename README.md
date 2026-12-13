@@ -230,6 +230,8 @@ What fails which pin in these two files:
 
 ## What it installs
 
+The [changelog](CHANGELOG.md) lists the changes in each release and the upgrade steps from the previous version.
+
 Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu and musl) are attached to each [GitHub release](https://github.com/zifeo/silcrow/releases), with a `.sha256` beside each archive. The installer picks yours, fails unless the checksum matches, and moves `silcrow` to `/usr/local/bin`, with `sudo` if that folder is not writable:
 
 ```sh

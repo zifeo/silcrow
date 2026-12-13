@@ -15,6 +15,8 @@ Engineering principles:
 
 This is Silcrow's own repo. Interactive sessions here may modify the framework's own laws (in `docs/decisions/`), not just a project's.
 
+For this repository's changelog and release preparation, follow [silcrow-release](.agents/skills/silcrow-release/SKILL.md).
+
 Every Silcrow invocation here is `cargo run -q -- <command>` (e.g. `cargo run -q -- list`). Do not call a `silcrow` binary on PATH. This tree is a development build: writes default to dry-run unless `--write` is passed. A project repo uses the installed `silcrow` binary. The contract is [docs/decisions/dev-mode.md](docs/decisions/dev-mode.md): read it before running a writing verb (`fix`, `accept`, `squash`, `compress`, `install`, `eject`) with `--write`.
 
 ## Design talk is not bound by the laws

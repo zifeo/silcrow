@@ -24,6 +24,13 @@ jobs:
           # The check job runs silcrow check.
           SKIP: silcrow-check
       - uses: rhysd/actionlint@v1.7.12
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: parse-changelog@0.6.16
+      - name: Preview and test the release notes
+        run: |
+          bash scripts/release-notes.sh
+          bash tests/release_notes_test.sh
 
   test-native:
     strategy:
