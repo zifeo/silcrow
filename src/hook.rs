@@ -746,7 +746,7 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@na5sb
+    // § rwvvdms6f@4a098
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
@@ -825,14 +825,13 @@ fn verify_rewrite_genealogy(
 
 fn rewrite_changed_paths(root: &Path, before: &str) -> Result<BTreeSet<PathBuf>> {
     let out = crate::git::git(root)
-        .args(["diff", "--relative", "--name-only", before, "HEAD"])
+        .args(["diff", "--relative", "--name-only", "-z", before, "HEAD"])
         .output()?;
     if !out.status.success() {
         return Ok(BTreeSet::new());
     }
     Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|line| !line.is_empty())
+        .split_terminator('\0')
         .map(PathBuf::from)
         .collect())
 }
@@ -1408,6 +1407,33 @@ mod tests {
             "c2ptr2t4v".to_string(),
         ]);
         assert_eq!(ids, expected);
+
+        // At the cap only changed notes are checked. Their paths must match the scan.
+        #[cfg(unix)]
+        {
+            let moved = git(&["rev-parse", "HEAD"]);
+            write(
+                "new/docs/decisions/a\nb.md",
+                "# Changed\n\n**§ <a id=\"c2ptr2t4v\">c2ptr2t4v</a> A second law.**\n",
+            );
+            git(&["commit", "-qam", "change note"]);
+            let project = dir.path().join("new");
+            let changed = rewrite_changed_paths(&project, &moved).unwrap();
+            let live = [
+                (
+                    "k7m2x9p4a".to_string(),
+                    PathBuf::from("docs/decisions/n.md"),
+                ),
+                (
+                    "c2ptr2t4v".to_string(),
+                    PathBuf::from("docs/decisions/a\nb.md"),
+                ),
+            ];
+            assert_eq!(
+                select_genealogy_ids(&live, &changed, live.len()).0,
+                ["c2ptr2t4v"]
+            );
+        }
     }
 
     #[test]
