@@ -3,10 +3,10 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
+      - "v[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
-  check-bump:
+  release-notes:
     runs-on: ubuntu-24.04
     if: github.ref_type == 'tag'
     permissions:
@@ -15,19 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
         with:
-          key: ${{ runner.os }}
-      - name: Check version
-        run: |
-          # `--version` also names the hashing scheme, so the version is read from the manifest.
-          VERSION=$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[0].version')
-          # shellcheck disable=SC2193
-          if [[ "${{ github.ref_name }}" != "v$VERSION" ]]; then
-            echo "Tag does not match code version v$VERSION, stopping."
-            exit 1
-          fi
-          echo "Releasing v$VERSION"
+          tool: parse-changelog@0.6.16
+      - name: Check the tag and extract the release notes
+        run: bash scripts/release-notes.sh "$GITHUB_REF_NAME" > release-notes.md
       # Not marked latest yet: `releases/latest` feeds `silcrow upgrade`, the notice
       # and installer.sh, and must not point at a release without its archives.
       - name: Create release
@@ -35,18 +27,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$GITHUB_REF_NAME"
-          version="${tag#v}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists. Leaving title and notes unchanged."
             exit 0
           fi
-          {
-            echo "Silcrow $version."
-            echo
-            echo "Install it with \`curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=$version bash\`, or \`cargo install silcrow --version $version --locked\`, and upgrade an installed binary with \`silcrow upgrade\`."
-            echo
-            echo "Each archive has a \`.sha256\` beside it. What the release does is in the [README](https://github.com/zifeo/silcrow/blob/$tag/README.md)."
-          } > release-notes.md
           gh release create "$tag" \
             --title "$tag" \
             --notes-file release-notes.md \
@@ -70,7 +54,7 @@ jobs:
 
   binaries:
     needs:
-      - check-bump
+      - release-notes
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -153,32 +137,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --latest
-
-  bump:
-    needs:
-      - crates
-      - binaries
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ runner.os }}
-      - name: Bump version
-        id: bump
-        run: |
-          cargo install cargo-edit --locked
-          cargo set-version --bump beta
-          echo "version=$(cargo metadata --format-version 1 --no-deps | jq -r .packages[0].version)" >> "$GITHUB_OUTPUT"
-      - uses: peter-evans/create-pull-request@v8
-        with:
-          branch: bump-${{ steps.bump.outputs.version }}
-          delete-branch: true
-          commit-message: "chore: prepare release ${{ steps.bump.outputs.version }}"
-          title: "chore: prepare release ${{ steps.bump.outputs.version }}"
-          body: "Automatic suggested bump"
-          base: main
