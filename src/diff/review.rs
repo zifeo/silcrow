@@ -1307,7 +1307,7 @@ fn rule_markdown(rule: &Rule) -> String {
 }
 
 fn part_markdown(part: &Part, note: &str) -> String {
-    // § t0jfkh0n1@ef1mb
+    // § t0jfkh0n1@43mk3
     let mut out = String::new();
     match &part.text {
         [None, None] => {}
@@ -1332,7 +1332,7 @@ fn part_markdown(part: &Part, note: &str) -> String {
         }
     }
     for change in part.changes.iter().filter(|c| c.kind == Kind::Context) {
-        // § n4fbh9vd4.i@vpgzp
+        // § n4fbh9vd4.i@b4txr
         let (old, new) = (change.old_text.as_deref(), change.new_text.as_deref());
         out.push_str(&format!("{}\n\n", super::CONTEXT_MOVED));
         out.push_str(&super::structure::view(old, new));
@@ -1502,13 +1502,14 @@ fn is_marker_line(line: &str) -> bool {
 /// number and a re-pin moves none. An inner one only one side writes, with no other there to
 /// pair as a re-pin, is dropped too, since an empty line would read as a change.
 fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], label: &str) -> String {
-    // § t0jfkh0n1@rk88q
+    // § t0jfkh0n1@5r95m
     let split = |text: Option<&str>| -> Vec<String> {
         text.map_or_else(Vec::new, |t| t.lines().map(str::to_string).collect())
     };
     let ops = super::aligned_lines(&split(old), &split(new));
     let mut at = starts;
-    let mut run_at = None;
+    let mut opened = None;
+    let mut run_at = [None; 2];
     let mut run: [String; 2] = Default::default();
     let mut pending: Vec<[bool; 2]> = Vec::new();
     for op in &ops {
@@ -1519,11 +1520,11 @@ fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], labe
             _ => [true, true],
         };
         if is_marker_line(line) {
-            if run_at.is_some() {
+            if opened.is_some() {
                 pending.push(sides);
             }
         } else {
-            run_at.get_or_insert(at);
+            opened.get_or_insert(at);
             let count = |want: [bool; 2]| pending.iter().filter(|s| **s == want).count();
             let both = count([true, true]) + count([true, false]).min(count([false, true]));
             pending.clear();
@@ -1532,6 +1533,8 @@ fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], labe
             }
             for side in [0, 1] {
                 if sides[side] {
+                    // A side with no line yet holds one line break per marker it opened on.
+                    run_at[side].get_or_insert(at[side].saturating_sub(run[side].len()));
                     run[side].push_str(line);
                     run[side].push('\n');
                 }
@@ -1543,8 +1546,13 @@ fn unmarked_hunks(old: Option<&str>, new: Option<&str>, starts: [usize; 2], labe
             }
         }
     }
-    match run_at {
-        Some(run_at) => hunk(&run[0], &run[1], run_at, label),
+    match opened {
+        Some(at) => hunk(
+            &run[0],
+            &run[1],
+            [0, 1].map(|side| run_at[side].unwrap_or(at[side])),
+            label,
+        ),
         None => String::new(),
     }
 }
@@ -2032,6 +2040,13 @@ mod tests {
         );
         let added = hunk("", "fn f() {}", [7, 7], "span of x, added");
         assert!(added.starts_with("@@ -6,0 +7,1 @@"), "{added}");
+    }
+
+    #[test]
+    fn a_changed_line_right_under_a_repinned_marker_keeps_its_number_on_both_sides() {
+        let (old, new) = ("# § abcdefgh1@11111\nold()", "# § abcdefgh1@22222\nnew()");
+        let hunk = unmarked_hunks(Some(old), Some(new), [2, 2], "x");
+        assert_eq!(hunk, "@@ -3,1 +3,1 @@ x\n-old()\n+new()\n");
     }
 
     #[test]

@@ -116,6 +116,10 @@ A published id is already in other branches, other projects and links nobody con
 
 - (e) A law of the default branch is matched by its id or one of its aliases, never by its carrying sentence.
 
+- (f) The text of a struck law or a struck clause keeps every pointer it holds as it was struck, and a remint keeps an alias of an id it names.
+
+A strike the default branch holds keeps its text ([sh08cg85f.o](model.md#sh08cg85f), [pxb8k3rpp.n](model.md#pxb8k3rpp)). A path or an id repaired inside one fails the comparing `check` of the change that moved a note, which then asks a person to undo by hand what `fix` wrote.
+
 The states an id takes across remints, squashes and removals are [n78k6apjw](model.md#n78k6apjw), and a remint back to an alias anchor is [n78k6apjw.e](model.md#n78k6apjw).
 
 ## Genealogy

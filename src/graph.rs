@@ -2,14 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use crate::model::{Scan, Target};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct DisplayKey {
-    pub name: String,
-    pub note: String,
-    pub section: u32,
-    pub clause: Option<String>,
-}
-
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct Node {
@@ -28,8 +20,6 @@ pub struct Node {
 #[derive(Debug, Default)]
 pub struct Graph {
     pub by_id: HashMap<String, Node>,
-    pub by_display: HashMap<DisplayKey, String>,
-    pub law_ids: HashMap<String, Vec<String>>,
     pub retired: HashSet<String>,
     /// Each alias anchor a head keeps, to the id the law carries now.
     pub aliases: HashMap<String, String>,
@@ -37,10 +27,10 @@ pub struct Graph {
 
 impl Graph {
     pub fn from_scan(scan: &Scan) -> Self {
-        // § h36xkjqaa.a@srn35
+        // § h36xkjqaa.a@xaqxa
         let mut graph = Graph::default();
         for law in &scan.laws {
-            // § sh08cg85f.f@v3qya
+            // § sh08cg85f.f@b16y1
             if law.struck {
                 graph.retired.insert(law.id.clone());
             }
@@ -48,12 +38,7 @@ impl Graph {
             for alias in &law.aliases {
                 graph.aliases.insert(alias.clone(), law.id.clone());
             }
-            graph
-                .law_ids
-                .entry(law.name.clone())
-                .or_default()
-                .push(law.id.clone());
-            // § one pxmeee9ra.d@e7drg
+            // § one pxmeee9ra.d@keszk
             graph.by_id.insert(
                 law.id.clone(),
                 Node {
@@ -90,46 +75,17 @@ impl Graph {
         graph
     }
 
-    pub fn lookup(&self, name: &str, target: &Target) -> Option<&Node> {
-        self.lookup_target(name, target)
-    }
-
-    pub fn lookup_target(&self, name: &str, target: &Target) -> Option<&Node> {
-        let key = match target {
-            Target::Stable {
-                id,
-                letter: Some(letter),
-            } => format!("{id}.{letter}"),
-            Target::Stable { id, letter: None } => id.clone(),
-            Target::Display { clause, .. } => clause
-                .as_ref()
-                .and_then(|al| self.lookup_display(name, al))?,
-        };
-        self.by_id.get(&key)
-    }
-
-    fn lookup_display(&self, name: &str, clause: &str) -> Option<String> {
-        let key = DisplayKey {
-            name: name.to_string(),
-            note: String::new(),
-            section: 0,
-            clause: Some(clause.to_string()),
-        };
-        self.by_display.get(&key).cloned()
+    pub fn lookup(&self, target: &Target) -> Option<&Node> {
+        let Target::Stable { id, letter } = target;
+        match letter {
+            Some(letter) => self.by_id.get(&format!("{id}.{letter}")),
+            None => self.by_id.get(id),
+        }
     }
 
     pub fn is_live(&self, node: &Node) -> bool {
-        // § one pxb8k3rpp.e@bxk56
-        if node.struck || self.retired.contains(&node.id) {
-            return false;
-        }
-        if let Some(letter) = &node.letter {
-            let clause_key = format!("{}.{}", node.id, letter);
-            if self.retired.contains(&clause_key) {
-                return false;
-            }
-        }
-        true
+        // § one pxb8k3rpp.e@f5vq3
+        !(node.struck || self.retired.contains(&node.id))
     }
 }
 
@@ -144,7 +100,6 @@ mod tests {
             body: String::new(),
             header: String::new(),
             end: 1,
-            stable_id: None,
             letter: Some(letter.to_string()),
             text: "body".into(),
             struck,
@@ -235,7 +190,7 @@ mod tests {
             id: "abcdefgh1".into(),
             letter: Some("a".into()),
         };
-        let node = graph.lookup("law", &target).unwrap();
+        let node = graph.lookup(&target).unwrap();
         assert_eq!(node.letter.as_deref(), Some("a"));
     }
 }

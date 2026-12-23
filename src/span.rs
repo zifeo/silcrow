@@ -2,7 +2,7 @@ use anyhow::Result;
 
 use serde::{Deserialize, Serialize};
 use std::cell::LazyCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use tree_sitter::Tree;
@@ -48,7 +48,7 @@ impl PinTexts {
     /// the law carries now and its canonical text. The address names the law's project by its
     /// path from `pin`, and a law of `pin` by none, so a move drifts no pin on its own laws.
     fn add(&mut self, pin: &str, project: &str, qualified: bool, scan: &Scan, keyed: bool) {
-        // § kv22y3ap6.m@ws7dm
+        // § kv22y3ap6.m@0f895
         let key = |addr: String| {
             if qualified {
                 format!("{project}:{addr}")
@@ -90,31 +90,22 @@ impl PinTexts {
         }
     }
 
-    /// The texts `for_project` builds with the carrying sentence of each law of `project` that
-    /// `sentences` keys by id read as the sentence it maps to: what its clause pins hashed while
-    /// it held that sentence.
-    pub fn with_sentences(
+    /// The texts `for_project` builds with each law read as `edit`, given its project's key,
+    /// leaves it: the words its pins hashed before a person changed them.
+    pub fn read_as(
         own: &Scan,
         projects: &crate::workspace::LawScans,
-        project: &str,
-        sentences: &BTreeMap<String, String>,
+        edit: &dyn Fn(&str, &mut crate::model::Law),
     ) -> Self {
         let mut own = own.clone();
-        let mut scans = projects.scans.clone();
-        let scan = if project == projects.own {
-            Some(&mut own)
-        } else {
-            scans.get_mut(project)
-        };
-        for law in scan.into_iter().flat_map(|scan| scan.laws.iter_mut()) {
-            if let Some(sentence) = sentences.get(&law.id) {
-                law.name = sentence.clone();
-            }
-        }
-        let projects = crate::workspace::LawScans {
+        let mut projects = crate::workspace::LawScans {
             own: projects.own.clone(),
-            scans,
+            scans: projects.scans.clone(),
         };
+        own.laws.iter_mut().for_each(|law| edit(&projects.own, law));
+        for (key, scan) in &mut projects.scans {
+            scan.laws.iter_mut().for_each(|law| edit(key, law));
+        }
         Self::for_project(&own, &projects)
     }
 
@@ -166,7 +157,7 @@ pub struct CodeFile {
     ends: marker::Ends,
     extents: BTreeMap<usize, (usize, usize)>,
     /// 0-based lines whose marker opens a span that holds no statement.
-    empty: std::collections::BTreeSet<usize>,
+    empty: BTreeSet<usize>,
     cfg_test: Vec<(usize, usize)>,
     /// 0-based inclusive rows of the Rust items under a `cfg` that does not require `test`.
     cfg_other: Vec<(usize, usize)>,
@@ -181,7 +172,7 @@ pub struct CodeFile {
 struct Facts {
     ends: marker::Ends,
     extents: BTreeMap<usize, (usize, usize)>,
-    empty: std::collections::BTreeSet<usize>,
+    empty: BTreeSet<usize>,
     cfg_test: Vec<(usize, usize)>,
     cfg_other: Vec<(usize, usize)>,
     mods: Vec<(usize, String, Option<String>)>,
@@ -422,14 +413,20 @@ impl CodeFile {
         })
     }
 
-    /// What the pin of the span `start..end` reads above it, `Read::Above`.
-    pub fn above(&self, start: usize, end: usize) -> Vec<span_lang::Stretch> {
-        match (self.lang, self.tree()) {
-            (Some(lang), Some(tree)) => {
-                span_lang::above_stretches(lang, &self.text, tree, (start, end))
-            }
-            _ => Vec::new(),
-        }
+    /// `span_lang::pin_reads` of the span `start..end`, none without a parsed grammar.
+    pub fn pin_reads(
+        &self,
+        start: usize,
+        end: usize,
+        punch: &[(usize, usize)],
+    ) -> Vec<(Option<span_lang::Read>, (usize, usize))> {
+        let Some(lang) = self.lang.filter(|_| self.parsed()) else {
+            return Vec::new();
+        };
+        self.memo(&("pin reads", (start, end), punch), || match self.tree() {
+            Some(tree) => span_lang::pin_reads(lang, &self.text, tree, (start, end), punch),
+            None => Vec::new(),
+        })
     }
 
     /// Whether a span opens at the marker on 0-based line `idx`.
@@ -538,7 +535,7 @@ impl CodeFile {
 /// names, and a line that opens inside a literal, as its tested grammar parses it or as the
 /// fallback reads its strings. `tree` is the file's parse, read again when absent.
 pub fn unmarked_lines(rel: &Path, text: &str, tree: Option<&Tree>) -> Vec<bool> {
-    // § xs2e8kj86.a@vpk93
+    // § xs2e8kj86.a@9znch
     let dialect = marker::Dialect::of(rel);
     let markdown = dialect.is_markdown();
     let mut out = marker::unmarked_lines(dialect, text);
@@ -660,7 +657,7 @@ pub fn test_rows(files: &[CodeFile]) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
 
 /// `test_rows` over files read elsewhere.
 pub fn test_rows_of(files: &[&CodeFile]) -> BTreeMap<PathBuf, Vec<(usize, usize)>> {
-    // § kwxna1ebv@5d086
+    // § kwxna1ebv@z54yx
     let mut rows: BTreeMap<PathBuf, Vec<(usize, usize)>> = files
         .iter()
         .map(|file| (file.rel.clone(), file.cfg_test_rows()))
@@ -739,7 +736,7 @@ fn whole_files(
     mut queue: Vec<(PathBuf, bool)>,
 ) {
     let by_path: BTreeMap<&Path, &CodeFile> = files.iter().map(|&f| (f.rel.as_path(), f)).collect();
-    let mut whole = std::collections::BTreeSet::new();
+    let mut whole = BTreeSet::new();
     while let Some((path, by_attr)) = queue.pop() {
         let Some(file) = by_path.get(path.as_path()) else {
             continue;
@@ -939,9 +936,9 @@ pub struct FileCheck {
     /// Pins whose digest matched.
     pub verified: usize,
     /// 0-based lines of a bare marker whose closure cannot be hashed, which `fix` cannot pin.
-    pub unhashable: std::collections::BTreeSet<usize>,
+    pub unhashable: BTreeSet<usize>,
     /// 0-based lines of a marker whose span guards nothing, which already fails on its line.
-    pub inert: std::collections::BTreeSet<usize>,
+    pub inert: BTreeSet<usize>,
     /// Pins a parse error keeps from being hashed, which `check` reports under that error.
     pub blocked: Vec<Blocked>,
 }
@@ -1007,32 +1004,19 @@ pub fn pinned_in_text(rel: &Path, text: &str, tree: Option<&Tree>) -> Vec<Pinned
 }
 
 #[cfg(test)]
-pub fn verify_file(path: &Path, text: &str, serialization: &str) -> FileCheck {
+pub fn verify_file(path: &Path, text: &str) -> FileCheck {
     verify_file_follow(
         &CodeFile::new(path.to_path_buf(), text.to_string()),
-        serialization,
         &FollowIndex::default(),
         &PinTexts::empty_for(text),
     )
 }
 
-pub fn verify_file_follow(
-    file: &CodeFile,
-    serialization: &str,
-    follow: &FollowIndex,
-    texts: &PinTexts,
-) -> FileCheck {
-    // § k6rfj5k37.e@215zy
+pub fn verify_file_follow(file: &CodeFile, follow: &FollowIndex, texts: &PinTexts) -> FileCheck {
+    // § k6rfj5k37.e@x3yw7
     let path = file.rel.as_path();
     let mut out = FileCheck::default();
-    if serialization != span_lang::SERIALIZATION {
-        out.errors.push(format!(
-            "{}: unknown span serialization `{serialization}`",
-            path.display()
-        ));
-        return out;
-    }
-    // § rr512n5e2.b@pm9dn
+    // § rr512n5e2.b@af5d3
     for (idx, addr) in &file.ends.orphans {
         out.errors.push(format!(
             "{}:{}: `§ end {addr}` closes no marker of {addr} above it",
@@ -1051,14 +1035,14 @@ pub fn verify_file_follow(
 
 /// One notice per code file with no tested grammar that carries a marker.
 pub fn fallback_notices(root: &Path) -> anyhow::Result<Vec<String>> {
-    // § k6rfj5k37.e@c2psw
+    // § k6rfj5k37.e@7n9tf
     let mut out = Vec::new();
     for path in crate::walk::code_files(root)? {
-        if span_lang::lang_for_path(&path).is_some() {
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        if span_lang::lang_for_path(rel).is_some() {
             continue;
         }
         let text = crate::side::read_to_string(&path)?;
-        let rel = path.strip_prefix(root).unwrap_or(&path);
         if marker_rows(rel, &text, None)
             .iter()
             .all(|row| row.markers.is_empty())
@@ -1462,54 +1446,19 @@ impl TreeTokens {
         }
         out
     }
-
-    /// The files of the bodies each pin of `text`, the file at `rel`, follows, keyed as `tokens`
-    /// keys its pins.
-    pub fn followed_files(
-        &self,
-        rel: &Path,
-        text: &str,
-    ) -> BTreeMap<(usize, String), std::collections::BTreeSet<PathBuf>> {
-        let mut out = BTreeMap::new();
-        let Some(lang) = span_lang::lang_for_path(rel) else {
-            return out;
-        };
-        let Some(tree) = parse(Some(lang), text) else {
-            return out;
-        };
-        let extents = tested_extents(lang, rel, text, &tree);
-        let pinned = pinned_lines(rel, text, Some(&tree));
-        let file = FileSpans {
-            source: text,
-            tree: Parse::Tree(Some(&tree)),
-            extents: &extents,
-            pinned: &pinned,
-            shift: None,
-        };
-        for (idx, line) in text.lines().enumerate() {
-            let Some(&(start, end)) = extents.get(&idx) else {
-                continue;
-            };
-            let punch = inner_punch_ranges(&extents, &pinned, idx);
-            let prefix = file.indexed_prefix(lang, (start, end));
-            let paths: std::collections::BTreeSet<PathBuf> = self
-                .follow
-                .followed_callees(rel, start, end, &punch, &prefix)
-                .into_iter()
-                .map(|callee| callee.path)
-                .collect();
-            for pin in marker::markers_in_line(line) {
-                out.insert((idx, pin.display()), paths.clone());
-            }
-        }
-        out
-    }
 }
 
-/// Whether a pin's digest held at `HEAD`, by history: given the file at `rel`, its address, the
-/// digest `HEAD` writes and the files of the bodies it follows there.
-pub type HeldSince<'a> =
-    dyn Fn(&Path, &str, &str, &std::collections::BTreeSet<PathBuf>) -> Result<bool> + 'a;
+/// A pin as one tree holds it: its address, the digest it carries and the token this binary's
+/// scheme reads for it there.
+pub type Claim = (String, String, String);
+
+/// Each pin of `text` with its token in `tokens`.
+pub fn claims(text: &str, tokens: &PinTokens) -> Vec<Claim> {
+    ranked_pins(text, tokens)
+        .into_iter()
+        .filter_map(|((addr, _), (_, written, token))| Some((addr, written, token?)))
+        .collect()
+}
 
 /// The rewrites of a remint, each pin it keeps for `accept` as its place, its address and whether
 /// what it reads changed since `HEAD`, and the named change of each pin it reminted.
@@ -1518,7 +1467,8 @@ pub type Remint = (WritePlan, Vec<(String, String, bool)>, Vec<String>);
 /// Every code file of `root` that `reads_moved` names, a file whose pins read a part of the scheme
 /// that moved, with each pin rewritten as `remint_file` allows against the same file in `head`, a
 /// copy of the tree at `HEAD`, and the pins it holds, as `path:line: § address` with the address
-/// and whether what it reads changed since `HEAD`.
+/// and whether what it reads changed since `HEAD`. `held_since_written` keeps the claims of `HEAD`
+/// that history shows held there.
 pub fn remint_digests(
     root: &Path,
     head: &Path,
@@ -1526,12 +1476,12 @@ pub fn remint_digests(
     keyed_at_head: Option<&TreeTokens>,
     now: &TreeTokens,
     reads_moved: &dyn Fn(&Path) -> bool,
-    held_since: &HeldSince<'_>,
+    held_since_written: &dyn Fn(BTreeSet<Claim>) -> Result<BTreeSet<Claim>>,
 ) -> Result<Remint> {
-    // § d1bc2zca5.f@sj15m
-    let mut writes = Vec::new();
-    let mut drifted = Vec::new();
-    let mut reminted = Vec::new();
+    // § d1bc2zca5.f@a34tr
+    let mut files = Vec::new();
+    let mut held_at_head = BTreeSet::new();
+    let mut unproven = BTreeSet::new();
     for path in crate::walk::code_files(root)? {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         if !reads_moved(&rel) {
@@ -1543,31 +1493,37 @@ pub fn remint_digests(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e.into()),
         };
-        let followed = at_head.followed_files(&rel, &was);
-        let none = std::collections::BTreeSet::new();
-        let keyed = keyed_at_head.map(|tokens| tokens.tokens(&rel, &was));
-        let (next, held, rewritten) = remint_file(
-            &text,
-            &now.tokens(&rel, &text),
-            &was,
-            &at_head.tokens(&rel, &was),
-            &|idx, addr, written| {
-                // The binary reproduces the digest `HEAD` carries under the address text the
-                // recorded scheme hashed: the pin held there.
-                if keyed.as_ref().is_some_and(|keyed| {
-                    keyed.get(&(idx, addr.to_string())).map(String::as_str) == Some(written)
-                }) {
-                    return Ok(true);
-                }
-                let files = followed.get(&(idx, addr.to_string())).unwrap_or(&none);
-                held_since(&rel, addr, written, files)
-            },
-        )?;
+        let then = at_head.tokens(&rel, &was);
+        // The binary reproduces a digest `HEAD` carries under the address text the recorded
+        // scheme hashed: the pin held there.
+        let keyed: BTreeSet<(String, String)> = keyed_at_head
+            .map(|tokens| claims(&was, &tokens.tokens(&rel, &was)))
+            .into_iter()
+            .flatten()
+            .filter(|(_, written, token)| written == token)
+            .map(|(addr, written, _)| (addr, written))
+            .collect();
+        for claim in claims(&was, &then) {
+            if keyed.contains(&(claim.0.clone(), claim.1.clone())) {
+                held_at_head.insert(claim);
+            } else if claim.1 != claim.2 {
+                unproven.insert(claim);
+            }
+        }
+        let tokens = now.tokens(&rel, &text);
+        files.push((rel, text, tokens, was, then));
+    }
+    held_at_head.extend(held_since_written(unproven)?);
+    let mut writes = Vec::new();
+    let mut drifted = Vec::new();
+    let mut reminted = Vec::new();
+    for (rel, text, tokens, was, then) in files {
+        let (next, held, rewritten) = remint_file(&text, &tokens, &was, &then, &held_at_head);
         for (idx, addr, moved) in held {
             let at = format!("{}:{}: § {addr}", rel.display(), idx + 1);
             drifted.push((at, addr, moved));
         }
-        // § d1bc2zca5.i@1583k
+        // § d1bc2zca5.i@ckdnv
         let file = CodeFile::new(rel.clone(), text.clone());
         for (idx, addr) in rewritten {
             let extent = crate::stats::extent_at(&file, &now.follow, idx + 1);
@@ -1612,17 +1568,17 @@ type Reminted = (
 
 /// `text` with each pin rewritten to the token `now` reads for it when the same pin of `head`, the
 /// file at `HEAD` paired by address and rank in the file, carried the same digest and reads the same
-/// token in `at_head`, nothing its digest reads changed since `HEAD`, and `held_at_head`, given its
-/// 0-based line in `head`, its address and its digest, says that digest held at `HEAD`. Every other
-/// pin that a rewrite would move keeps its digest and is returned, as its 0-based line and address.
+/// token in `at_head`, nothing its digest reads changed since `HEAD`, and `held_at_head` holds that
+/// claim. Every other pin that a rewrite would move keeps its digest and is returned, as its 0-based
+/// line and address.
 fn remint_file(
     text: &str,
     now: &PinTokens,
     head: &str,
     at_head: &PinTokens,
-    held_at_head: &dyn Fn(usize, &str, &str) -> Result<bool>,
-) -> Result<Reminted> {
-    // § jed5hb8sa.a@v5cjw
+    held_at_head: &BTreeSet<Claim>,
+) -> Reminted {
+    // § jed5hb8sa.a@h8kk5
     let was = ranked_pins(head, at_head);
     let mut rewrite = BTreeMap::new();
     let mut held = Vec::new();
@@ -1634,12 +1590,13 @@ fn remint_file(
             continue;
         }
         match was.get(&key) {
-            Some((at, w, Some(t))) if *w == written && *t == token => {
-                match held_at_head(*at, &key.0, w)? {
+            Some((_, w, Some(t))) if *w == written && *t == token => {
+                let claim = (key.0, written, token);
+                match held_at_head.contains(&claim) {
                     true => {
-                        rewrite.insert((idx, key.0), token);
+                        rewrite.insert((idx, claim.0), claim.2);
                     }
-                    false => held.push((idx, key.0, false)),
+                    false => held.push((idx, claim.0, false)),
                 }
             }
             _ => held.push((idx, key.0, true)),
@@ -1651,7 +1608,7 @@ fn remint_file(
             .get(&(idx, pin.display()))
             .map(|token| format!("@{token}"))
     });
-    Ok((next, held, rewrite.into_keys().collect()))
+    (next, held, rewrite.into_keys().collect())
 }
 
 /// Each pin of `text` keyed by its address and its rank among the pins of that address in the
@@ -1734,7 +1691,7 @@ fn remint_fallback_text(
 
 const PLACEHOLDER: &str = "00000";
 
-// § one d1bc2zca5.e@58ryt, t01d8tt8q.b@xdewe
+// § one d1bc2zca5.e@0jqjc, t01d8tt8q.b@fhq0n
 /// Pin every bare marker a tested grammar can delimit, then mint the new pins. Existing
 /// pins are left alone: if a new pin carves a hole in one, check reports the outer span.
 pub fn pin_bare(
@@ -1745,8 +1702,8 @@ pub fn pin_bare(
     let mut writes = Vec::new();
     let follow = lazy_follow(root)?;
     for path in crate::walk::code_files(root)? {
-        let lang = span_lang::lang_for_path(&path);
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+        let lang = span_lang::lang_for_path(&rel);
         if only.is_some_and(|paths| !paths.contains(&rel)) {
             continue;
         }
@@ -1785,15 +1742,11 @@ impl DriftedBare {
 /// a commit of the bare marker hides no drift. Outside git, or before the first commit, no pin
 /// was held.
 pub fn drifted_bare(root: &Path, plan: &WritePlan) -> Result<Vec<DriftedBare>> {
-    // § jed5hb8sa.d@t6zrc
+    // § jed5hb8sa.d@scrpt
     if plan.writes.is_empty() {
         return Ok(Vec::new());
     }
-    let head = crate::git::git(root)
-        .args(["rev-parse", "--verify", "-q", "HEAD"])
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !head {
+    if !crate::side::has_commit(root) {
         return Ok(Vec::new());
     }
     let held = crate::published::pinned_at(root, "HEAD")?;
@@ -1823,7 +1776,7 @@ pub fn drifted_bare(root: &Path, plan: &WritePlan) -> Result<Vec<DriftedBare>> {
             }
         }
         for (addr, bare) in pinned {
-            // § t01d8tt8q.c@g82bj
+            // § t01d8tt8q.c@thj3a
             let mut lost: Vec<String> = held
                 .get(&addr)
                 .into_iter()
@@ -1898,59 +1851,33 @@ fn last_held(root: &Path, rel: &Path, addr: &MarkerAddr) -> Result<Option<(Strin
         return Ok(None);
     }
     let pickaxe = format!("-S{}@", addr.display());
-    let out = crate::git::git(root)
-        .args([
-            "log",
-            "-1",
-            "--follow",
-            "--format=%x00%H",
-            "--name-status",
-            &pickaxe,
-            "HEAD",
-            "--",
-        ])
-        .arg(rel)
-        .output()?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "git log of {} failed: {}",
-            rel.display(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let log = String::from_utf8_lossy(&out.stdout).to_string();
-    let mut lines = log
-        .trim_start_matches('\0')
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty());
-    let Some(commit) = lines.next() else {
+    let at = crate::published::locate(root, "HEAD")?;
+    let Some(path) = at.path(rel) else {
+        return Ok(None);
+    };
+    let args = [
+        "log",
+        "-1",
+        "--follow",
+        &pickaxe,
+        "HEAD",
+        "--",
+        path.as_str(),
+    ];
+    let Some((commit, changes)) = crate::git::log_changes(&at.top, &args)?.pop() else {
+        return Ok(None);
+    };
+    let parent = format!("{commit}^");
+    let Ok(parent) = crate::git::run(root, &["rev-parse", "--verify", "-q", &parent]) else {
         return Ok(None);
     };
     // The path the parent held the file at: the old side of a rename in that commit.
-    let then = match lines
-        .next()
-        .map(|l| l.split('\t').collect::<Vec<_>>())
-        .as_deref()
-    {
-        Some([status, old, _]) if status.starts_with('R') => PathBuf::from(old),
-        Some([_, path]) => PathBuf::from(path),
-        _ => rel.to_path_buf(),
-    };
-    let parent = crate::git::git(root)
-        .args(["rev-parse", "--verify", "-q", &format!("{commit}^")])
-        .output()?;
-    if !parent.status.success() {
-        return Ok(None);
-    }
-    let parent = String::from_utf8_lossy(&parent.stdout).trim().to_string();
-    let Some(text) = crate::published::blobs_at(root, &parent, std::slice::from_ref(&then))?
-        .pop()
-        .flatten()
-    else {
+    let then = changes.first().map_or(&path, |change| &change.old);
+    let text = crate::git::objects(&at.top, |git| git.at(&parent, then))?;
+    let Some(text) = text.and_then(crate::git::Object::text) else {
         return Ok(None);
     };
-    let held: Vec<String> = marker_rows(&then, &text, None)
+    let held: Vec<String> = marker_rows(Path::new(then.as_str()), &text, None)
         .into_iter()
         .flat_map(|row| row.markers)
         .filter_map(|marker| marker.split_digest())
@@ -2094,47 +2021,11 @@ fn insert_at_token(line: &str, pin: &MarkerAddr, tok: &str) -> Option<String> {
     Some(format!("{}@{tok}{}", &line[..w.at], &line[w.at..]))
 }
 
-/// Each pin `of` accepts that holds under `texts`, by file and 0-based line: what a rename of
-/// its address leaves to re-pin, since nothing it binds but the address moved.
-pub fn held_pins(
-    root: &Path,
-    texts: PinTexts,
-    of: &dyn Fn(&MarkerAddr) -> bool,
-) -> Result<std::collections::BTreeSet<(PathBuf, usize)>> {
-    let mut out = std::collections::BTreeSet::new();
-    let files: Vec<(PathBuf, String)> = crate::walk::code_files(root)?
-        .into_iter()
-        .map(|path| {
-            let text = crate::side::read_to_string(&path)?;
-            Ok((path.strip_prefix(root).unwrap_or(&path).to_path_buf(), text))
-        })
-        .collect::<Result<_>>()?;
-    if !files.iter().any(|(_, text)| any_marker(text, of)) {
-        return Ok(out);
-    }
-    let tree = TreeTokens::new(root, texts)?;
-    for (rel, text) in &files {
-        if !any_marker(text, of) {
-            continue;
-        }
-        let tokens = tree.tokens(rel, text);
-        for (idx, line) in text.lines().enumerate() {
-            for pin in marker::markers_in_line(line).into_iter().filter(|p| of(p)) {
-                let written = pin.clone().split_digest().map(|(_, d)| d);
-                if written.is_some() && tokens.get(&(idx, pin.display())) == written.as_ref() {
-                    out.insert((rel.clone(), idx));
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 /// Pin or re-pin each marker `of` accepts on one of the lines `at` holds, under `texts`.
 pub fn repin_at(
     root: &Path,
     texts: PinTexts,
-    at: &std::collections::BTreeSet<(PathBuf, usize)>,
+    at: &BTreeSet<(PathBuf, usize)>,
     of: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<WritePlan> {
     let mut writes = Vec::new();
@@ -2142,7 +2033,7 @@ pub fn repin_at(
         return Ok(WritePlan { writes });
     }
     let tree = TreeTokens::new(root, texts)?;
-    let files: std::collections::BTreeSet<&PathBuf> = at.iter().map(|(rel, _)| rel).collect();
+    let files: BTreeSet<&PathBuf> = at.iter().map(|(rel, _)| rel).collect();
     for rel in files {
         let text = crate::side::read_to_string(root.join(rel))?;
         let taken = |idx: usize, pin: &MarkerAddr| at.contains(&(rel.clone(), idx)) && of(pin);
@@ -2162,40 +2053,18 @@ pub fn repin_at(
     Ok(WritePlan { writes })
 }
 
-/// Every marker `of` accepts that a re-pin would pin or re-mint, with its file, 1-based
-/// line and address: what `check` still holds red for it.
-pub fn unpinned(
-    root: &Path,
-    texts: &PinTexts,
-    of: &dyn Fn(&MarkerAddr) -> bool,
-) -> Result<Vec<(PathBuf, usize, String)>> {
-    let mut out = Vec::new();
-    for (rel, next) in repin_where(root, texts, of)?.writes {
-        let text = crate::side::read_to_string(root.join(&rel))?;
-        for (idx, (was, now)) in text.lines().zip(next.lines()).enumerate() {
-            let now = marker::markers_in_line(now);
-            for (old, new) in marker::markers_in_line(was).iter().zip(&now) {
-                if of(old) && old.digest != new.digest {
-                    out.push((rel.clone(), idx + 1, old.display()));
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 pub fn repin_where(
     root: &Path,
     texts: &PinTexts,
     of_addr: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<WritePlan> {
-    // § d1bc2zca5.e@2ddmq
+    // § d1bc2zca5.e@httj9
     let mut writes = Vec::new();
     let follow = lazy_follow(root)?;
     for path in crate::walk::code_files(root)? {
         let text = crate::side::read_to_string(&path)?;
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        let lang = span_lang::lang_for_path(&path);
+        let lang = span_lang::lang_for_path(&rel);
         let pinned = pin_bare_text(lang, &rel, &text, &follow, texts, of_addr);
         let base = pinned.as_deref().unwrap_or(&text);
         let reminted = match lang {
@@ -2405,7 +2274,7 @@ fn mint_pin_digests(
     addr_text: &str,
     follow: &FollowIndex,
 ) -> Option<String> {
-    // § d1bc2zca5.a@j0xgs
+    // § d1bc2zca5.a@sbs8h
     // § rr512n5e2.c@n03wg
     let punch = inner_punch_ranges(file.extents, file.pinned, marker_idx);
     // § end rr512n5e2.c
@@ -2578,7 +2447,7 @@ fn callee_blocked(
 /// Each marker of a parsed file under `root` that no span holds, which pins nothing, as the
 /// error `check` names it.
 pub fn spanless(root: &Path) -> Result<Vec<String>> {
-    // § rr512n5e2.e@s6kxq
+    // § rr512n5e2.e@n1rwy
     let mut out = Vec::new();
     for path in crate::walk::code_files(root)? {
         let text = crate::side::read_to_string(&path)?;
@@ -3151,7 +3020,6 @@ mod tests {
             .all(|(_, line)| marker::markers_in_line(line).is_empty()));
         let check = verify_file_follow(
             &file,
-            span_lang::SERIALIZATION,
             &FollowIndex::default(),
             &PinTexts::empty_for(&pinned),
         );
@@ -3181,14 +3049,14 @@ mod tests {
                 ((at + 6, "abcdefgh1.b".to_string()), b.to_string()),
             ])
         };
+        let claim = |addr: &str| (addr.to_string(), "aaaaa".to_string(), "ddddd".to_string());
         let (next, held, reminted) = remint_file(
             &text,
             &tokens(1, "ddddd", "eeeee"),
             head,
             &tokens(0, "ddddd", "ccccc"),
-            &|_, _, _| Ok(true),
-        )
-        .unwrap();
+            &BTreeSet::from([claim("abcdefgh1.a"), claim("abcdefgh1.b")]),
+        );
         assert_eq!(held, vec![(7, "abcdefgh1.b".to_string(), true)]);
         assert_eq!(reminted, vec![(2, "abcdefgh1.a".to_string())]);
         let next = next.unwrap();
@@ -3201,9 +3069,15 @@ mod tests {
         let text = "fn f() {\n    // § abcdefgh1.a@aaaaa\n    one();\n}\n";
         let now = PinTokens::from([((1, "abcdefgh1.a".to_string()), "ddddd".to_string())]);
         let held = vec![(1, "abcdefgh1.a".to_string(), true)];
-        let always = |_: usize, _: &str, _: &str| Ok(true);
+        let claim = ("abcdefgh1.a", "aaaaa", "ddddd");
+        let claim = (
+            claim.0.to_string(),
+            claim.1.to_string(),
+            claim.2.to_string(),
+        );
+        let always = BTreeSet::from([claim]);
         let remint = |text: &str, head: &str, at_head: &PinTokens| {
-            remint_file(text, &now, head, at_head, &always).unwrap()
+            remint_file(text, &now, head, at_head, &always)
         };
         assert_eq!(
             remint(text, "", &PinTokens::new()),
@@ -3215,11 +3089,7 @@ mod tests {
         assert_eq!(remint(&current, text, &now), (None, Vec::new(), Vec::new()));
         // A digest `HEAD` carries that its history does not show held there stays for `accept`.
         assert_eq!(
-            remint_file(text, &now, text, &now, &|at, addr, written| {
-                assert_eq!((at, addr, written), (1, "abcdefgh1.a", "aaaaa"));
-                Ok(false)
-            })
-            .unwrap(),
+            remint_file(text, &now, text, &now, &BTreeSet::new()),
             (
                 None,
                 vec![(1, "abcdefgh1.a".to_string(), false)],
@@ -3362,7 +3232,7 @@ mod tests {
     #[test]
     fn a_pin_outside_every_construct_is_left_to_check() {
         let src = format!("{}\nimpl Foo {{}}\n", pin("abcdefgh1"));
-        let errs = verify_file(Path::new("src/x.rs"), &src, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("src/x.rs"), &src);
         assert!(errs.errors.is_empty(), "{errs:?}");
         assert!(errs.drifts.is_empty(), "{errs:?}");
     }
@@ -3380,7 +3250,6 @@ mod tests {
         );
         verify_file_follow(
             &code,
-            span_lang::SERIALIZATION,
             &FollowIndex::from_sources(
                 &[(PathBuf::from(path), src.to_string())],
                 &crate::policy::TestPaths::conventions(),
@@ -3491,7 +3360,7 @@ mod tests {
             format!("fn outer() {{\n    {}\n    save(;\n}}\n", pin("abcdefgh1")),
             "fn outer() {\n    // § abcdefgh1\n    let x = 1\n}\n".to_string(),
         ] {
-            let errs = verify_file(Path::new("src/x.rs"), &src, span_lang::SERIALIZATION);
+            let errs = verify_file(Path::new("src/x.rs"), &src);
             assert!(
                 errs.reported().iter().any(|e| e.contains("does not parse")),
                 "{src}: {errs:?}"
@@ -3506,7 +3375,7 @@ mod tests {
             format!("fn outer() {{\n    {}\n    // note\n}}\n", pin("abcdefgh1")),
             "fn outer() {\n    // § abcdefgh1\n    // § end abcdefgh1\n    go();\n}\n".to_string(),
         ] {
-            let errs = verify_file(Path::new("src/x.rs"), &src, span_lang::SERIALIZATION);
+            let errs = verify_file(Path::new("src/x.rs"), &src);
             assert!(
                 errs.errors
                     .iter()
@@ -3514,11 +3383,7 @@ mod tests {
                 "{src}: {errs:?}"
             );
         }
-        let errs = verify_file(
-            Path::new("src/x.rs"),
-            &outer_fn_flat(),
-            span_lang::SERIALIZATION,
-        );
+        let errs = verify_file(Path::new("src/x.rs"), &outer_fn_flat());
         assert!(
             !errs.errors.iter().any(|e| e.contains("empty span")),
             "{errs:?}"
@@ -3549,7 +3414,7 @@ mod tests {
     #[test]
     fn a_span_holding_only_a_nested_span_is_empty() {
         let src = "fn outer() {\n    // § abcdefgh1\n    {\n        // § abcdefgh2\n        let a = go();\n    }\n}\n";
-        let errs = verify_file(Path::new("src/x.rs"), src, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("src/x.rs"), src);
         assert!(
             errs.errors
                 .iter()
@@ -3561,7 +3426,7 @@ mod tests {
             "{errs:?}"
         );
         let more = src.replace("    }\n}", "    }\n    let b = 1;\n}");
-        let errs = verify_file(Path::new("src/x.rs"), &more, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("src/x.rs"), &more);
         assert!(
             !errs.errors.iter().any(|e| e.contains("empty span")),
             "{errs:?}"
@@ -3577,7 +3442,7 @@ mod tests {
             pin_digest(&after, "abcdefgh1")
         );
         let moved = before.replace("i32", "i64");
-        let errs = verify_file(Path::new("src/x.rs"), &moved, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("src/x.rs"), &moved);
         assert!(!errs.drifts.is_empty(), "{errs:?}");
     }
 
@@ -3590,7 +3455,7 @@ mod tests {
             pin_digest(&after, "abcdefgh1")
         );
         let drifted = before.replace("save(x);", "save(x + 1);");
-        let errs = verify_file(Path::new("src/x.rs"), &drifted, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("src/x.rs"), &drifted);
         assert!(
             errs.drifts
                 .iter()
@@ -3619,7 +3484,7 @@ mod tests {
         let reminted = remint_src("fn f() {\n    // § abcdefgh1@aaaaa\n    let y = save(x);\n}\n");
         let pin = pin_addr(&reminted, "abcdefgh1");
         assert_eq!(pin.digest.as_ref().map(String::len), Some(5));
-        let errs = verify_file(Path::new("src/x.rs"), &reminted, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("src/x.rs"), &reminted);
         assert!(errs.errors.is_empty() && errs.drifts.is_empty(), "{errs:?}");
     }
 
@@ -3628,7 +3493,7 @@ mod tests {
         let reminted = remint_go(&go_src("save()"));
         let pin = pin_addr(&reminted, "abcdefgh1");
         assert_eq!(pin.digest.as_ref().map(String::len), Some(5));
-        let errs = verify_file(Path::new("main.go"), &reminted, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("main.go"), &reminted);
         assert!(errs.errors.is_empty() && errs.drifts.is_empty(), "{errs:?}");
         assert!(
             errs.warnings
@@ -3641,7 +3506,7 @@ mod tests {
     #[test]
     fn a_marker_only_inside_a_string_warns_no_fallback() {
         let src = "package a\n\nvar s = `\n// § abcdefgh1\n`\n";
-        let errs = verify_file(Path::new("a.go"), src, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("a.go"), src);
         assert!(errs.warnings.is_empty(), "{errs:?}");
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -3660,7 +3525,7 @@ mod tests {
     fn fallback_pin_fails_when_its_token_moved() {
         let reminted = remint_go(&go_src("save()"));
         let drifted = reminted.replace("save()", "save(x)");
-        let report = verify_file(Path::new("main.go"), &drifted, span_lang::SERIALIZATION);
+        let report = verify_file(Path::new("main.go"), &drifted);
         assert!(
             report
                 .drifts
@@ -3679,7 +3544,7 @@ mod tests {
             pin_digest(&nested, "abcdefgh1"),
             "nothing of the outer span follows the hole"
         );
-        let errs = verify_file(Path::new("src/x.rs"), &nested, span_lang::SERIALIZATION);
+        let errs = verify_file(Path::new("src/x.rs"), &nested);
         assert!(errs.errors.is_empty() && errs.drifts.is_empty(), "{errs:?}");
         let inner = remint_src(&outer_fn(Some((&pin("abcdefgh2"), "load();"))));
         assert_eq!(
@@ -3807,7 +3672,6 @@ mod tests {
             let file = CodeFile::new(sources[0].0.clone(), sources[0].1.clone());
             verify_file_follow(
                 &file,
-                span_lang::SERIALIZATION,
                 &FollowIndex::from_sources(sources, &crate::policy::TestPaths::conventions()),
                 &PinTexts::empty_for(&sources[0].1),
             )

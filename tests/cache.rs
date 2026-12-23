@@ -145,6 +145,17 @@ fn a_run_after_a_check_parses_only_the_file_that_changed() {
 }
 
 #[test]
+fn a_run_after_a_check_parses_no_typescript_or_python_file() {
+    let dir = tree();
+    let root = dir.path();
+    write(root, "src/a.ts", "export const cap = 500;\n");
+    write(root, "src/b.py", "cap = 500\n");
+    run(root, &["check"], &[]);
+    let (out, _) = run(root, &["check"], &[("SILCROW_CACHE_TRACE", "1")]);
+    assert!(out.contains("silcrow cache: 0 file(s) parsed"), "{out}");
+}
+
+#[test]
 fn an_edit_that_keeps_the_size_and_the_time_of_a_file_moves_its_pins() {
     let dir = tree();
     let root = dir.path();
@@ -343,6 +354,33 @@ fn a_draft_committed_after_a_check_reads_its_commit_as_a_fresh_run_reads_it() {
     let date = "--date=2026-01-02T12:00:00Z";
     git(root, &["commit", "-q", "--no-verify", date, "-am", "draft"]);
     let out = same_as_fresh(root, &["check", "--json"]);
+    assert!(out.contains("(since 2026-01-02, "), "{out}");
+}
+
+/// Fetching the rest of a shallow history moves no `HEAD` and dates each draft otherwise.
+#[test]
+fn a_draft_read_in_a_shallow_clone_reads_its_commit_once_the_history_is_whole() {
+    let dir = tree();
+    let root = dir.path();
+    let note = fs::read_to_string(root.join("docs/decisions/fees.md")).unwrap();
+    let draft = format!("{note}\n**§? +audit Every charge is logged.**\n");
+    write(root, "docs/decisions/fees.md", &draft);
+    run(root, &["fix", "--write"], &[]);
+    let commit = |day: &str| {
+        let date = format!("--date=2026-01-{day}T12:00:00Z");
+        git(root, &["commit", "-q", "--no-verify", &date, "-am", "c"]);
+    };
+    commit("02");
+    write(root, "src/lib.rs", "mod charge;\nmod fee;\nmod refund;\n");
+    commit("03");
+    let clones = tempdir().unwrap();
+    let url = format!("file://{}", root.display());
+    let args = ["clone", "-q", "--template=", "--depth=1", &url, "clone"];
+    git(clones.path(), &args);
+    let clone = clones.path().join("clone");
+    same_as_fresh(&clone, &["check", "--json"]);
+    git(&clone, &["fetch", "-q", "--unshallow"]);
+    let out = same_as_fresh(&clone, &["check", "--json"]);
     assert!(out.contains("(since 2026-01-02, "), "{out}");
 }
 

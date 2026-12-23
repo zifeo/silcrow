@@ -63,20 +63,14 @@ static ENTRIES: OnceLock<Mutex<HashMap<blake3::Hash, Arc<Entry>>>> = OnceLock::n
 /// Opens the store of the repository that holds `root`, once per run. A run outside git, one
 /// with `SILCROW_CACHE=off` keep no store.
 pub fn open(root: &Path) {
-    // § faq86xmas.b@6hga6
+    // § faq86xmas.b@9q48j
     STORE.get_or_init(|| {
-        // § one faq86xmas.f@kpdk5
+        // § one faq86xmas.f@cfd7d
         if std::env::var_os("SILCROW_CACHE").is_some_and(|v| v == "off") {
             return None;
         }
-        let out = crate::git::git(root)
-            .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let common = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
+        let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let common = PathBuf::from(crate::git::run(root, &common).ok()?);
         let build = blake3::Hash::from_hex(env!("SILCROW_BUILD")).expect("build.rs writes a hash");
         let builds = common.join("silcrow").join("cache");
         Some(Store {
@@ -213,9 +207,9 @@ impl Entry {
         value
     }
 
-    /// Writes the entry when the run derived something new: what it derived and what it reused,
-    /// so an answer no later run asks for again leaves with the next write.
-    /// Whether the run derived something new for this entry, which it then writes.
+    /// Writes the entry when the run derived something new, and says whether it did: what it
+    /// derived and what it reused, so an answer no later run asks for again leaves with the next
+    /// write.
     fn write(&self, store: &Store) -> bool {
         // § faq86xmas.d@6ptkq
         let derived = self.derived.lock().expect("cache entry");

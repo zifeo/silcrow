@@ -2226,3 +2226,62 @@ fn the_hooks_list_drafts_apart_under_drafts_error() {
     assert!(ok, "pre-commit refused the draft: {out}");
     assert!(out.contains("Not implemented, not pinned:"), "{out}");
 }
+
+/// h36xkjqaa, pga7yfvm9.b: `pre-commit` pins and restages a file whose name git quotes.
+#[cfg(unix)]
+#[test]
+fn pre_commit_fixes_a_staged_file_whose_name_git_quotes() {
+    let dir = installed();
+    let root = dir.path();
+    let note = "docs/decisions/n.md";
+    write(root, note, LAW);
+    write(root, "pay.py", CODE);
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "pay");
+    assert!(ok, "{out}");
+    let id = read(root, note).split("id=\"").nth(1).unwrap()[..9].to_string();
+    let code = "pay\"\u{1}\n\\.py";
+    write(root, code, &CODE.replace("+pay", &id));
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "quoted");
+    assert!(ok, "{out}");
+    assert!(read(root, code).contains(&format!("# § {id}.a@")));
+    assert_eq!(git_out(root, &["status", "--porcelain"]), "");
+}
+
+/// dveb6b5vj.a: a law one parent moved whole to another note is not one it changed, and a marker
+/// in a file the other renamed is not one it added.
+#[test]
+fn post_merge_reads_a_moved_law_and_a_renamed_code_file_as_unchanged() {
+    let (dir, id) = nested_pins();
+    let root = dir.path();
+    write(
+        root,
+        "docs/decisions/other.md",
+        "# O\n\n**§ +other Another law holds.**\n",
+    );
+    write(root, "src/other.rs", "// § +other\npub fn other() {}\n");
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "other");
+    assert!(ok, "{out}");
+    let (note, other) = (
+        read(root, "docs/decisions/n.md"),
+        read(root, "docs/decisions/other.md"),
+    );
+    git(root, &["checkout", "-q", "-b", "law"]);
+    let law = &note[note.find("**").unwrap()..];
+    write(root, "docs/decisions/n.md", "# N\n");
+    write(root, "docs/decisions/other.md", &format!("{other}\n{law}"));
+    git(
+        root,
+        &["commit", "-q", "--no-verify", "-am", "move the law"],
+    );
+    git(root, &["checkout", "-q", "main"]);
+    git(root, &["mv", "src/pay.rs", "src/cents.rs"]);
+    git(root, &["commit", "-q", "--no-verify", "-am", "rename"]);
+    let args = ["merge", "--no-ff", "--no-edit", "--no-verify", "law"];
+    let (out, ok) = git_through_hooks(root, &args);
+    assert!(ok, "{out}");
+    assert!(!out.contains("semantic collision: §"), "{id}: {out}");
+    run(root, &["hook", "post-merge"]).success();
+}

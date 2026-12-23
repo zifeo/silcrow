@@ -71,7 +71,7 @@ pub fn root_of(start: &Path) -> PathBuf {
 
 impl Workspace {
     pub fn discover(start: &Path) -> Result<Self> {
-        // § r4dndth75.a@m0yc5
+        // § r4dndth75.a@cqj69
         Self::at(root_of(start))
     }
 
@@ -97,7 +97,7 @@ impl Workspace {
 
     /// The project a verb acts on from `dir`.
     pub fn require(&self, dir: &Path) -> Result<&ProjectRef> {
-        // § egfcsmhyg.e@bfdn4
+        // § egfcsmhyg.e@3eyja
         let Some(project) = self.enclosing(dir) else {
             bail!(
                 "{} is in no Silcrow project. Projects: {}. Run from a project, or pass `--all` where the verb takes it.",
@@ -230,7 +230,7 @@ fn collect_projects(
         });
     }
     for entry in crate::side::read_dir(dir)? {
-        // § r4dndth75.g@f81c6
+        // § r4dndth75.g@4rm1d
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
             continue;
@@ -257,7 +257,7 @@ fn collect_projects(
 }
 
 fn project_key(root: &Path, dir: &Path) -> Result<String> {
-    // § as48vtffh.a@eb5rm
+    // § as48vtffh.a@vzay4
     let key = relative_key(root, dir)?;
     if !PROJECTPATH_RE.is_match(&key) {
         bail!(

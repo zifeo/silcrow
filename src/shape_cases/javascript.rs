@@ -397,3 +397,40 @@ fn a_lint_fix_still_moves_a_pin() {
         moves(&TYPESCRIPT, &body(one), &body(two), 1);
     }
 }
+
+/// A module, a framework or a script reads a top-level name by that name, so only a scope a
+/// function closes numbers it. An object literal around a span is named by its constant, which
+/// the prefix leaves out as it leaves out the name of a function.
+#[test]
+fn a_name_outside_every_function_keeps_its_text() {
+    for lang in [&JAVASCRIPT, &TYPESCRIPT] {
+        let shape = |src: &str, from: &str| {
+            let tree = parse(lang, src).expect("parse");
+            let at = src.find(from).expect("span");
+            pin_shape(lang, src, &tree, (at, at + from.len()), &[], &|_| None)
+        };
+        let route = |name: &str| {
+            let src = format!("export const {name} = auth(handler);");
+            shape(&src, &src)
+        };
+        assert_ne!(route("POST"), route("GET"));
+        let limits = |a: &str, b: &str| {
+            format!(
+                "if (ready) {{\n  // pin\n  const {a} = 10;\n  const {b} = 2;\n  go({a});\n}}\n"
+            )
+        };
+        moves(lang, &limits("top", "low"), &limits("low", "top"), 2);
+        let object = |name: &str, first: u32| {
+            shape(
+                &format!("export const {name} = {{\n  min: {first},\n  max: 9,\n}};\n"),
+                "max: 9",
+            )
+        };
+        assert_eq!(object("ADMIN", 1), object("GUEST", 1));
+        assert_ne!(object("ADMIN", 1), object("ADMIN", 2));
+        let local = |name: &str| {
+            format!("function f() {{\n  // pin\n  const {name} = go();\n  return {name};\n}}\n")
+        };
+        stays(lang, &local("a"), &local("b"), 2);
+    }
+}

@@ -206,6 +206,17 @@ fn a_marker_inside_a_string_fails_naming_its_line() {
             format!("export const t = `\n// § {id}\n`;\n"),
             2,
         ),
+        (
+            "web/fee.php",
+            format!("<p>Don't pay twice.</p>\n<?php\n// § {id}@abcde\ncharge(1);\n"),
+            3,
+        ),
+        (
+            "app/fee.rb",
+            format!("quoted = name =~ /'/\n# § {id}@abcde\ncharge(1)\n"),
+            2,
+        ),
+        ("fee.conf", format!("a = 'x\n# § {id}\n'\n"), 2),
     ];
     for (rel, text, line) in &cases {
         write(dir.path(), rel, text);

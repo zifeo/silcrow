@@ -89,3 +89,18 @@ fn an_arithmetic_base_before_a_plain_expansion_parses() {
     );
     every_byte_reaches_the_walk(&BASH, src, 2);
 }
+
+#[test]
+fn whitespace_in_an_expansion_moves() {
+    let f = |b: &str| format!("f() {{\n  x={b}\n}}\n");
+    for (one, two) in [
+        ("${1%% *}", "${1%%*}"),
+        ("${1//  /_}", "${1// /_}"),
+        ("${1:- b}", "${1:-b}"),
+        ("${1##* }", "${1##*}"),
+    ] {
+        moves(&BASH, &f(one), &f(two), 1);
+    }
+    // The command inside is code again.
+    stays(&BASH, &f("${1:-$(go  1)}"), &f("${1:-$(go 1)}"), 1);
+}

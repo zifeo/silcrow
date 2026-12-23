@@ -10,16 +10,12 @@ fn dry_run_notes(ws: &Workspace) {
     }
 }
 
-// § one f46qcnawn.d@jg5dr, qmvyyezgg.e@ht45g
+// § one f46qcnawn.d@fqbg9, qmvyyezgg.e@b05q3
 /// The change of `default-branch` that every comparison reads past, or why the default branch
 /// cannot be read. Nothing before the first commit, or outside git.
 fn published_rewrite(ws: &Workspace) -> Option<String> {
     let dirs: Vec<&std::path::Path> = ws.local().iter().map(|p| p.dir.as_path()).collect();
-    let born = crate::git::git(&ws.root)
-        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if dirs.is_empty() || !born {
+    if dirs.is_empty() || !crate::side::has_commit(&ws.root) {
         return None;
     }
     match crate::published::held_branch(&ws.root, &dirs) {
@@ -34,7 +30,7 @@ fn published_rewrite(ws: &Workspace) -> Option<String> {
 }
 
 pub fn install(dry_run: bool) -> Result<()> {
-    // § nvvzsjhp1@cp13n
+    // § nvvzsjhp1@2zbn0
     let cwd = std::env::current_dir()?;
     let ws = Workspace::discover(&cwd)?;
     if !crate::side::exists(ws.root.join(".git")) {

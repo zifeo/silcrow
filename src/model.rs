@@ -8,22 +8,11 @@ pub struct Location {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    Stable {
-        id: String,
-        letter: Option<String>,
-    },
-    #[allow(dead_code)]
-    Display {
-        note: String,
-        section: u32,
-        clause: Option<String>,
-        letter: Option<char>,
-    },
+    Stable { id: String, letter: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clause {
-    pub stable_id: Option<String>,
     pub letter: Option<String>,
     pub text: String,
     /// The lettered line plus the content attached under it (continuation, table, fence).

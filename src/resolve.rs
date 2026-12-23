@@ -1,9 +1,11 @@
 use anyhow::{bail, Context, Result};
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use crate::accept::head_sentences;
+use crate::conserve;
 use crate::hash;
 use crate::marker::{DIGEST, ID, PROJECTPATH};
 use crate::parse;
@@ -61,6 +63,8 @@ pub struct Around<'a> {
     pub own: &'a str,
     /// Ids and alias anchors of the laws of the current project.
     pub own_ids: BTreeSet<String>,
+    /// The 0-based lines of the struck text of each note of the current project.
+    struck: BTreeMap<PathBuf, BTreeSet<usize>>,
     /// Laws of every other project: project path, then id, then the note relative to that project.
     pub others: BTreeMap<String, BTreeMap<String, PathBuf>>,
 }
@@ -75,6 +79,7 @@ impl<'a> Around<'a> {
                 .flat_map(|law| std::iter::once(&law.id).chain(&law.aliases))
                 .cloned()
                 .collect(),
+            struck: struck_lines(&scan.laws),
             others: scans
                 .scans
                 .iter()
@@ -88,6 +93,21 @@ impl<'a> Around<'a> {
                 })
                 .collect(),
         }
+    }
+
+    /// The byte ranges of `text`, the file at `rel`, where no pointer is rewritten: what quotes
+    /// one, and struck text.
+    fn quotes(&self, rel: &Path, text: &str) -> Vec<(usize, usize)> {
+        let mut out = quotes(rel, text);
+        if let Some(struck) = self.struck.get(rel) {
+            for (idx, (start, line)) in lines_at(text).enumerate() {
+                if struck.contains(&idx) {
+                    out.push((start, start + line.len()));
+                }
+            }
+            out.sort();
+        }
+        out
     }
 
     fn declaring(&self, id: &str) -> Vec<&str> {
@@ -171,6 +191,14 @@ pub struct ResolvePlan {
     pub others: Vec<(ProjectRef, WritePlan)>,
 }
 
+impl ResolvePlan {
+    /// Whether it writes a decision note of `project`, whose laws the pins of any project hash.
+    fn writes_notes(&self, project: &ProjectRef) -> Result<bool> {
+        let paths = walk::Project::at(&project.dir)?;
+        Ok(self.writes.writes.iter().any(|(rel, _)| paths.is_note(rel)))
+    }
+}
+
 /// A warning of a plan as a run prints it: a rewrite is a step, which a dry run would take.
 pub fn warning_line(dry_run: bool, warn: &str) -> String {
     match warn.starts_with("REWRITE ") {
@@ -194,7 +222,7 @@ pub fn plan_scoped(
     project: &ProjectRef,
     staged_only: Option<&[PathBuf]>,
 ) -> Result<ResolvePlan> {
-    // § fxas3vhge.c@5mxdf
+    // § fxas3vhge.c@a1h3b
     let mut actions = Vec::new();
     let mut warnings = Vec::new();
     let mut name_to_id: BTreeMap<String, String> = BTreeMap::new();
@@ -222,7 +250,7 @@ pub fn plan_scoped(
             format!("{}:{}", law.loc.path.display(), law.loc.line),
         );
         if !hash::verify_id(&law.name, &law.id) {
-            // § sh08cg85f.p@0ar15
+            // § sh08cg85f.p@kp6wr
             let repair = match law.struck {
                 true => "a struck law keeps the text it was minted for: restore it, and write the new wording as a successor law",
                 false => "use accept",
@@ -237,20 +265,13 @@ pub fn plan_scoped(
     }
 
     let aliases = alias_pointer_re(&scan)?;
-    // § tavfa9ps9.f@nrmcf
-    let qualified: Vec<(&String, BTreeMap<&String, &String>)> = scans
+    // § tavfa9ps9.f@s0s9c
+    let qualified: Vec<(&String, &String, &String)> = scans
         .scans
         .iter()
-        .map(|(key, theirs)| {
-            let current = theirs
-                .laws
-                .iter()
-                .filter(|law| !hash::is_provisional_id(&law.id))
-                .flat_map(|law| law.aliases.iter().map(move |a| (a, &law.id)))
-                .collect();
-            (key, current)
-        })
-        .filter(|(_, current): &(_, BTreeMap<_, _>)| !current.is_empty())
+        .flat_map(|(key, theirs)| theirs.laws.iter().map(move |law| (key, law)))
+        .filter(|(_, law)| !hash::is_provisional_id(&law.id))
+        .flat_map(|(key, law)| law.aliases.iter().map(move |alias| (key, alias, &law.id)))
         .collect();
     // § end tavfa9ps9.f
     let one_line = aliases.as_ref().map(|(re, _)| on_one_line(re));
@@ -260,15 +281,22 @@ pub fn plan_scoped(
         .collect();
     let declared_paths = build_id_to_path(&scan, &BTreeMap::new());
     let mut name_heads: BTreeMap<&str, String> = BTreeMap::new();
-    for law in &scan.laws {
-        // The head mints the id. A cite of `§ +name` elsewhere carries no sentence.
-        let Some(name) = law.id.strip_prefix('+') else {
-            continue;
-        };
-        if !scope.contains(&law.loc.path) {
-            continue;
-        }
-        // § fxas3vhge.a@y7nv5
+    // The head mints the id. A cite of `§ +name` elsewhere carries no sentence.
+    let mut heads: Vec<&parse::Law> = scan
+        .laws
+        .iter()
+        .filter(|law| law.id.starts_with('+') && scope.contains(&law.loc.path))
+        .collect();
+    let cites = |law: &parse::Law, name: &str| replace_name(&law.name, name, "") != law.name;
+    while !heads.is_empty() {
+        // A sentence that cites a name hashes the id written there, so the cited head mints first.
+        let next = heads.iter().position(|law| {
+            let mut others = heads.iter().filter(|other| other.id != law.id);
+            !others.any(|other| cites(law, &other.id))
+        });
+        let law = heads.remove(next.unwrap_or(0));
+        let name = &law.id[1..];
+        // § fxas3vhge.a@xm7kp
         let here = format!("{}:{}", law.loc.path.display(), law.loc.line);
         if let Some(first) = name_heads.get(name) {
             bail!(
@@ -278,12 +306,17 @@ pub fn plan_scoped(
         name_heads.insert(name, here.clone());
         // § end fxas3vhge.a
         // The cite is rewritten to the current id below, so the id hashes the sentence as written.
-        // § nth5nbchz.d@ye8bq
+        // § nth5nbchz.d@e0sb1
+        let mut written = law.name.replace(&format!("§ +{name}"), "");
+        for (name, id) in &name_to_id {
+            written = resolve_name(&written, &name_cite(name)?, name, id, true);
+        }
         let carrying = link_bare_ids(
-            &current_ids(&law.name.replace(&format!("§ +{name}"), ""), &aliases),
+            &current_ids(&written, &aliases),
             &law.loc.path,
             &declared_paths,
             &BTreeSet::new(),
+            &[],
         );
         // § end nth5nbchz.d
         if hash::canonicalise(&carrying).is_empty() {
@@ -293,9 +326,9 @@ pub fn plan_scoped(
                 law.loc.line
             );
         }
-        // § sh08cg85f.b@qhjpk
+        // § sh08cg85f.b@xwkhd
         let id = hash::mint_id(&carrying);
-        // § one cmx8g7zp2.a@v3d3h, n78k6apjw.b@tq4st
+        // § one cmx8g7zp2.a@wpzpt, n78k6apjw.b@k3eyf
         if let Some(first) = id_owners.get(&id) {
             bail!(
                 "{here}: § +{name} mints {id}, which the law at {first} already carries: a duplicate id is refused. Reword one of the two carrying sentences."
@@ -345,88 +378,51 @@ pub fn plan_scoped(
             &mut letters,
             &around,
         )?;
-        if let (Some((re, current)), Some(one)) = (&aliases, &one_line) {
+        let cited = aliases
+            .as_ref()
+            .filter(|(_, current)| current.keys().any(|alias| next.contains(alias)));
+        if let (Some((re, current)), Some(one)) = (cited, &one_line) {
             let minted: BTreeSet<&String> = name_to_id.values().collect();
-            let mut lines = Vec::new();
-            // § one tavfa9ps9.f@693p8, b73qzqyt9.b@pnnx3
-            for (idx, line) in next.split('\n').enumerate() {
+            // § one tavfa9ps9.f@1gk2p, b73qzqyt9.b@hmajq
+            next = rewrite_prose(&next, &around.quotes(rel, &next), |line, idx, prose| {
+                let head = minted_head(line).filter(|id| !minted.contains(id));
+                if let (Some(head), Some(caps)) = (head, re.captures(prose)) {
+                    let alias = &caps[2];
+                    warnings.push(warn_alias(rel, idx, &head, alias, &current[alias]));
+                    return prose.to_string();
+                }
                 let re = match crate::marker::opens_one(line) {
                     true => one,
                     false => re,
                 };
-                let head = HEAD_RE
-                    .captures(line)
-                    .and_then(|c| c.get(1).or(c.get(3)))
-                    .map(|m| m.as_str().to_string())
-                    .filter(|id| !minted.contains(id));
-                // A struck law keeps the text it was minted for, the cite of an alias included.
-                if head.is_some() && parse::mask_inline_code(line).contains("~~") {
-                    lines.push(line.to_string());
-                    continue;
-                }
-                if let (Some(id), Some(caps)) = (&head, re.captures(line)) {
-                    warnings.push(format!(
-                        "ALIAS {}:{}: the carrying sentence of § {id} cites {}, an alias of § {}. Rewriting it would remint § {id}: edit the cite, then run `silcrow accept {id}`.",
-                        rel.display(),
-                        idx + 1,
-                        &caps[2],
-                        current[&caps[2]]
-                    ));
-                    lines.push(line.to_string());
-                    continue;
-                }
-                let rewritten = re.replace_all(line, |caps: &regex::Captures| {
+                let rewritten = re.replace_all(prose, |caps: &regex::Captures| {
                     let id = &current[&caps[2]];
                     actions.push(format!("CURRENT {} -> {id} in {}", &caps[2], rel.display()));
                     format!("{}{id}", &caps[1])
                 });
-                lines.push(rewritten.into_owned());
-            }
-            next = lines.join("\n");
+                rewritten.into_owned()
+            });
         }
-        if !qualified.is_empty() {
-            // § tavfa9ps9.f@380eb
-            let mut lines = Vec::new();
-            for (idx, line) in next.split('\n').enumerate() {
-                let head = HEAD_RE
-                    .captures(line)
-                    .and_then(|c| c.get(1).or(c.get(3)))
-                    .map(|m| m.as_str().to_string());
-                // A struck law keeps the text it was minted for, the cite of an alias included.
-                if head.is_some() && parse::mask_inline_code(line).contains("~~") {
-                    lines.push(line.to_string());
-                    continue;
-                }
-                let mut out = line.to_string();
-                for (key, current) in &qualified {
-                    for (alias, id) in current {
-                        if !out.contains(&format!("{key}:{alias}")) {
-                            continue;
-                        }
-                        let moved = rewrite_qualified(key, &out, alias, id);
-                        if moved == out {
-                            continue;
-                        }
-                        if let Some(head) = &head {
-                            warnings.push(format!(
-                                "ALIAS {}:{}: the carrying sentence of § {head} cites {key}:{alias}, an alias of § {key}:{id}. Rewriting it would remint § {head}: edit the cite, then run `silcrow accept {head}`.",
-                                rel.display(),
-                                idx + 1,
-                            ));
-                            continue;
-                        }
-                        actions.push(format!(
-                            "CURRENT {key}:{alias} -> {key}:{id} in {}",
-                            rel.display()
-                        ));
-                        out = moved;
-                    }
-                }
-                lines.push(out);
+        // § tavfa9ps9.f@1y3sf
+        for (key, alias, id) in &qualified {
+            let (named, current) = (format!("{key}:{alias}"), format!("{key}:{id}"));
+            if !next.contains(&named) {
+                continue;
             }
-            next = lines.join("\n");
-            // § end tavfa9ps9.f
+            next = rewrite_prose(&next, &around.quotes(rel, &next), |line, idx, prose| {
+                let moved = rewrite_qualified(key, prose, alias, id);
+                if moved == prose {
+                    return moved;
+                }
+                if let Some(head) = minted_head(line) {
+                    warnings.push(warn_alias(rel, idx, &head, &named, &current));
+                    return prose.to_string();
+                }
+                actions.push(format!("CURRENT {named} -> {current} in {}", rel.display()));
+                moved
+            });
         }
+        // § end tavfa9ps9.f
         actions.extend(file_actions);
         if crate::write::changes(&body, &next) {
             writes.push((rel.clone(), next));
@@ -482,29 +478,35 @@ pub fn plan_scoped(
     })
 }
 
+/// The warning owed when the carrying sentence of the law `head`, on 0-based line `idx`, cites an
+/// alias of the law `id`.
+fn warn_alias(rel: &Path, idx: usize, head: &str, alias: &str, id: &str) -> String {
+    format!(
+        "ALIAS {}:{}: the carrying sentence of § {head} cites {alias}, an alias of § {id}. Rewriting it would remint § {head}: edit the cite, then run `silcrow accept {head}`.",
+        rel.display(),
+        idx + 1,
+    )
+}
+
 /// The draft state each law head or clause line of a note takes once a marker of the project
 /// names its draft, by note and 1-based line, with its address: a named address drops its `?`,
 /// and a draft law that drops its own keeps each clause no marker names a draft.
 type DraftLines = BTreeMap<PathBuf, BTreeMap<usize, (bool, String)>>;
 
 fn named_drafts(scan: &parse::Scan, own: &str) -> DraftLines {
-    // § t4mm4dk9z@drdsx
-    let aliases: BTreeMap<&str, &str> = scan
-        .laws
-        .iter()
-        .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
-        .collect();
+    // § t4mm4dk9z@t83dr
+    let aliases = crate::squash::alias_map(scan);
     let named: BTreeSet<(&str, Option<&str>)> = scan
         .pointers
         .iter()
         .filter(|p| p.kind == parse::PointerKind::Implements)
         .filter(|p| p.project.as_deref().is_none_or(|key| key == own))
-        .filter_map(|p| match &p.target {
-            parse::Target::Stable { id, letter } => Some((
+        .map(|p| {
+            let parse::Target::Stable { id, letter } = &p.target;
+            (
                 aliases.get(id.as_str()).copied().unwrap_or(id.as_str()),
                 letter.as_deref(),
-            )),
-            parse::Target::Display { .. } => None,
+            )
         })
         .collect();
     let mut out = DraftLines::new();
@@ -519,14 +521,14 @@ fn named_drafts(scan: &parse::Scan, own: &str) -> DraftLines {
             })
             .collect();
         let lines = out.entry(law.loc.path.clone()).or_default();
-        // § one sh08cg85f.c@q9f1m
+        // § one sh08cg85f.c@mrv5s
         if law.draft {
             if !named.contains(&(law.id.as_str(), None)) && !clauses.iter().any(|c| c.2) {
                 continue;
             }
             lines.insert(law.loc.line, (false, law.id.clone()));
         }
-        // § one t4mm4dk9z.a@zt892, pxb8k3rpp.c@8kvev
+        // § one t4mm4dk9z.a@9c0zs, pxb8k3rpp.c@8pkxn
         for (clause, letter, named) in clauses {
             if clause.draft && (named || law.draft) {
                 lines.insert(clause.loc.line, (!named, format!("{}.{letter}", law.id)));
@@ -561,7 +563,7 @@ fn implement_drafts(
     out.join("\n")
 }
 
-// § one cmx8g7zp2.d@4q93m, n78k6apjw.i@qg514
+// § one cmx8g7zp2.d@1h67p, n78k6apjw.i@qchnc
 /// A minted id that an alias anchor keeps names the law that keeps it.
 fn refuse_alias_anchors(scan: &parse::Scan, minting: &BTreeMap<String, String>) -> Result<()> {
     let keepers: BTreeMap<&String, &parse::Law> = scan
@@ -590,7 +592,7 @@ fn refuse_alias_anchors(scan: &parse::Scan, minting: &BTreeMap<String, String>) 
     Ok(())
 }
 
-// § one cmx8g7zp2.b@f8chq, n78k6apjw.g@v1nqn, n78k6apjw.h@w6ygj
+// § one cmx8g7zp2.b@jmapv, n78k6apjw.g@9zyan, n78k6apjw.h@4m2hp
 /// An id a removed law carried, minted or written by hand, would bring that law back with
 /// another meaning, and an alias anchor is refused as `refuse_alias_anchors` says.
 fn refuse_taken_ids(
@@ -635,18 +637,31 @@ fn refuse_taken_ids(
     Ok(())
 }
 
+/// Whether `letter` is spent for `then`, a law as the comparison point holds it: held there struck
+/// or as a tombstone, or gone from it once `history` wrote it.
+pub(crate) fn burned(
+    then: &parse::Law,
+    history: &BTreeMap<String, BTreeSet<String>>,
+    letter: &String,
+) -> bool {
+    let mut clauses = then.clauses.iter();
+    match clauses.find(|c| c.letter.as_ref() == Some(letter)) {
+        Some(was) => was.struck,
+        None => std::iter::once(&then.id)
+            .chain(&then.aliases)
+            .any(|id| history.get(id).is_some_and(|held| held.contains(letter))),
+    }
+}
+
 /// An active clause written by hand on a letter the comparison point holds struck or as a
 /// tombstone, or that the history of the default branch wrote up to the point and the point no
 /// longer does, is refused as a taken id is: the letter would name a second obligation. A
 /// shallow clone cuts that history, so there the comparing `check` judges the letter.
 fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Result<()> {
-    // § pxb8k3rpp.o@vk2mp
+    // § pxb8k3rpp.o@51frr
     if crate::side::is_shallow(root) {
         return Ok(());
     }
-    let head = crate::git::git(root)
-        .args(["rev-parse", "--verify", "-q", "HEAD"])
-        .output()?;
     // With no lettered active clause no letter is judged, and the point and its history, which
     // a shallow clone cuts, go unread.
     let lettered = scan
@@ -654,7 +669,7 @@ fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Res
         .iter()
         .flat_map(|law| &law.clauses)
         .any(|c| !c.struck && c.letter.is_some());
-    if !head.status.success() || !lettered {
+    if !lettered || !crate::side::has_commit(root) {
         return Ok(());
     }
     let Some(base) = crate::base::published(ws)? else {
@@ -664,7 +679,7 @@ fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Res
     // Up to the point alone: a letter the default branch wrote after it is new to this
     // branch, not deleted, and a merge brings it in unchanged.
     let history = crate::published::held_letters(root, &ws.held_point(&base)?)?;
-    let mut burned = Vec::new();
+    let mut spent = Vec::new();
     for law in &scan.laws {
         let Some(then) = published.law_of(law) else {
             continue;
@@ -673,18 +688,8 @@ fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Res
             let Some(letter) = &clause.letter else {
                 continue;
             };
-            let taken = match then
-                .clauses
-                .iter()
-                .find(|c| c.letter.as_ref() == Some(letter))
-            {
-                Some(was) => was.struck,
-                None => std::iter::once(&then.id)
-                    .chain(&then.aliases)
-                    .any(|id| history.get(id).is_some_and(|held| held.contains(letter))),
-            };
-            if taken {
-                burned.push(format!(
+            if burned(then, &history, letter) {
+                spent.push(format!(
                     "{}:{}: § {}.{letter}",
                     clause.loc.path.display(),
                     clause.loc.line,
@@ -693,14 +698,37 @@ fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Res
             }
         }
     }
-    if !burned.is_empty() {
+    if !spent.is_empty() {
         bail!(
             "{}: an active clause on a letter the default branch held struck, as a tombstone or since deleted, and a letter never takes another meaning. Write it struck or as the tombstone `- (<letter>) **Retired.**` again, and give the new clause the letter `(+)`.",
-            burned.join(", ")
+            spent.join(", ")
         );
     }
     // § end pxb8k3rpp.o
     Ok(())
+}
+
+/// A cite of the provisional law `name`, its link text and its path captured.
+fn name_cite(name: &str) -> Result<Regex> {
+    Ok(Regex::new(&format!(
+        r"\[(§\s*)?\+{name}((?:\.[a-z]+)?)\]\(([^)#]*)#\+?{name}\)",
+        name = regex::escape(name)
+    ))?)
+}
+
+/// `code` with each reference to the provisional law `name`, whose cites are `cite`, naming `id`.
+fn resolve_name(code: &str, cite: &Regex, name: &str, id: &str, anchor: bool) -> String {
+    // § fxas3vhge.b@qqfw8
+    // A cite's link text takes the bare id, never the anchored head that `§ +name` takes
+    // in a note, and its anchor names the id whether it was written `#+name` or `#name`.
+    let to = format!("[${{1}}{id}${{2}}](${{3}}#{id})");
+    let mut code = cite.replace_all(code, to.as_str()).into_owned();
+    for (from, to) in replacement_pairs(name, id, anchor) {
+        if code.contains(&from) {
+            code = replace_name(&code, &from, &to);
+        }
+    }
+    code
 }
 
 fn rewrite_file(
@@ -722,33 +750,22 @@ fn rewrite_file(
     };
     let (mut next, qualifier_actions) = repair_qualifiers(rel, &body, around)?;
     actions.extend(qualifier_actions);
-    let mut cites = Vec::new();
-    for (name, id) in name_to_id {
-        // § fxas3vhge.b@kc8ej
-        // A cite's link text takes the bare id, never the anchored head that `§ +name` takes
-        // in a note, and its anchor names the id whether it was written `#+name` or `#name`.
-        let cite = Regex::new(&format!(
-            r"\[(§\s*)?\+{name}((?:\.[a-z]+)?)\]\(([^)#]*)#\+?{name}\)",
-            name = regex::escape(name)
-        ))?;
-        cites.push((cite, format!("[${{1}}{id}${{2}}](${{3}}#{id})")));
-    }
+    let cites = name_to_id
+        .iter()
+        .map(|(name, id)| Ok((name_cite(name)?, name, id)))
+        .collect::<Result<Vec<_>>>()?;
     let named = name_to_id
         .keys()
         .any(|name| next.contains(&format!("+{name}")));
     if named {
-        next = outside_literals(rel, &next, |mut code: String| {
-            for (cite, to) in &cites {
-                code = cite.replace_all(&code, to.as_str()).into_owned();
+        // § fxas3vhge.d@9mq6h
+        // A `§ +name` the program holds as a value is no pointer and stays as written.
+        next = rewrite_outside(&next, 0, &crate::span::literal_ranges(rel, &next), |code| {
+            let mut code = code.to_string();
+            for (cite, name, id) in &cites {
+                code = resolve_name(&code, cite, name, id, anchor);
             }
-            for (name, id) in name_to_id {
-                for (from, to) in replacement_pairs(name, id, anchor) {
-                    if code.contains(&from) {
-                        code = replace_name(&code, &from, &to);
-                    }
-                }
-            }
-            // § fxas3vhge.c@t6mcd
+            // § fxas3vhge.c@ecnfw
             code.split_inclusive('\n')
                 .map(|line| match crate::marker::opens_one(line.trim_end()) {
                     true => name_to_id
@@ -768,17 +785,13 @@ fn rewrite_file(
         next = assigned;
         actions.extend(letter_actions);
     }
-    let rewritten = rewrite_cite_paths(&next, rel, id_to_path);
-    if rewritten != next {
-        next = rewritten;
-    }
-    next = rewrite_qualified_cite_paths(&next, rel, around);
+    next = rewrite_cite_paths(&next, rel, id_to_path, around);
     if anchor {
         let minted: BTreeSet<&String> = name_to_id.values().collect();
-        next = link_bare_ids(&next, rel, id_to_path, &minted);
+        next = link_bare_ids(&next, rel, id_to_path, &minted, &around.quotes(rel, &next));
     }
     if anchor {
-        // § dvd9ggj68@xj1mq
+        // § dvd9ggj68@yg7d7
         let formed = parse::rewrite_parse_form(&next);
         if formed != next {
             next = formed;
@@ -792,28 +805,21 @@ fn rewrite_file(
 /// An adoption keeps its qualifier: stripped, it would read as a declaration. An unqualified id
 /// the current project does not declare is qualified with the one other project that does.
 fn repair_qualifiers(rel: &Path, body: &str, around: &Around<'_>) -> Result<(String, Vec<String>)> {
-    // § x2btw6k6f.b@j988c
+    // § x2btw6k6f.b@102sw
     let mut actions = Vec::new();
-    let mut out = Vec::new();
-    let markdown = crate::marker::is_markdown(rel);
-    let fenced = crate::cache::memo(rel, body, &"fenced lines", || {
-        crate::marker::fenced_lines(markdown, body)
-    });
-    for (idx, line) in body.split('\n').enumerate() {
-        // A fence and an inline code span quote a reference, they do not make one.
-        if fenced.get(idx).copied().unwrap_or(false) {
-            out.push(line.to_string());
-            continue;
-        }
+    let mut failure = None;
+    if !(QREF_ONE_RE.is_match(body) || UREF_ONE_RE.is_match(body)) {
+        return Ok((body.to_string(), actions));
+    }
+    let next = rewrite_prose(body, &around.quotes(rel, body), |line, idx, prose| {
         let adoption = ADOPT_LINE_RE.is_match(line);
-        let mut failure = None;
         let (qref, uref): (&Regex, &Regex) = match crate::marker::opens_one(line) {
             true => (&QREF_ONE_RE, &UREF_ONE_RE),
             false => (&QREF_RE, &UREF_RE),
         };
-        let next = replace_outside_code(markdown, line, qref, |caps: &regex::Captures| {
+        let next = qref.replace_all(prose, |caps: &regex::Captures| {
             let (lead, project, id) = (&caps[1], &caps[2], &caps[3]);
-            // § x2btw6k6f.a@6nvx0
+            // § x2btw6k6f.a@9fz2b
             if project == around.own {
                 if !adoption && around.own_ids.contains(id) {
                     actions.push(format!("STRIP {project}:{id} in {}", rel.display()));
@@ -854,10 +860,7 @@ fn repair_qualifiers(rel: &Path, body: &str, around: &Around<'_>) -> Result<(Str
                 }
             }
         });
-        if let Some(message) = failure {
-            bail!(message);
-        }
-        let next = replace_outside_code(markdown, &next, uref, |caps: &regex::Captures| {
+        let next = uref.replace_all(&next, |caps: &regex::Captures| {
             let (lead, id) = (&caps[1], &caps[2]);
             if !caps[3].is_empty() || around.own_ids.contains(id) {
                 return caps[0].to_string();
@@ -870,60 +873,12 @@ fn repair_qualifiers(rel: &Path, body: &str, around: &Around<'_>) -> Result<(Str
                 _ => caps[0].to_string(),
             }
         });
-        out.push(next);
+        next.into_owned()
+    });
+    match failure {
+        Some(message) => bail!(message),
+        None => Ok((next, actions)),
     }
-    Ok((out.join("\n"), actions))
-}
-
-/// `line` with each match of `re` written by `with`, except a match inside an inline code
-/// span of a markdown line.
-fn replace_outside_code(
-    markdown: bool,
-    line: &str,
-    re: &Regex,
-    mut with: impl FnMut(&regex::Captures) -> String,
-) -> String {
-    let masked = if markdown {
-        parse::mask_inline_code(line)
-    } else {
-        line.to_string()
-    };
-    let mut out = String::with_capacity(line.len());
-    let mut last = 0;
-    for caps in re.captures_iter(&masked) {
-        let m = caps.get(0).expect("whole match");
-        out.push_str(&line[last..m.start()]);
-        out.push_str(&with(&caps));
-        last = m.end();
-    }
-    out.push_str(&line[last..]);
-    out
-}
-
-/// The path of a qualified cite follows the note of its project, as an unqualified one does.
-fn rewrite_qualified_cite_paths(body: &str, source_rel: &Path, around: &Around<'_>) -> String {
-    // § eh0rt4jyr@na171
-    let source = workspace::in_workspace(around.own, source_rel);
-    CITE_LINK_RE
-        .replace_all(body, |caps: &regex::Captures| {
-            let Some(q) = QCITE_RE.captures(caps[1].trim()) else {
-                return caps[0].to_string();
-            };
-            let (project, id) = (&q[1], &q[2]);
-            if id != &caps[4] {
-                return caps[0].to_string();
-            }
-            let Some(target) = around.others.get(project).and_then(|ids| ids.get(id)) else {
-                return caps[0].to_string();
-            };
-            let current = relative_link_path(&source, &workspace::in_workspace(project, target));
-            if caps[2].trim() == current {
-                return caps[0].to_string();
-            }
-            let anchor = caps.get(3).map(|m| m.as_str()).unwrap_or("");
-            format!("[{}]({current}{anchor})", &caps[1])
-        })
-        .into_owned()
 }
 
 fn decision_paths_for_scope(root: &Path, staged_only: Option<&[PathBuf]>) -> Result<Vec<PathBuf>> {
@@ -941,23 +896,22 @@ fn decision_paths_for_scope(root: &Path, staged_only: Option<&[PathBuf]>) -> Res
 }
 
 fn print_fallback_logs(root: &Path) -> Result<()> {
-    // § k6rfj5k37.e@2eezf
+    // § k6rfj5k37.e@4bxed
     for notice in crate::span::fallback_notices(root)? {
         crate::say!("  WRN {notice}");
     }
     Ok(())
 }
 
+/// `fix` on the staged paths of a project of the index copy, and the paths it rewrote, from the
+/// workspace root.
 pub fn resolve_staged(
     ws: &Workspace,
     project: &ProjectRef,
     staged: &[PathBuf],
-    dry_run: bool,
-) -> Result<Option<Vec<PathBuf>>> {
-    let root = project.dir.as_path();
-    print_fallback_logs(root)?;
+) -> Result<Vec<PathBuf>> {
     let plan = plan_scoped(ws, project, Some(staged))?;
-    apply_planned(ws, project, staged, dry_run, plan)
+    resolve_planned(ws, project, staged, plan)
 }
 
 /// What `plan_scoped` plans for the staged change of each of `projects`, when no plan writes a
@@ -972,12 +926,7 @@ pub fn independent_plans(
         |_| 1,
         |(project, staged)| {
             let plan = plan_scoped(ws, project, staged.as_deref()).ok()?;
-            let notes = walk::Project::at(&project.dir).ok()?;
-            let own = plan
-                .writes
-                .writes
-                .iter()
-                .all(|(rel, _)| !notes.is_note(rel));
+            let own = !plan.writes_notes(project).ok()?;
             own.then_some(plan)
         },
     );
@@ -989,47 +938,82 @@ pub fn resolve_planned(
     ws: &Workspace,
     project: &ProjectRef,
     staged: &[PathBuf],
-    dry_run: bool,
     plan: ResolvePlan,
-) -> Result<Option<Vec<PathBuf>>> {
+) -> Result<Vec<PathBuf>> {
     print_fallback_logs(&project.dir)?;
-    apply_planned(ws, project, staged, dry_run, plan)
+    let root = project.dir.as_path();
+    say_plan(&plan, false);
+    let mut rewritten = write_plan(ws, ws, project, &plan, &BTreeMap::new(), false)?;
+    let texts = project_pin_texts(ws, project)?;
+    let pins = crate::span::pin_bare(root, &texts, Some(staged))?;
+    let drifted = crate::span::drifted_bare(root, &pins)?;
+    let (pins, drifted) = leave_drifted_bare(root, pins, drifted)?;
+    let pins = repin_punched(root, ws, project, &texts, pins, Some(staged), false)?;
+    write::apply(&pins, root, false)?;
+    fail_on_drifted_bare(drifted)?;
+    let pinned = pins.writes.into_iter().map(|(rel, _)| rel);
+    rewritten.extend(pinned.map(|rel| workspace::in_workspace(&project.key, &rel)));
+    Ok(rewritten)
 }
 
-fn apply_planned(
-    ws: &Workspace,
-    project: &ProjectRef,
-    staged: &[PathBuf],
-    dry_run: bool,
-    plan: ResolvePlan,
-) -> Result<Option<Vec<PathBuf>>> {
-    let root = project.dir.as_path();
+fn say_plan(plan: &ResolvePlan, dry_run: bool) {
     for action in &plan.actions {
         crate::say!("  {}", crate::out::step(dry_run, action));
     }
     for warn in &plan.warnings {
         crate::say!("  {}", warning_line(dry_run, warn));
     }
-    write::apply(&plan.writes, root, dry_run)?;
-    let texts = project_pin_texts(ws, project)?;
-    let pins = crate::span::pin_bare(root, &texts, Some(staged))?;
-    let drifted = crate::span::drifted_bare(root, &pins)?;
-    let (pins, drifted) = leave_drifted_bare(root, pins, drifted)?;
-    let pins = repin_punched(root, root, &texts, pins, Some(staged), dry_run)?;
-    write::apply(&pins, root, dry_run)?;
-    fail_on_drifted_bare(drifted)?;
-    let rewritten: Vec<PathBuf> = plan
-        .writes
-        .writes
-        .iter()
-        .chain(&pins.writes)
-        .map(|(rel, _)| rel.clone())
-        .collect();
-    if dry_run || rewritten.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(rewritten))
+}
+
+/// Writes `plan`, made on the tree of `ws`, on the tree of `target`, `ws` itself or its copy,
+/// then re-pins the pins it alone moved. A pin that held under the sentences `reworded` keeps
+/// of the laws the plan remints holds too. Gives the paths written, from the workspace root.
+fn write_plan(
+    ws: &Workspace,
+    target: &Workspace,
+    project: &ProjectRef,
+    plan: &ResolvePlan,
+    reworded: &BTreeMap<String, String>,
+    dry_run: bool,
+) -> Result<Vec<PathBuf>> {
+    if plan.writes.writes.is_empty() && plan.others.is_empty() {
+        return Ok(Vec::new());
     }
+    // A plan that writes no note moves the pins of its own project alone.
+    let moves = match plan.others.is_empty() && !plan.writes_notes(project)? {
+        true => vec![project],
+        false => ws.local(),
+    };
+    let held = conserve::Held::before(
+        ws,
+        &moves,
+        (!reworded.is_empty())
+            .then_some(&conserve::sentences(&project.key, reworded) as conserve::ReadAs),
+    )?;
+    let there = |p: &ProjectRef| target.get(&p.key).context("a project of the workspace");
+    write::apply(&plan.writes, &there(project)?.dir, false)?;
+    let own = plan.writes.writes.iter();
+    let mut out: Vec<PathBuf> = own
+        .map(|(rel, _)| workspace::in_workspace(&project.key, rel))
+        .collect();
+    for (other, writes) in &plan.others {
+        for (rel, _) in &writes.writes {
+            let line = format!("[{}] REWRITE {}", other.key, rel.display());
+            crate::say!("  {}", crate::out::step(dry_run, &line));
+            out.push(workspace::in_workspace(&other.key, rel));
+        }
+        write::apply(writes, &there(other)?.dir, false)?;
+    }
+    let reads = held.reads(target, &conserve::in_place)?;
+    let repinned = conserve::repin(target, reads, dry_run, &|_, _| {
+        ": it held, and only this rewrite moved what it reads".to_string()
+    })?;
+    out.extend(
+        repinned
+            .iter()
+            .map(|(key, rel)| workspace::in_workspace(key, rel)),
+    );
+    Ok(out)
 }
 
 /// `pins` with each bare marker that drifted since `HEAD` left bare, named for `accept`, since
@@ -1039,7 +1023,7 @@ fn leave_drifted_bare(
     pins: write::WritePlan,
     drifted: Vec<crate::span::DriftedBare>,
 ) -> Result<(write::WritePlan, usize)> {
-    // § jed5hb8sa.d@d3gc6
+    // § jed5hb8sa.d@msabb
     if drifted.is_empty() {
         return Ok((pins, 0));
     }
@@ -1064,28 +1048,28 @@ fn leave_drifted_bare(
     ))
 }
 
-/// `pins`, the pins `fix` writes in the project at `dir`, with the digest rewritten of each pin
-/// of a file of `only`, or of any file, that only the pinned spans nested in it moved since
-/// `HEAD` held it, read on the tree `pins` leaves. `root` is the project whose git holds `HEAD`.
+/// `pins`, the pins `fix` writes in `project` of `ws`, with the digest rewritten of each pin of a
+/// file of `only`, or of any file, that only the pinned spans nested in it moved since `HEAD`
+/// held it, or that `pins` alone moves, read on the tree `pins` leaves. `root` is the project
+/// whose git holds `HEAD`.
 fn repin_punched(
     root: &Path,
-    dir: &Path,
+    ws: &Workspace,
+    project: &ProjectRef,
     texts: &crate::span::PinTexts,
     pins: WritePlan,
     only: Option<&[PathBuf]>,
     dry_run: bool,
 ) -> Result<WritePlan> {
-    // § t01d8tt8q.l@fbt2f
-    let head = crate::git::git(root)
-        .args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
-        .output()?;
-    if !head.status.success() {
-        return Ok(pins);
-    }
-    let blobs: BTreeMap<PathBuf, String> = crate::diff::listed_at(root, "HEAD")?
-        .into_iter()
-        .map(|(blob, rel)| (rel, blob))
-        .collect();
+    // § t01d8tt8q.l@w4tc6
+    let (dir, born) = (project.dir.as_path(), crate::side::has_commit(root));
+    let blobs: BTreeMap<PathBuf, String> = match born {
+        true => crate::diff::listed_at(root, "HEAD")?
+            .into_iter()
+            .map(|(blob, rel)| (rel, blob))
+            .collect(),
+        false => BTreeMap::new(),
+    };
     let planned: BTreeMap<&Path, &str> = pins
         .writes
         .iter()
@@ -1120,17 +1104,33 @@ fn repin_punched(
     let drifts: Vec<crate::span::Drift> = code
         .iter()
         .filter(|file| moved.contains(&file.rel) && file.too_deep().is_none())
-        .flat_map(|file| {
-            crate::span::verify_file_follow(file, crate::scheme::SERIALIZATION, &follow, texts)
-                .drifts
-        })
+        .flat_map(|file| crate::span::verify_file_follow(file, &follow, texts).drifts)
         .collect();
     if drifts.is_empty() {
         return Ok(pins);
     }
     let now = crate::diff::Tree::of(code, follow, &[]);
-    let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
-    let punched = crate::check::punch_only_drifts(root, &then, &now, texts, &drifts)?;
+    let mut punched = match born {
+        true => {
+            let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
+            crate::check::punch_only_drifts(root, &then, &now, texts, &drifts)?
+        }
+        false => vec![false; drifts.len()],
+    };
+    // § pzfzza8xe@ym1gc
+    // A pin that held until the pins written now cut their spans out of it holds still, though
+    // `HEAD` never held it.
+    let cut = |(d, punched): (&crate::span::Drift, &bool)| {
+        !punched && planned.contains_key(d.path.as_path())
+    };
+    if drifts.iter().zip(&punched).any(cut) {
+        let held = conserve::Held::before(ws, &[project], None)?;
+        for (d, punched) in drifts.iter().zip(&mut punched) {
+            let digest = d.pin.digest.clone().unwrap_or_default();
+            *punched |= held.holds(&project.key, &(d.path.clone(), d.line - 1, digest));
+        }
+    }
+    // § end pzfzza8xe
     let mut digests: BTreeMap<PathBuf, BTreeMap<(usize, String), String>> = BTreeMap::new();
     for (d, _) in drifts.iter().zip(punched).filter(|(_, punched)| *punched) {
         let digest = now
@@ -1190,10 +1190,10 @@ pub fn project_pin_texts(ws: &Workspace, project: &ProjectRef) -> Result<crate::
 }
 
 pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: bool) -> Result<()> {
-    // § jed5hb8sa@3az1r
+    // § jed5hb8sa@4fycj
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@gmv4h
+    // § jed5hb8sa.a@bspgv
     // The pins in the tree were written under the scheme the block of their project records.
     let recorded = match scheme_remint {
         true => crate::scheme::recorded_in(root)?,
@@ -1223,7 +1223,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     let unrecorded = recorded.is_none() || !has_history;
     match (scheme_remint && unrecorded, has_history) {
         (false, _) => Ok(()),
-        // § jed5hb8sa.a@zfk5f
+        // § jed5hb8sa.a@39t02
         // Without history no commit can show a pin held, so every pin that does not hold under
         // this binary's scheme is named for `accept`, as a drift `check` names.
         (true, false) => {
@@ -1262,7 +1262,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     }
 }
 
-// § one sz5rb62rg.a@e0k6w, qmvyyezgg.g@2z0z8
+// § one sz5rb62rg.a@2py83, qmvyyezgg.g@1h2ap
 /// Writes this binary's hashing scheme in the block of the project at `root`, which then records
 /// that every pin of the project was written under it or is a drift to read.
 fn record_scheme(root: &Path, dry_run: bool) -> Result<()> {
@@ -1310,13 +1310,8 @@ fn run_plan(
     plan: ResolvePlan,
 ) -> Result<()> {
     let root = project.dir.as_path();
-    for action in &plan.actions {
-        crate::say!("  {}", crate::out::step(dry_run, action));
-    }
-    for warn in &plan.warnings {
-        crate::say!("  {}", warning_line(dry_run, warn));
-    }
-    // § z50y8eyxx.e@x9vya
+    say_plan(&plan, dry_run);
+    // § z50y8eyxx.e@x9dnf
     // A dry run that writes before it pins runs every step on a copy, so the pins it shows are
     // the ones `--write` writes. What git holds is still read from the tree.
     let sandbox = match dry_run && !(plan.writes.writes.is_empty() && plan.others.is_empty()) {
@@ -1324,105 +1319,39 @@ fn run_plan(
         false => None,
     };
     let target = sandbox.as_ref().map_or(ws, |s| &s.ws);
-    let in_target = |p: &ProjectRef| -> Result<ProjectRef> {
-        Ok(match &sandbox {
-            Some(s) => s.project(p)?.clone(),
-            None => p.clone(),
-        })
+    let here = match &sandbox {
+        Some(s) => s.project(project)?.clone(),
+        None => project.clone(),
     };
-    let here = in_target(project)?;
     // A pin hashes the id it names: the pins of a reminted law that held before the remint
     // re-pin with it, since nothing they bind but the id moved.
-    // § xnsbksxv6.e@fpkg1
-    let reminted: BTreeSet<String> = if scheme_remint && !plan.writes.writes.is_empty() {
-        parse::scan_root(root)?
-            .laws
-            .iter()
-            .filter(|law| !hash::is_provisional_id(&law.id) && hash::mint_id(&law.name) != law.id)
-            .map(|law| law.id.clone())
-            .collect()
-    } else {
-        BTreeSet::new()
-    };
-    let (held, held_others) = if reminted.is_empty() {
-        (BTreeSet::new(), Vec::new())
-    } else {
-        let scan = parse::scan_root(root)?;
-        let old = crate::accept::head_sentences(
+    // § xnsbksxv6.e@xs1cm
+    let reworded = match scheme_remint && !plan.writes.writes.is_empty() {
+        true => head_sentences(
             root,
-            scan.laws.iter().filter(|law| reminted.contains(&law.id)),
-        )?;
-        let own = crate::accept::sentence_held(ws, project, project, &old, &|p| {
-            p.project.is_none() && reminted.contains(&p.id)
-        })?;
-        let mut theirs = Vec::new();
-        for (other, _) in &plan.others {
-            let at = crate::accept::sentence_held(ws, project, other, &old, &|p| {
-                p.project.as_deref() == Some(project.key.as_str()) && reminted.contains(&p.id)
-            })?;
-            theirs.push((other, at));
-        }
-        (own, theirs)
+            parse::scan_root(root)?.laws.iter().filter(|law| {
+                !hash::is_provisional_id(&law.id) && hash::mint_id(&law.name) != law.id
+            }),
+        )?,
+        false => BTreeMap::new(),
     };
-    let steps_dry = dry_run && sandbox.is_none();
-    write::apply(&plan.writes, &here.dir, steps_dry)?;
-    for (other, writes) in &plan.others {
-        for (rel, _) in &writes.writes {
-            crate::say!(
-                "  [{}] {} {}",
-                other.key,
-                crate::out::step(dry_run, "REWRITE"),
-                rel.display()
-            );
-        }
-        write::apply(writes, &in_target(other)?.dir, steps_dry)?;
-    }
-    if !steps_dry && !held.is_empty() {
-        let repins =
-            crate::span::repin_at(&here.dir, project_pin_texts(target, &here)?, &held, &|p| {
-                p.project.is_none()
-            })?;
-        for (rel, _) in &repins.writes {
-            crate::say!(
-                "  {} {}: the id it names was reminted",
-                crate::out::step(dry_run, "REPIN"),
-                rel.display()
-            );
-        }
-        write::apply(&repins, &here.dir, false)?;
-    }
-    for (other, at) in held_others.iter().filter(|_| !steps_dry) {
-        let there = in_target(other)?;
-        let repins =
-            crate::span::repin_at(&there.dir, project_pin_texts(target, &there)?, at, &|p| {
-                p.project.as_deref() == Some(project.key.as_str())
-            })?;
-        for (rel, _) in &repins.writes {
-            crate::say!(
-                "  [{}] {} {}: the id it names was reminted",
-                other.key,
-                crate::out::step(dry_run, "REPIN"),
-                rel.display()
-            );
-        }
-        write::apply(&repins, &there.dir, false)?;
-    }
+    write_plan(ws, target, project, &plan, &reworded, dry_run)?;
     // § end xnsbksxv6.e
     let texts = project_pin_texts(target, &here)?;
     let pins = crate::span::pin_bare(&here.dir, &texts, None)?;
     let drifted = crate::span::drifted_bare(root, &pins)?;
     let (pins, drifted) = leave_drifted_bare(&here.dir, pins, drifted)?;
-    let pins = repin_punched(root, &here.dir, &texts, pins, None, dry_run)?;
+    let pins = repin_punched(root, target, &here, &texts, pins, None, dry_run)?;
     for (rel, _) in &pins.writes {
         crate::say!("  {} {}", crate::out::step(dry_run, "PIN"), rel.display());
     }
-    write::apply(&pins, &here.dir, steps_dry)?;
+    write::apply(&pins, &here.dir, dry_run && sandbox.is_none())?;
     if let Some(sandbox) = &sandbox {
         sandbox.show(ws)?;
     }
     // § end z50y8eyxx.e
     fail_on_drifted_bare(drifted)?;
-    // § d1bc2zca5.c@b1375
+    // § d1bc2zca5.c@dnvtn
     let unhashable = crate::span::unhashable(root, &|_| true)?;
     if !unhashable.is_empty() {
         for err in &unhashable {
@@ -1434,7 +1363,7 @@ fn run_plan(
         );
     }
     // § end d1bc2zca5.c
-    // § rr512n5e2.e@6fya2
+    // § rr512n5e2.e@8ye9r
     let spanless = crate::span::spanless(root)?;
     if !spanless.is_empty() {
         for err in &spanless {
@@ -1458,13 +1387,65 @@ fn run_plan(
     Ok(())
 }
 
+/// The claims of `HEAD` among `claims` whose digest stood for the same token at the first commit
+/// that wrote it, under any address: a remint of ids or a person may carry the digest of a drifted
+/// pin to another one.
+fn held_since_written(
+    ws: &Workspace,
+    project: &ProjectRef,
+    claims: BTreeSet<crate::span::Claim>,
+) -> Result<BTreeSet<crate::span::Claim>> {
+    // § jed5hb8sa.e@xw5a4
+    // No reader of the recorded scheme is kept, and `HEAD` may not have passed `check` under it: a
+    // commit with `--no-verify`, a cherry-pick or `git am` runs no hook. A later commit may write
+    // the digest again over other code: a revert of an `accept`, or a copy of the marker.
+    let pins: Vec<_> = claims
+        .iter()
+        .map(|(_, written, _)| Some(format!("@{written}")))
+        .collect();
+    let writers = crate::check::digest_writers(&ws.root, &pins)?;
+    let mut by_commit: BTreeMap<String, BTreeSet<crate::span::Claim>> = BTreeMap::new();
+    for (claim, writers) in claims.into_iter().zip(writers) {
+        if let Some(writers) = writers {
+            by_commit.entry(writers.first).or_default().insert(claim);
+        }
+    }
+    let mut held = BTreeSet::new();
+    for (rev, claims) in by_commit {
+        let Some(dir) = crate::published::locate(&project.dir, &rev)?.dir else {
+            continue;
+        };
+        let tree = tempfile::tempdir()?;
+        crate::published::write_tree(&ws.root, &rev, tree.path())?;
+        let root = tree.path().join(dir);
+        // An old commit may hold a tree this binary cannot read, which shows nothing held.
+        let Ok(tokens) = Workspace::at(tree.path().to_path_buf())
+            .and_then(|then| crate::check::tokens_then(ws, &then, project, &root, false))
+        else {
+            continue;
+        };
+        let mut then = BTreeSet::new();
+        for path in crate::walk::code_files(&root)? {
+            let rel = path.strip_prefix(&root)?;
+            let text = crate::side::read_to_string(&path)?;
+            if claims.iter().any(|(_, written, _)| text.contains(written)) {
+                let read = crate::span::claims(&text, &tokens.tokens(rel, &text));
+                then.extend(read.into_iter().map(|(_, written, token)| (written, token)));
+            }
+        }
+        let same = |claim: &crate::span::Claim| then.contains(&(claim.1.clone(), claim.2.clone()));
+        held.extend(claims.into_iter().filter(same));
+    }
+    Ok(held)
+}
+
 fn run_remint_digests(
     ws: &Workspace,
     project: &ProjectRef,
     dry_run: bool,
     recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@ap9zt
+    // § jed5hb8sa.a@v8zxn
     let root = project.dir.as_path();
     let binary = crate::scheme::Scheme::binary();
     if let Some(recorded) = &recorded {
@@ -1473,7 +1454,7 @@ fn run_remint_digests(
             crate::scheme::describe(&recorded.moved_all(&binary))
         );
     }
-    // § jed5hb8sa.c@g7x9g
+    // § jed5hb8sa.c@w4w2r
     let reads_moved = |rel: &Path| {
         recorded.as_ref().is_none_or(|recorded| {
             !recorded
@@ -1485,56 +1466,16 @@ fn run_remint_digests(
     let scans = ws.law_scans(&project.key)?;
     let now =
         crate::span::TreeTokens::new(root, crate::span::PinTexts::for_project(&scan, &scans))?;
-    // No reader of the recorded scheme is kept, and `HEAD` may not have passed `check` under
-    // it: a commit with `--no-verify`, a cherry-pick or `git am` runs no hook. A pin's digest
-    // held at `HEAD` when no file it reads changed after the commit that wrote that digest, and
-    // a pin whose inputs are unchanged since `HEAD` then changed scheme and nothing else.
     crate::side::require_history(&ws.root)?;
     let head = tempfile::tempdir()?;
     crate::published::write_tree(&ws.root, "HEAD", head.path())?;
     let head_ws = Workspace::at(head.path().to_path_buf())?;
     let head_root = head.path().join(root.strip_prefix(&ws.root)?);
-    let mut head_scans = scans;
-    for (key, scan) in head_ws.law_scans(&project.key)?.scans {
-        head_scans.scans.insert(key, scan);
-    }
-    let head_scan = parse::scan_root(&head_root)?;
-    let at_head = crate::span::TreeTokens::new(
-        &head_root,
-        crate::span::PinTexts::for_project(&head_scan, &head_scans),
-    )?;
-    let note_of = |addr: &str| -> Option<PathBuf> {
-        let (key, local) = match addr.split_once(':') {
-            Some((key, local)) => (key, local),
-            None => (project.key.as_str(), addr),
-        };
-        let id = local.split('.').next()?;
-        let scan = match key == project.key {
-            true => &head_scan,
-            false => head_scans.scans.get(key)?,
-        };
-        let law = scan
-            .laws
-            .iter()
-            .find(|law| law.id == id || law.aliases.iter().any(|a| a == id))?;
-        Some(crate::workspace::in_workspace(key, &law.loc.path))
-    };
-    // § t01d8tt8q.g@ev0rn
-    let held_since = |rel: &Path, addr: &str, written: &str, followed: &BTreeSet<PathBuf>| {
-        let Some(note) = note_of(addr) else {
-            return Ok(false);
-        };
-        let mut reads: Vec<PathBuf> = std::iter::once(rel)
-            .chain(followed.iter().map(PathBuf::as_path))
-            .map(|path| crate::workspace::in_workspace(&project.key, path))
-            .collect();
-        reads.push(note);
-        crate::published::written_last(&ws.root, &reads, &format!("{addr}@{written}"))
-    };
+    let at_head = crate::check::tokens_then(ws, &head_ws, project, &head_root, false)?;
+    // § t01d8tt8q.g@6ztez
     let keyed_at_head = match recorded.as_ref().is_some_and(|r| r.keys_own_laws()) {
-        true => Some(crate::span::TreeTokens::new(
-            &head_root,
-            crate::span::PinTexts::under(&head_scan, &head_scans, true),
+        true => Some(crate::check::tokens_then(
+            ws, &head_ws, project, &head_root, true,
         )?),
         false => None,
     };
@@ -1545,7 +1486,7 @@ fn run_remint_digests(
         keyed_at_head.as_ref(),
         &now,
         &reads_moved,
-        &held_since,
+        &|claims| held_since_written(ws, project, claims),
     )?;
     // § end t01d8tt8q.g
     // § end jed5hb8sa.c
@@ -1553,14 +1494,14 @@ fn run_remint_digests(
         Some(recorded) => format!("scheme {recorded}"),
         None => "another scheme".to_string(),
     };
-    // § z0xqn70bp.g@72bb5
+    // § z0xqn70bp.g@25kq9
     for (pin, _, moved) in &drifted {
         match moved {
             true => crate::say!(
                 "  DRIFT {pin}: what it reads changed since HEAD, its span, a callee or its clause, which no remint settles: it keeps its digest."
             ),
             false => crate::say!(
-                "  DRIFT {pin}: the last commit that changed a file it reads did not write its digest, so nothing shows that {scheme} pinned it as it stands, and no remint settles a pin it cannot show held: it keeps its digest."
+                "  DRIFT {pin}: what it reads changed before HEAD with its digest as it was, or no commit wrote that digest, so nothing shows that {scheme} pinned it as it stands, and no remint settles a pin it cannot show held: it keeps its digest."
             ),
         }
     }
@@ -1587,7 +1528,7 @@ fn run_remint_digests(
             rel.display()
         );
     }
-    // § d1bc2zca5.i@83ax1
+    // § d1bc2zca5.i@bh5dx
     for line in &reminted {
         crate::say!("  {} {line}", crate::out::step(dry_run, "REMINT"));
     }
@@ -1674,21 +1615,104 @@ fn replacement_pairs(name: &str, id: &str, anchor: bool) -> Vec<(String, String)
     ]
 }
 
-/// `text` with `rewrite` applied to each stretch outside a string, a heredoc or a template, so
-/// a `§ +name` the program holds as a value is no pointer and stays as written.
-fn outside_literals(rel: &Path, text: &str, rewrite: impl Fn(String) -> String) -> String {
-    // § fxas3vhge.d@w7cvr
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for (start, end) in crate::span::literal_ranges(rel, text) {
-        if start < at {
+/// The byte ranges of `text`, the file at `rel`, that quote a reference and make none: a string,
+/// a heredoc or a template of code, a fence or an inline code span of Markdown.
+fn quotes(rel: &Path, text: &str) -> Vec<(usize, usize)> {
+    // § one xs2e8kj86.a@qve16
+    if !crate::marker::is_markdown(rel) {
+        return crate::cache::memo(rel, text, &"literal ranges", || {
+            crate::span::literal_ranges(rel, text)
+        });
+    }
+    let fenced = crate::marker::fenced_lines(true, text);
+    let mut out = Vec::new();
+    for (idx, (start, line)) in lines_at(text).enumerate() {
+        if fenced.get(idx).copied().unwrap_or(false) {
+            out.push((start, start + line.len()));
             continue;
         }
-        out.push_str(&rewrite(text[at..start].to_string()));
-        out.push_str(&text[start..end]);
-        at = end;
+        let spans = parse::code_spans(line).into_iter();
+        out.extend(spans.map(|span| (start + span.start, start + span.end)));
     }
-    out.push_str(&rewrite(text[at..].to_string()));
+    out
+}
+
+/// Each line of `text` without its break, after the byte it starts at.
+fn lines_at(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut at = 0;
+    text.split('\n').map(move |line| {
+        let start = at;
+        at += line.len() + 1;
+        (start, line)
+    })
+}
+
+/// `text`, which starts at byte `start` of its file, with `rewrite` applied to each stretch
+/// outside `quotes`, byte ranges of that file in order.
+fn rewrite_outside(
+    text: &str,
+    start: usize,
+    quotes: &[(usize, usize)],
+    mut rewrite: impl FnMut(&str) -> String,
+) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for &(from, to) in quotes {
+        let from = from.saturating_sub(start).max(at);
+        let to = to.saturating_sub(start).min(text.len());
+        if from >= to {
+            continue;
+        }
+        out.push_str(&rewrite(&text[at..from]));
+        out.push_str(&text[from..to]);
+        at = to;
+    }
+    out.push_str(&rewrite(&text[at..]));
+    out
+}
+
+/// `text` with `rewrite` applied to each stretch of each line outside `quotes`, given the line
+/// and its 0-based index too.
+fn rewrite_prose(
+    text: &str,
+    quotes: &[(usize, usize)],
+    mut rewrite: impl FnMut(&str, usize, &str) -> String,
+) -> String {
+    let lines: Vec<String> = lines_at(text)
+        .enumerate()
+        .map(|(idx, (start, line))| {
+            rewrite_outside(line, start, quotes, |prose| rewrite(line, idx, prose))
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// The id of the law whose minted head `line` is.
+fn minted_head(line: &str) -> Option<String> {
+    let caps = HEAD_RE.captures(line)?;
+    caps.get(1)
+        .or(caps.get(3))
+        .map(|id| id.as_str().to_string())
+}
+
+// § one sh08cg85f.o@8fpgh, pxb8k3rpp.n@4668f, b73qzqyt9.f@367rm
+/// The 0-based lines of the text of each struck law and clause of `laws`, by note: a strike keeps
+/// the words it was written with, so no rewrite of a pointer reaches them, and an alias anchor
+/// keeps each cite they hold resolving.
+pub(crate) fn struck_lines(laws: &[parse::Law]) -> BTreeMap<PathBuf, BTreeSet<usize>> {
+    let mut out: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
+    for law in laws.iter().filter(|law| !hash::is_provisional_id(&law.id)) {
+        let head = law.struck.then_some((&law.loc, law.end));
+        let clauses = law
+            .clauses
+            .iter()
+            .filter(|c| (law.struck || c.struck) && c.letter.is_some())
+            .map(|c| (&c.loc, c.end));
+        for (loc, end) in head.into_iter().chain(clauses) {
+            let lines = out.entry(loc.path.clone()).or_default();
+            lines.extend(loc.line - 1..end);
+        }
+    }
     out
 }
 
@@ -1769,7 +1793,7 @@ fn burn_published_letters(
     scan: &parse::Scan,
     letters: &mut BTreeMap<String, BTreeSet<String>>,
 ) -> Result<()> {
-    // § p3d0xmb3t.b@qdhp8
+    // § p3d0xmb3t.b@rpexz
     let held = crate::base::published(ws).and_then(|base| match base {
         Some(base) => Ok(Some((
             crate::published::at(root, &base)?,
@@ -1816,7 +1840,7 @@ pub fn next_free_letter(used: &BTreeSet<String>) -> Option<String> {
     (first..=b'z').next().map(|b| (b as char).to_string())
 }
 
-// § one pxb8k3rpp.b@5m7jb, p3d0xmb3t.b@a5b6q
+// § one pxb8k3rpp.b@1075h, p3d0xmb3t.b@r2wd0
 fn assign_provisional_letters(
     rel: &Path,
     body: &str,
@@ -1907,62 +1931,77 @@ fn assign_provisional_letters(
     Ok((text, actions))
 }
 
+/// `body` with the path of each cite written from `source_rel` to the note that declares its law,
+/// a qualified one to the note of its project, but in a carrying sentence, whose id hashes its
+/// link paths, and where `Around::quotes` says no pointer is rewritten.
 fn rewrite_cite_paths(
     body: &str,
     source_rel: &Path,
     id_to_path: &BTreeMap<String, PathBuf>,
+    around: &Around<'_>,
 ) -> String {
-    CITE_LINK_RE
-        .replace_all(body, |caps: &regex::Captures| {
-            let text = &caps[1];
-            let link_path = caps[2].trim();
-            let anchor = caps.get(3).map(|m| m.as_str()).unwrap_or("");
-            let id = &caps[4];
-            if QCITE_RE.is_match(text.trim()) {
-                return caps[0].to_string();
-            }
-            let Some(target) = id_to_path.get(id) else {
-                return caps[0].to_string();
-            };
-            let current = relative_link_path(source_rel, target);
-            if link_path.is_empty() {
-                if normalize_path(source_rel) == normalize_path(target) {
-                    return caps[0].to_string();
-                }
-                return format!("[{text}]({current}{anchor})");
-            }
-            let resolved = resolve_link_path(source_rel, link_path);
-            if normalize_path(&resolved) == normalize_path(target) && link_path == current {
-                return caps[0].to_string();
-            }
-            format!("[{text}]({current}{anchor})")
-        })
-        .into_owned()
+    // § eh0rt4jyr@4nwh2
+    let in_ws = |key: &str, rel: &Path| workspace::in_workspace(key, rel);
+    let mut kept: Option<Vec<(usize, usize)>> = None;
+    let mut out = String::with_capacity(body.len());
+    let mut last = 0;
+    for caps in CITE_LINK_RE.captures_iter(body) {
+        let current = match QCITE_RE.captures(caps[1].trim()) {
+            Some(q) if q[2] != caps[4] => None,
+            Some(q) => around
+                .others
+                .get(&q[1])
+                .and_then(|ids| ids.get(&q[2]))
+                .map(|to| relative_link_path(&in_ws(around.own, source_rel), &in_ws(&q[1], to))),
+            None => id_to_path
+                .get(&caps[4])
+                .filter(|to| !(caps[2].trim().is_empty() && *to == source_rel))
+                .map(|to| relative_link_path(source_rel, to)),
+        };
+        let (Some(current), Some(path)) = (current, caps.get(2)) else {
+            continue;
+        };
+        if path.as_str().trim() == current {
+            continue;
+        }
+        let kept = kept.get_or_insert_with(|| {
+            let mut kept = around.quotes(source_rel, body);
+            let heads = lines_at(body).filter(|(_, line)| HEAD_RE.is_match(line));
+            kept.extend(heads.map(|(start, line)| (start, start + line.len())));
+            kept
+        });
+        let whole = caps.get(0).expect("whole match");
+        let ends = [whole.start(), whole.end() - 1];
+        if kept
+            .iter()
+            .any(|(from, to)| ends.iter().any(|at| (from..to).contains(&at)))
+        {
+            continue;
+        }
+        out.push_str(&body[last..path.start()]);
+        out.push_str(&current);
+        last = path.end();
+    }
+    out.push_str(&body[last..]);
+    out
 }
 
 /// A bare id a reader cannot follow becomes a link to its law. Only ids the tree
 /// declares are touched, so an ordinary nine-letter word is never rewritten. The carrying
 /// sentence of a law minted before this run, not in `minted`, is left as written: the link
-/// would remint it.
+/// would remint it. So is each line `quotes` holds whole.
 fn link_bare_ids(
     body: &str,
     source_rel: &Path,
     id_to_path: &BTreeMap<String, PathBuf>,
     minted: &BTreeSet<&String>,
+    quotes: &[(usize, usize)],
 ) -> String {
-    // § nth5nbchz.d@4ba2c
-    let ended_nl = body.ends_with('\n');
-    let mut in_fence = false;
+    // § nth5nbchz.d@amnm6
     let mut out = Vec::new();
-    for line in body.lines() {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-        }
-        let settled = HEAD_RE
-            .captures(line)
-            .and_then(|c| c.get(1).or(c.get(3)))
-            .is_some_and(|id| !minted.contains(&id.as_str().to_string()));
-        if in_fence || settled || line.trim_start().starts_with("```") {
+    for (start, line) in lines_at(body) {
+        let settled = minted_head(line).is_some_and(|id| !minted.contains(&id));
+        if settled || quotes.contains(&(start, start + line.len())) {
             out.push(line.to_string());
             continue;
         }
@@ -1981,10 +2020,9 @@ fn link_bare_ids(
             let Some(target) = id_to_path.get(id) else {
                 continue;
             };
-            let path = if normalize_path(source_rel) == normalize_path(target) {
-                String::new()
-            } else {
-                relative_link_path(source_rel, target)
+            let path = match source_rel == target {
+                true => String::new(),
+                false => relative_link_path(source_rel, target),
             };
             next.push_str(&line[last..m.start()]);
             next.push_str(&format!("[{id}{}]({path}#{id})", &caps[2]));
@@ -1993,31 +2031,7 @@ fn link_bare_ids(
         next.push_str(&line[last..]);
         out.push(next);
     }
-    let mut text = out.join("\n");
-    if ended_nl {
-        text.push('\n');
-    }
-    text
-}
-
-fn resolve_link_path(source_rel: &Path, link_path: &str) -> PathBuf {
-    let base = source_rel.parent().unwrap_or_else(|| Path::new(""));
-    normalize_path(&base.join(link_path))
-}
-
-fn normalize_path(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Normal(part) => out.push(part),
-            Component::RootDir | Component::Prefix(_) => out.push(comp.as_os_str()),
-        }
-    }
-    out
+    out.join("\n")
 }
 
 fn relative_link_path(from_file: &Path, to_file: &Path) -> String {
@@ -2035,26 +2049,26 @@ fn relative_link_path(from_file: &Path, to_file: &Path) -> String {
     for comp in to.iter().skip(common) {
         rel.push(comp.as_os_str());
     }
-    rel.to_string_lossy().replace('\\', "/")
+    crate::walk::slashed(&rel)
 }
 
-/// Why a law the base holds struck cannot take a new id: its strike is terminal, so its text
-/// reads as the base wrote it, and only a scheme change may move its id.
-pub(crate) fn struck_text_moved(held: &parse::Law, law: &parse::Law) -> Option<String> {
-    // § sh08cg85f.o@gewq9
+/// Why `law`, which `base` holds as `held`, fails a comparing `check` and takes no new id when it
+/// is struck there: its strike is terminal, so its text reads as `base` wrote it, and only a
+/// scheme change may move its id.
+pub(crate) fn struck_text_moved(held: &parse::Law, law: &parse::Law, base: &str) -> Option<String> {
+    // § sh08cg85f.o@wkg9s
     if !held.struck {
         return None;
     }
     let at = format!("{}:{}: § {}", law.loc.path.display(), law.loc.line, law.id);
-    // The same fate and repair as a comparing `check` names.
     if !law.struck {
         return Some(format!(
-            "{at} is active, and the base holds it struck: a published strike is terminal. Strike it again, and write the reversal as a successor law, reworded."
+            "{at} is active, and {base} holds it struck: a published strike is terminal. Strike it again, and write the reversal as a successor law, reworded."
         ));
     }
     (hash::pin_canon(&law.pin_text()) != hash::pin_canon(&held.pin_text())).then(|| {
         format!(
-            "{at}, which the base holds struck, reads otherwise between its tildes or in what its head holds below it: a published strike keeps its text. Restore the struck text as the base wrote it."
+            "{at}, which {base} holds struck, reads otherwise between its tildes or in what its head holds below it: a published strike keeps its text. Restore the struck text as {base} wrote it."
         )
     })
 }
@@ -2082,7 +2096,7 @@ fn plan_scheme_remint(
     project: &ProjectRef,
     base: Option<&str>,
 ) -> Result<ResolvePlan> {
-    // § d1bc2zca5.f@zq8tc
+    // § d1bc2zca5.f@npyfr
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let base_tree = base
@@ -2094,7 +2108,7 @@ fn plan_scheme_remint(
     let mut actions = Vec::new();
     let warnings = Vec::new();
     let mut remap: BTreeMap<String, String> = BTreeMap::new();
-    // § cmx8g7zp2.a@frcna
+    // § cmx8g7zp2.a@r1n26
     // A law that keeps its id owns it, so a remint onto it is a duplicate.
     let mut owners: BTreeMap<String, String> = scan
         .laws
@@ -2114,7 +2128,7 @@ fn plan_scheme_remint(
             continue;
         }
         let held = base_tree.as_ref().and_then(|tree| tree.law_of(law));
-        if let Some(refusal) = held.and_then(|held| struck_text_moved(held, law)) {
+        if let Some(refusal) = held.and_then(|held| struck_text_moved(held, law, "the base")) {
             bail!("{refusal}");
         }
         let new_id = hash::mint_id(&law.name);
@@ -2150,7 +2164,7 @@ fn plan_scheme_remint(
     }
     let Remap { mut plan, mut kept } = plan_remap(root, remap.clone())?;
     let mut warnings = warnings;
-    // § one tavfa9ps9.g@ctbbv
+    // § one tavfa9ps9.g@gj9ej
     for other in ws.local().into_iter().filter(|o| o.key != project.key) {
         let theirs = plan_remap_qualified(&other.dir, &project.key, &remap)?;
         kept.extend(theirs.kept);
@@ -2172,7 +2186,7 @@ fn plan_scheme_remint(
             .filter(|w| w.starts_with("CITE "))
             .cloned(),
     );
-    // § cmx8g7zp2.d@d2c0z
+    // § cmx8g7zp2.d@hzgmv
     let keeps = |id: &String| published.contains(id) || kept.contains(id);
     let anchored: Vec<String> = scan
         .laws
@@ -2201,7 +2215,7 @@ fn plan_scheme_remint(
         );
     }
     // § end cmx8g7zp2.d
-    // § n78k6apjw.g@wr71x
+    // § n78k6apjw.g@87cbf
     let minting: BTreeMap<String, String> = scan
         .laws
         .iter()
@@ -2213,7 +2227,7 @@ fn plan_scheme_remint(
     refuse_taken_ids(ws, root, &scan, &minting)?;
     // § end n78k6apjw.g
     for law in &scan.laws {
-        // § b73qzqyt9@1s1pf
+        // § b73qzqyt9@f4vmn
         let Some(new_id) = remap.get(&law.id) else {
             continue;
         };
@@ -2234,7 +2248,7 @@ fn plan_scheme_remint(
                 law.id
             );
         };
-        // § n78k6apjw.e@jk4tm
+        // § n78k6apjw.e@fexds
         if back {
             *text = crate::accept::drop_alias(text, law.loc.line, new_id)?;
         }
@@ -2287,7 +2301,7 @@ fn rewrite_project(
     remap: &BTreeMap<String, String>,
     rewrite: Rewrite<'_>,
 ) -> Result<Remap> {
-    // § b73qzqyt9.c@zg7yw
+    // § b73qzqyt9.c@cavsq
     let mut writes = Vec::new();
     let mut warnings = Vec::new();
     let mut kept = BTreeSet::new();
@@ -2323,23 +2337,38 @@ fn rewrite_project(
         } else {
             crate::span::unmarked_lines(&rel, &body, None)
         };
-        let heads: BTreeMap<usize, String> = if project.is_note(&rel) {
-            parse::scan_text(&rel, &body)
-                .laws
-                .into_iter()
-                .map(|law| (law.loc.line - 1, law.id))
+        let laws = match project.is_note(&rel) {
+            true => parse::scan_text(&rel, &body).laws,
+            false => Vec::new(),
+        };
+        // A provisional name is gone once it is minted, so struck text takes the id it gets.
+        let struck = match remap.keys().any(|old| hash::is_provisional_id(old)) {
+            true => BTreeSet::new(),
+            false => struck_lines(&laws).remove(&rel).unwrap_or_default(),
+        };
+        let heads: BTreeMap<usize, String> = laws
+            .into_iter()
+            .map(|law| (law.loc.line - 1, law.id))
+            .collect();
+        let cited = |text: &str| -> Vec<(&String, &String)> {
+            let named = remap.iter();
+            named
+                .filter(|(old, new)| rewrite(text, old, new) != text)
                 .collect()
-        } else {
-            BTreeMap::new()
         };
         let mut lines = Vec::new();
         for (idx, line) in body.split('\n').enumerate() {
             let Some(law) = heads.get(&idx) else {
-                // § xnsbksxv6.a@pjvmx
+                if struck.contains(&idx) {
+                    kept.extend(cited(line).into_iter().map(|(old, _)| old.clone()));
+                    lines.push(line.to_string());
+                    continue;
+                }
+                // § xnsbksxv6.a@tfabx
                 let pointer = if markdown {
                     !fenced.get(idx).copied().unwrap_or(false)
                 } else {
-                    // § xs2e8kj86.a@b1azv
+                    // § xs2e8kj86.a@scaec
                     // A marker that names a provisional law is shaped as one, and its mint
                     // rewrites it.
                     !literal.get(idx).copied().unwrap_or(false)
@@ -2347,7 +2376,10 @@ fn rewrite_project(
                             || crate::marker::shaped_as_marker(line))
                 };
                 lines.push(if pointer {
-                    outside_inline_code(line, &all)
+                    // Backticks escape an id that must not move.
+                    let spans = parse::code_spans(line).into_iter();
+                    let spans: Vec<_> = spans.map(|span| (span.start, span.end)).collect();
+                    rewrite_outside(line, 0, &spans, &all)
                 } else {
                     line.to_string()
                 });
@@ -2355,9 +2387,9 @@ fn rewrite_project(
             };
             let split = HEAD_PREFIX_RE.find(line).map_or(0, |m| m.end());
             let (head, sentence) = line.split_at(split);
-            for (old, new) in remap {
-                if rewrite(sentence, old, new) != sentence {
-                    kept.insert(old.clone());
+            for (old, new) in cited(sentence) {
+                kept.insert(old.clone());
+                if !struck.contains(&idx) {
                     warnings.push(format!(
                         "CITE {}:{}: the carrying sentence of § {law} cites {old}, left as written: rewriting it would remint § {law}. The law now § {new} keeps #{old} as an alias anchor: edit the cite, then run `silcrow accept {law}`.",
                         rel.display(),
@@ -2384,20 +2416,6 @@ fn rewrite_project(
     })
 }
 
-/// `line` with `rewrite` applied to each stretch outside inline code: backticks escape an id
-/// that must not move.
-fn outside_inline_code(line: &str, rewrite: &dyn Fn(&str) -> String) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut prose = 0;
-    for span in parse::code_spans(line) {
-        out.push_str(&rewrite(&line[prose..span.start]));
-        out.push_str(&line[span.clone()]);
-        prose = span.end;
-    }
-    out.push_str(&rewrite(&line[prose..]));
-    out
-}
-
 /// `text` with each `from` that stands as a whole token, after a character `before` admits,
 /// written `to`.
 fn replace_token(text: &str, from: &str, to: &str, before: impl Fn(char) -> bool) -> String {
@@ -2418,7 +2436,7 @@ fn replace_token(text: &str, from: &str, to: &str, before: impl Fn(char) -> bool
     out
 }
 
-// § one z75jh6fxe@xxt17, tavfa9ps9.g@bg8d0
+// § one z75jh6fxe@fng9j, tavfa9ps9.g@mfk97
 /// In a project other than the one that declares them, only the pointers qualified with the
 /// declaring project's path name its ids, the cite anchor included.
 pub fn plan_remap_qualified(
@@ -2599,9 +2617,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn qualifier_repair_skips_inline_code_and_fences() {
-        let around = Around {
+    fn around() -> Around<'static> {
+        Around {
             own: ".",
             own_ids: BTreeSet::from(["abcdefgh1".to_string()]),
             others: BTreeMap::from([(
@@ -2611,9 +2628,15 @@ mod tests {
                     PathBuf::from("docs/decisions/n.md"),
                 )]),
             )]),
-        };
+            struck: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn qualifier_repair_skips_inline_code_and_fences() {
         let body = "See § zzzzzzzz1 and § .:abcdefgh1, not `§ zzzzzzzz1` or `§ .:abcdefgh1`.\n\n```\n§ zzzzzzzz1 § .:abcdefgh1\n```\n";
-        let (out, actions) = repair_qualifiers(Path::new("docs/guide.md"), body, &around).unwrap();
+        let (out, actions) =
+            repair_qualifiers(Path::new("docs/guide.md"), body, &around()).unwrap();
         assert_eq!(
             out,
             "See § lib:zzzzzzzz1 and § abcdefgh1, not `§ zzzzzzzz1` or `§ .:abcdefgh1`.\n\n```\n§ zzzzzzzz1 § .:abcdefgh1\n```\n"
@@ -2742,12 +2765,12 @@ mod tests {
         let source = PathBuf::from("docs/decisions/verbs.md");
         let body = "See abcdefgh1.a and `abcdefgh1`, [abcdefgh1](cli/list.md#abcdefgh1), § abcdefgh1, standards.\n";
         assert_eq!(
-            link_bare_ids(body, &source, &id_to_path, &BTreeSet::new()),
+            link_bare_ids(body, &source, &id_to_path, &BTreeSet::new(), &[]),
             "See [abcdefgh1.a](cli/list.md#abcdefgh1) and `abcdefgh1`, [abcdefgh1](cli/list.md#abcdefgh1), § abcdefgh1, standards.\n"
         );
         let head = "**§ <a id=\"abcdefgh2\">abcdefgh2</a> It logs abcdefgh1.**\n";
         assert_eq!(
-            link_bare_ids(head, &source, &id_to_path, &BTreeSet::new()),
+            link_bare_ids(head, &source, &id_to_path, &BTreeSet::new(), &[]),
             head
         );
     }
@@ -2761,7 +2784,7 @@ mod tests {
         )]);
         let source = PathBuf::from("docs/decisions/silcrow-design.md");
         let body = format!("[resolve](old/resolve.md#{id})");
-        let out = rewrite_cite_paths(&body, &source, &id_to_path);
+        let out = rewrite_cite_paths(&body, &source, &id_to_path, &around());
         assert!(out.contains("cli/resolve.md#abcdefgh1"));
         assert!(!out.contains("old/resolve.md"));
     }
@@ -2775,7 +2798,7 @@ mod tests {
         )]);
         let source = PathBuf::from("docs/decisions/silcrow-design.md");
         let body = format!("[resolve](cli/resolve.md#{id})");
-        let out = rewrite_cite_paths(&body, &source, &id_to_path);
+        let out = rewrite_cite_paths(&body, &source, &id_to_path, &around());
         assert_eq!(out, body);
     }
 

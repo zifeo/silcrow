@@ -238,7 +238,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-`VERSION=0.4.4` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
+`VERSION=0.5.0` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
 
 Then, at the root of a git repository:
 
@@ -259,7 +259,7 @@ Your agent reads `AGENTS.md` at the start of a session, and the block tells it: 
 This is the block, in full. The rest of `AGENTS.md` is yours, and `install` leaves it as it is:
 
 ```html
-<silcrow scheme="26 md=25 html=25 css=25 hcl=25 bash=25 helm=27 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25">
+<silcrow scheme="26 md=25 rust=27 js=27 python=27 html=25 css=25 hcl=25 helm=28 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25">
 This repo follows [Silcrow](https://github.com/zifeo/silcrow).
 Decisions: the notes the `notes` list matches, `docs/decisions/**/*.md` by default. Before any change, run `silcrow agent` and follow its output.
 Engineering principles:
@@ -619,11 +619,11 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.4 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.5.0 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.4.4` with `version: 0.4.4` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.4.4` holds it for a container job.
+`uses: zifeo/silcrow@v0.5.0` with `version: 0.5.0` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.5.0` holds it for a container job.
 
 With `CI` set, `check` compares against the merge-base of `HEAD` and the merge target the forge names (GitHub, GitLab, Bitbucket, Azure Pipelines, Jenkins, Buildkite, Woodpecker), or `--base <ref>`. It prints the `diff --md` packet, appends it to the GitHub job summary where the person who merges reads it, and names each change under it. Those pass: only what breaks the graph fails, so a legitimate `accept` never turns CI red. Under `drafts="error"`, each draft the tree holds fails it too. The check reads the history of the target for the ids a removed law held, so a shallow clone fails: hence `fetch-depth: 0`.
 
@@ -638,7 +638,7 @@ silcrow:
     GIT_DEPTH: 0
   script:
     - apk add --no-cache bash curl git
-    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.4.4 OUT_DIR=/usr/local/bin bash
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.5.0 OUT_DIR=/usr/local/bin bash
     - silcrow check --all --review-out silcrow-review.md
   artifacts:
     paths: [silcrow-review.md]
@@ -664,7 +664,7 @@ No. The agent extracts the decisions from what you discuss and writes the notes,
 silcrow: release 0.4.0 is out, this is 0.2.3. Run `silcrow upgrade` to install it.
 ```
 
-`silcrow --version` names the hashing scheme beside the version, `26 md=25 html=25 css=25 hcl=25 bash=25 helm=27 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25`, versioned per part: `core`, `md` and one per language. When a release hashes a part differently from the scheme a block records, the pins that read it drift, and `check` prints the steps: `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read and accept each drift left. A block that a newer release wrote gets `silcrow upgrade` from `check` instead, and `fix --remint` refuses it, so an older binary never moves a project back. A project an older release set up runs `silcrow install` first, which rewrites the block and the hooks and deletes the `commit-msg` hook an older release wrote.
+`silcrow --version` names the hashing scheme beside the version, `26 md=25 rust=27 js=27 python=27 html=25 css=25 hcl=25 helm=28 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25`, versioned per part: `core`, `md` and one per language. When a release hashes a part differently from the scheme a block records, the pins that read it drift, and `check` prints the steps: `silcrow fix --remint`, with `--all` in a monorepo, commit that alone, then read and accept each drift left. A block that a newer release wrote gets `silcrow upgrade` from `check` instead, and `fix --remint` refuses it, so an older binary never moves a project back. A project an older release set up runs `silcrow install` first, which rewrites the block and the hooks and deletes the `commit-msg` hook an older release wrote.
 
 **Does it slow commits?**
 Little. A run caches what it derived from each file in the git directory and parses only the files whose text changed. On a repository of 1,200 files a `check` with nothing changed takes about half a second, and the `pre-commit` hook about a second and a half. The cache never changes what a run prints.

@@ -60,6 +60,8 @@ A marker above a method of an `impl`, a trait or a class, or among the attribute
 
 - (s) The `§ end` stretch of another address that holds a marker is a grouping construct for it: a construct that reaches past the innermost such stretch gives way to that stretch.
 
+- (t) In a Helm template, a YAML entry holds each action line below it that stands deeper than it, since the action renders the value of that entry.
+
 A span that only calls a boundary of its own law guards that law through the boundary's pin, yet failed as guarding nothing. A Python docstring opens its construct by convention, so a marker right below it sits at its top, and the outer pin never reads a member that a pinned nested span cuts out.
 
 A Kubernetes manifest carries its law above `apiVersion`, and the marker there read that one key, while 0.1 read the document to its end.

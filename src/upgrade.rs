@@ -12,7 +12,7 @@ pub const REPO_OWNER: &str = "zifeo";
 pub const REPO_NAME: &str = "silcrow";
 
 pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result<()> {
-    // § g24nqa18j.a@avqp1
+    // § g24nqa18j.a@vtwd6
     refuse_upgrade(dev_build)?;
     let release = release_of(version, yes)?;
     if version.is_none() && release.version() == cargo_crate_version!() {
@@ -47,18 +47,14 @@ pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result
 /// The steps of a scheme change for the workspace around the working directory, when the binary
 /// installed at `exe` hashes with another scheme than a block of it records, or a block records none.
 fn scheme_steps_after(exe: &std::path::Path) -> Result<Option<String>> {
-    // § a4wspz4b2.c@k2pk1
+    // § a4wspz4b2.c@7pyga
     let cwd = std::env::current_dir()?;
     scheme_steps_in(&cwd, exe)
 }
 
 fn scheme_steps_in(cwd: &std::path::Path, exe: &std::path::Path) -> Result<Option<String>> {
     // Outside git no project is found, and the walk would read every directory below.
-    let inside = crate::git::git(cwd)
-        .args(["rev-parse", "--is-inside-work-tree"])
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !inside {
+    if !crate::side::in_git(cwd) {
         return Ok(None);
     }
     let ws = crate::workspace::Workspace::discover(cwd)?;

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::check;
-use crate::follow::FollowIndex;
+use crate::follow::{outside_holes, FollowIndex};
 use crate::graph::Graph;
 use crate::marker::{self, MarkerAddr};
 use crate::parse::{self, Scan};
@@ -18,7 +18,7 @@ use crate::workspace::{ProjectRef, Workspace};
 const TOP_CALLEES: usize = 10;
 
 pub fn run(ws: &Workspace, project: &ProjectRef, json: bool) -> Result<()> {
-    // § a432vkc9m@0p9yr
+    // § a432vkc9m@kgxdn
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -32,7 +32,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, json: bool) -> Result<()> {
         resolved: resolved_references(ws, project, &scan)?,
         oldest_draft: oldest_draft(root, &scan),
     };
-    // § v0nc7pmm7@ckpm0
+    // § v0nc7pmm7@jmcjx
     if json {
         println!("{}", serde_json::to_string_pretty(&stats.json())?);
     } else {
@@ -59,7 +59,7 @@ struct OldestDraft {
 }
 
 fn oldest_draft(root: &Path, scan: &Scan) -> Option<OldestDraft> {
-    // § a432vkc9m.b@w4j41
+    // § a432vkc9m.b@yyxz9
     let drafts = crate::list::drafts(&scan.laws);
     let ages = crate::meta::draft_ages(root, &drafts)?;
     drafts
@@ -246,7 +246,7 @@ impl LawPins {
 }
 
 fn pin_stats(scan: &Scan, code: &[CodeFile], follow: &FollowIndex) -> PinStats {
-    // § a432vkc9m@d5tr6
+    // § a432vkc9m@94xna
     let alias: HashMap<&str, &str> = scan
         .laws
         .iter()
@@ -401,37 +401,26 @@ fn coverage(
     tests: &crate::policy::TestPaths,
     project: &crate::walk::Project,
 ) -> BTreeMap<(&'static str, bool), Coverage> {
-    // § a432vkc9m.a@6xm8d
+    // § a432vkc9m.a@jbvdd
     let mut zoned: HashMap<&Path, Vec<(usize, usize)>> = HashMap::new();
-    let mut read: HashMap<PathBuf, Vec<(usize, usize)>> = HashMap::new();
     for file in code {
         let markers = file.span_markers();
         for m in &markers {
             let punch = span::punch_of(&markers, m.line);
-            let prefix = file.prefix(m.start, m.end);
             let span = outside_holes(m.start, m.end, &punch);
-            zoned.entry(&file.rel).or_default().extend(&span);
-            let own = read.entry(file.rel.clone()).or_default();
-            own.extend(span);
-            for (start, end, holes) in &prefix {
-                own.extend(outside_holes(*start, *end, holes));
-            }
-            own.extend(follow.pin_import_bytes(&file.rel, m.start, m.end, &punch, &prefix));
-            for callee in follow.followed_callees(&file.rel, m.start, m.end, &punch, &prefix) {
-                read.entry(callee.path)
-                    .or_default()
-                    .push((callee.start, callee.end));
-            }
+            zoned.entry(&file.rel).or_default().extend(span);
         }
     }
+    let by_path: HashMap<&Path, &CodeFile> = code.iter().map(|f| (f.rel.as_path(), f)).collect();
+    let mut read = follow.all_reads(code.iter(), &|path| by_path.get(path).copied());
     let mut out: BTreeMap<(&'static str, bool), Coverage> = BTreeMap::new();
     for file in code {
         if project.is_note(&file.rel) || crate::harness::writes(&file.rel) {
             continue;
         }
         let zoned = union_stretches(zoned.remove(file.rel.as_path()).unwrap_or_default());
-        let read = union_stretches(read.remove(&file.rel).unwrap_or_default());
-        // § kwxna1ebv.c@5wz8y
+        let read = union_stretches(read.remove(file.rel.as_path()).unwrap_or_default());
+        // § kwxna1ebv.c@2zmte
         let in_tests = tests.holds(&file.rel);
         let test_rows = file.cfg_test_rows();
         let lang = file.lang.map_or("other", |lang| lang.id);
@@ -449,27 +438,6 @@ fn coverage(
             entry.read += usize::from(touches_line(&read, line));
         }
         // § end kwxna1ebv.c
-    }
-    out
-}
-
-/// The stretches of `start..end` outside `holes`.
-fn outside_holes(start: usize, end: usize, holes: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    let mut holes = holes.to_vec();
-    holes.sort();
-    let mut out = Vec::new();
-    let mut from = start;
-    for (hole_start, hole_end) in holes {
-        if hole_start > from {
-            out.push((from, hole_start.min(end)));
-        }
-        from = from.max(hole_end);
-        if from >= end {
-            break;
-        }
-    }
-    if from < end {
-        out.push((from, end));
     }
     out
 }
@@ -505,7 +473,7 @@ fn files_per_language(code: &[CodeFile]) -> BTreeMap<&'static str, usize> {
 
 /// The addresses `check` counts as resolved, read by the same evaluation of the graph.
 fn resolved_references(ws: &Workspace, project: &ProjectRef, scan: &Scan) -> Result<usize> {
-    // § a432vkc9m@rdfp5
+    // § a432vkc9m@4reyc
     let root = project.dir.as_path();
     let policy = ProjectPolicy::from_root(root).map_err(anyhow::Error::msg)?;
     let scans = ws.law_scans(&project.key)?;

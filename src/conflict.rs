@@ -53,19 +53,9 @@ pub fn blocks(lines: &[&str]) -> Vec<Block> {
 
 /// The paths, relative to the git root, that git holds unmerged.
 fn unmerged(root: &Path) -> Result<BTreeSet<PathBuf>> {
-    let out = crate::git::git(root)
-        .args(["diff", "--name-only", "--diff-filter=U"])
-        .output()?;
-    if !out.status.success() {
-        bail!(
-            "git diff --name-only --diff-filter=U: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(PathBuf::from)
-        .collect())
+    let changes = crate::git::changes(root, &["diff", "--diff-filter=U"])?;
+    let paths = changes.iter().map(|change| change.new.as_str());
+    Ok(paths.map(PathBuf::from).collect())
 }
 
 /// Each text file of a project of `ws` that is not external with a line opening a conflict
@@ -76,19 +66,12 @@ fn opening_files(ws: &Workspace) -> Result<Vec<PathBuf>> {
     if !crate::side::exists(ws.root.join(".git")) {
         return Ok(Vec::new());
     }
-    let out = crate::git::git(&ws.root)
-        .args(["grep", "--untracked", "-I", "-l", "-E", "^<<<<<<<( |$)"])
-        .output()?;
-    // `git grep` exits 1 when no line matches.
-    if !out.status.success() && !(out.status.code() == Some(1) && out.stdout.is_empty()) {
-        bail!(
-            "git grep for conflict blocks: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(|rel| ws.root.join(rel))
+    let args = ["--untracked", "-E", "^<<<<<<<( |$)"];
+    Ok(crate::git::grep(&ws.root, &args, None, ".")?
+        .iter()
+        .map(|rel| ws.root.join(rel.as_str()))
+        // Git searches every file as text, and one that is not text holds no conflict block.
+        .filter(|path| crate::side::read_to_string(path).is_ok())
         .filter(|path| {
             path.parent()
                 .and_then(|dir| ws.enclosing(dir))
@@ -99,22 +82,13 @@ fn opening_files(ws: &Workspace) -> Result<Vec<PathBuf>> {
 
 /// The operation a stopped rebase, cherry-pick or merge records in the git directory.
 fn operation(root: &Path) -> Result<Option<&'static str>> {
-    // § fcknw57x1.b@dhah5
+    // § fcknw57x1.b@p91ht
     for (head, name) in [
         ("REBASE_HEAD", "a rebase"),
         ("CHERRY_PICK_HEAD", "a cherry-pick"),
         ("MERGE_HEAD", "a merge"),
     ] {
-        let out = crate::git::git(root)
-            .args(["rev-parse", "--git-path", head])
-            .output()?;
-        if !out.status.success() {
-            bail!(
-                "git rev-parse --git-path {head}: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-        }
-        let path = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        let path = crate::git::run(root, &["rev-parse", "--git-path", head])?;
         if crate::side::is_file(root.join(path)) {
             return Ok(Some(name));
         }
@@ -126,9 +100,9 @@ fn operation(root: &Path) -> Result<Option<&'static str>> {
 /// holds a path unmerged or a file of a project of `ws` holds a conflict block. `texts` stands in
 /// for the files it names, by absolute path, as a dry run of `fix` would leave them.
 pub fn refuse(ws: &Workspace, texts: &BTreeMap<PathBuf, String>) -> Result<()> {
-    // § fcknw57x1@3fx6q
+    // § fcknw57x1@te6rk
     let git = crate::side::exists(ws.root.join(".git"));
-    // § fcknw57x1.a@9pb41
+    // § fcknw57x1.a@3cgas
     let mut found: BTreeMap<PathBuf, Option<usize>> = BTreeMap::new();
     let mut digest_only = false;
     if git {
@@ -268,7 +242,7 @@ fn resolve_text(text: &str) -> Option<(String, Vec<(usize, String)>)> {
     Some((joined, bare))
 }
 
-// § one fcknw57x1.c@kna3w, t01d8tt8q.h@p8ys4
+// § one fcknw57x1.c@hf7rc, t01d8tt8q.h@5pwv1
 /// Resolves, in each file of `projects`, every conflict block whose sides differ only in marker
 /// digests, writing it, or showing its diff in a dry run, and names each address it left bare
 /// for `accept`. The text of each file it resolved, by absolute path.
@@ -300,14 +274,19 @@ pub fn resolve_digests(
             }
             match dry_run {
                 true => crate::write::print_diff(rel, &text, &next),
-                false => std::fs::write(path, &next)?,
+                false => {
+                    let plan = crate::write::WritePlan {
+                        writes: vec![(rel.to_path_buf(), next.clone())],
+                    };
+                    crate::write::apply(&plan, &project.dir, false)?;
+                }
             }
             texts.insert(path.clone(), next);
         }
         if addrs.is_empty() {
             continue;
         }
-        // § z0xqn70bp.i@8z90k
+        // § z0xqn70bp.i@rdf66
         // Commands are spelled from the project the run stands in (g4vqb5q5m.v), another
         // project's addresses qualified with its path, which resolve alike from every directory.
         let here = std::env::current_dir()

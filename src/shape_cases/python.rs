@@ -627,3 +627,27 @@ fn formatter_output_stays() {
         2,
     );
 }
+
+#[test]
+fn a_module_name_keeps_its_text() {
+    let shape = |src: &str| {
+        let tree = parse(&PYTHON, src).expect("parse");
+        pin_shape(&PYTHON, src, &tree, (0, src.len()), &[], &|_| None)
+    };
+    let settings = |a: &str, b: &str| format!("{a} = True\n{b} = False\nif {b}:\n    go({a})\n");
+    assert_ne!(
+        shape(&settings("SECURE", "DEBUG")),
+        shape(&settings("DEBUG", "SECURE"))
+    );
+    // A comprehension is a function of its own, so nothing outside it reads its names.
+    let listed = |a: &str| format!("ALL = [{a}.id for {a} in rows]\n");
+    assert_eq!(shape(&listed("x")), shape(&listed("y")));
+    let object = |name: &str, first: u32| {
+        let src = format!("{name} = {{\n    'min': {first},\n    'max': 9,\n}}\n");
+        let tree = parse(&PYTHON, &src).expect("parse");
+        let at = src.find("'max'").expect("max");
+        pin_shape(&PYTHON, &src, &tree, (at, at + 8), &[], &|_| None)
+    };
+    assert_eq!(object("ADMIN", 1), object("GUEST", 1));
+    assert_ne!(object("ADMIN", 1), object("ADMIN", 2));
+}

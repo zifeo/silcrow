@@ -37,6 +37,17 @@ fn jsx_tag_rename_moves() {
     assert_ne!(pa.shape, pb.shape);
 }
 
+/// A lowercase tag names an element of the page, never the local of the same name.
+#[test]
+fn a_tag_that_bears_the_name_of_a_local_is_no_read_of_it() {
+    let f = |tag: &str, name: &str| {
+        let src = format!("export function f(p: P) {{ const {name} = p.text; return <{tag}>{{{name}}}</{tag}>; }}\n");
+        pair(&TSX, &src, 1).shape
+    };
+    assert_ne!(f("code", "code"), f("title", "title"));
+    assert_eq!(f("code", "code"), f("code", "text"));
+}
+
 #[test]
 fn local_rename_stays() {
     let a = "export function f(x: number) { return <span>{x}</span>; }\n";

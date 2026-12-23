@@ -49,7 +49,7 @@ pub fn resolve<'a>(
     here: Option<&'a ProjectRef>,
     raw: &str,
 ) -> Result<Address<'a>> {
-    // § n71fgy5xw.a@ybnnw
+    // § n71fgy5xw.a@ztezy
     let (project, local) = match raw.rsplit_once(':') {
         Some((key, local)) => match ws.get(key) {
             Some(project) => (project, local),
@@ -74,7 +74,7 @@ pub fn resolve<'a>(
         9 => crate::hash::normalise_id(id),
         _ => id.to_string(),
     };
-    // § one d0ta3jafx.a@vydw3, b73qzqyt9.b@fbvne
+    // § one d0ta3jafx.a@a76wx, b73qzqyt9.b@q5t38
     let id = kept_by(project, &id)?.unwrap_or(id);
     Ok(Address {
         project,

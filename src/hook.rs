@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::check;
+use crate::git;
 use crate::hash;
 use crate::log;
 use crate::parse;
@@ -11,7 +12,7 @@ use crate::workspace::Workspace;
 
 /// Hooks belong to the workspace: each event runs on every project that is not external.
 pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
-    // § anabq1wt3.b@9a848
+    // § anabq1wt3.b@n9dsg
     match event {
         "pre-commit" => pre_commit(ws),
         "post-merge" => post_merge(ws, args),
@@ -32,15 +33,13 @@ pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
 /// Checks a merge as the index holds it before git commits it: a failing merge into a shared
 /// branch is refused, and one into a branch that is not shared warned on, as `pre-commit` does.
 fn pre_merge_commit(ws: &Workspace) -> Result<()> {
-    // § kehczgymw.a@xd2ky
+    // § kehczgymw.a@7jdyx
     let index = IndexTree::export(&ws.root)?;
     let outcome = check_index(ws, &index);
     index.remove()?;
     // Git read the copy as the worktree of this index, so its stat data names the copy:
     // `git merge --abort` refuses a stale index.
-    crate::git::git(&ws.root)
-        .args(["update-index", "-q", "--refresh"])
-        .status()?;
+    git::output(&ws.root, &["update-index", "-q", "--refresh"])?;
     match outcome? {
         Outcome::Passed => Ok(()),
         Outcome::Refused => {
@@ -76,7 +75,7 @@ fn check_index(ws: &Workspace, index: &IndexTree) -> Result<Outcome> {
 /// holds that branch or it is the default branch, and refuses the push when one fails. Git
 /// writes one line per ref on stdin: local ref, local object, remote ref, remote object.
 fn pre_push(ws: &Workspace) -> Result<()> {
-    // § kehczgymw.b@dhjyz
+    // § kehczgymw.b@m0b6c
     let mut input = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
     let absent = |sha: &str| sha.bytes().all(|b| b == b'0');
@@ -150,7 +149,7 @@ fn commit_passes(ws: &Workspace, tree: &crate::side::Tree, rev: &str) -> Result<
 }
 
 fn pre_commit(ws: &Workspace) -> Result<()> {
-    // § gyhzk1qye.c@16xkj
+    // § gyhzk1qye.c@3vfpf
     let staged = staged_paths(&ws.root)?;
     let index = IndexTree::export(&ws.root)?;
     let outcome = fix_and_check_index(ws, &index, &staged);
@@ -188,7 +187,7 @@ enum Outcome {
 /// The outcome of a failed check: a warning on a branch that is not shared, else a refusal,
 /// with the tag its error lines print.
 fn failed(ws: &Workspace) -> Result<(Outcome, &'static str)> {
-    // § pga7yfvm9.e@hysrm
+    // § pga7yfvm9.e@q4ere
     let dirs: Vec<&Path> = ws.local().iter().map(|p| p.dir.as_path()).collect();
     Ok(match crate::published::unshared(&ws.root, &dirs)? {
         Some(branch) => (Outcome::Warned(branch), "WRN"),
@@ -199,7 +198,7 @@ fn failed(ws: &Workspace) -> Result<(Outcome, &'static str)> {
 /// Fixes the index copy, carries each rewrite into the index and the worktree, then checks
 /// the copy: the tree the commit records.
 fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Outcome> {
-    // § gyhzk1qye.d@z81er
+    // § gyhzk1qye.d@bydn0
     let copy = index_workspace(ws, &index.dir)?;
     let unstaged = unstaged_projects(ws, &copy);
     if !unstaged.is_empty() {
@@ -217,7 +216,7 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
             rewritten
         }
         Err(e) => {
-            // § pga7yfvm9.e@aed71
+            // § pga7yfvm9.e@6h4qp
             let (outcome, _) = failed(ws)?;
             let Outcome::Warned(_) = outcome else {
                 crate::out::release(&written);
@@ -232,7 +231,7 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
     };
     rewritten.sort();
     rewritten.dedup();
-    // § pga7yfvm9.b@cd5jg
+    // § pga7yfvm9.b@a1eer
     let partial: Vec<String> = rewritten
         .iter()
         .filter(|rel| differs_from_index(&ws.root, rel))
@@ -251,7 +250,7 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
     report.harness = staged_harness(ws, &copy)?;
     report.errors.extend(stray_markers(&copy)?);
     if !report.is_closed() {
-        // § pga7yfvm9.a@h2zsz
+        // § pga7yfvm9.a@jbf5j
         // A failed check writes nothing back: an id minted for a `+name` that a file left
         // out of the index also names would leave that file a pointer `fix` cannot resolve.
         let (outcome, _) = failed(ws)?;
@@ -287,7 +286,7 @@ fn staged_report(ws: &Workspace) -> Result<check::CheckReport> {
 /// rewrote, relative to the copy.
 fn fix_index(copy: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut rewritten = Vec::new();
-    // § gyhzk1qye.f@s0pkv
+    // § gyhzk1qye.f@cj1vx
     let projects: Vec<(&crate::workspace::ProjectRef, Option<Vec<PathBuf>>)> = copy
         .local()
         .into_iter()
@@ -301,10 +300,6 @@ fn fix_index(copy: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<
             (project, Some(mine))
         })
         .collect();
-    let mut fixed = |project: &crate::workspace::ProjectRef, paths: Option<Vec<PathBuf>>| {
-        let rel = project.dir.strip_prefix(&index.dir).unwrap_or(&project.dir);
-        rewritten.extend(paths.into_iter().flatten().map(|path| rel.join(path)));
-    };
     // Projects that rewrite no decision note read nothing another writes: they run beside
     // each other, and each prints in project order what it would have printed alone.
     match (projects.len() > 1).then(|| resolve::independent_plans(copy, &projects)) {
@@ -314,21 +309,18 @@ fn fix_index(copy: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<
                 |_| 1,
                 |((project, mine), plan)| {
                     let mine = mine.as_deref().unwrap_or_default();
-                    crate::out::held(|| resolve::resolve_planned(copy, project, mine, false, plan))
+                    crate::out::held(|| resolve::resolve_planned(copy, project, mine, plan))
                 },
             );
-            for ((project, _), (paths, written)) in projects.iter().zip(runs) {
+            for (paths, written) in runs {
                 crate::out::release(&written);
-                fixed(project, paths?);
+                rewritten.extend(paths?);
             }
         }
         _ => {
             for (project, mine) in &projects {
                 let mine = mine.as_deref().unwrap_or_default();
-                fixed(
-                    project,
-                    resolve::resolve_staged(copy, project, mine, false)?,
-                );
+                rewritten.extend(resolve::resolve_staged(copy, project, mine)?);
             }
         }
     }
@@ -379,7 +371,7 @@ fn validate_copy(ws: &Workspace, copy: &Workspace) -> Result<check::CheckReport>
 
 /// The `AGENTS.md` of each project of the worktree that the index does not hold as a project.
 fn unstaged_projects(ws: &Workspace, copy: &Workspace) -> Vec<String> {
-    // § pga7yfvm9.c@v15va
+    // § pga7yfvm9.c@3bdmg
     ws.local()
         .into_iter()
         .filter(|project| copy.get(&project.key).is_none_or(|staged| staged.external))
@@ -394,7 +386,7 @@ fn unstaged_projects(ws: &Workspace, copy: &Workspace) -> Vec<String> {
 /// The versioned harness of the index that differs from what this binary writes, each named by
 /// its path in the workspace: unstaged when the worktree holds it as this binary writes it.
 fn staged_harness(ws: &Workspace, copy: &Workspace) -> Result<Vec<String>> {
-    // § gyhzk1qye.d@dhmaq
+    // § gyhzk1qye.d@f7ddp
     let versioned =
         |root: &Path, projects: Vec<&crate::workspace::ProjectRef>| -> Result<Vec<PathBuf>> {
             let mut out = Vec::new();
@@ -435,7 +427,7 @@ fn staged_harness(ws: &Workspace, copy: &Workspace) -> Result<Vec<String>> {
 /// Each marker or end in a file outside every project, which no project checks. A workspace
 /// with no project has Silcrow installed nowhere, so it has none.
 pub fn stray_markers(ws: &Workspace) -> Result<Vec<String>> {
-    // § r4dndth75.e@0zma5
+    // § r4dndth75.e@m64gd
     let mut out = Vec::new();
     if ws.projects.is_empty() {
         return Ok(out);
@@ -467,11 +459,7 @@ pub fn stray_markers(ws: &Workspace) -> Result<Vec<String>> {
 
 /// Whether the worktree holds `rel` with content the index does not: a partially staged file.
 fn differs_from_index(root: &Path, rel: &Path) -> bool {
-    !crate::git::git(root)
-        .args(["diff", "--quiet", "--"])
-        .arg(rel)
-        .status()
-        .is_ok_and(|status| status.success())
+    !git::ok(root, &["diff", "--quiet", "--", &rel.to_string_lossy()])
 }
 
 /// The index, or the tree of a commit, written out beside the repository and read through the
@@ -483,11 +471,11 @@ struct IndexTree {
 
 impl IndexTree {
     fn export(root: &Path) -> Result<Self> {
-        let git_dir = git_line(root, &["rev-parse", "--absolute-git-dir"])?;
+        let git_dir = git::run(root, &["rev-parse", "--absolute-git-dir"])?;
         let dir = PathBuf::from(&git_dir).join("silcrow-index");
         write_index(root, &dir, true)?;
         crate::walk::forget();
-        // § faq86xmas.f@hgjg9
+        // § faq86xmas.f@e0qxv
         if std::env::var_os("SILCROW_CACHE_VERIFY").is_some() {
             let full = PathBuf::from(&git_dir).join("silcrow-index-full");
             write_index(root, &full, false)?;
@@ -507,7 +495,7 @@ impl IndexTree {
 
     /// The tree `rev` commits, written out as the index is.
     fn commit(root: &Path, rev: &str) -> Result<Self> {
-        let git_dir = git_line(root, &["rev-parse", "--absolute-git-dir"])?;
+        let git_dir = git::run(root, &["rev-parse", "--absolute-git-dir"])?;
         let dir = PathBuf::from(&git_dir)
             .join(format!("silcrow-commit-{}", crate::published::short(rev)));
         if crate::side::exists(&dir) {
@@ -532,36 +520,19 @@ fn write_index(root: &Path, dir: &Path, from_worktree: bool) -> Result<()> {
         remove_tree(dir)?;
     }
     std::fs::create_dir_all(dir)?;
-    let mut checkout = crate::git::git(root);
-    checkout
-        .args(["checkout-index", "--force"])
-        .arg(format!("--prefix={}/", dir.display()));
+    let prefix = format!("--prefix={}/", dir.display());
     let rest = match from_worktree {
         true => cloned_from_worktree(root, dir),
         false => None,
     };
-    let ok = match rest {
-        Some(rest) if rest.is_empty() => true,
+    match rest {
+        Some(rest) if rest.is_empty() => Ok(()),
         Some(rest) => {
-            checkout
-                .args(["-z", "--stdin"])
-                .stdin(std::process::Stdio::piped());
-            let mut child = checkout.spawn()?;
-            let mut stdin = child.stdin.take().expect("piped stdin");
-            let paths: Vec<u8> = rest.iter().flat_map(|p| p.bytes().chain([0])).collect();
-            std::io::Write::write_all(&mut stdin, &paths)?;
-            drop(stdin);
-            child.wait()?.success()
+            let args = ["checkout-index", "--force", &prefix, "-z", "--stdin"];
+            git::feed(root, &args, (rest.join("\0") + "\0").as_bytes())
         }
-        None => checkout.arg("--all").status()?.success(),
-    };
-    if !ok {
-        bail!(
-            "git checkout-index could not write the index to {}",
-            dir.display()
-        );
+        None => git::run(root, &["checkout-index", "--force", &prefix, "--all"]).map(drop),
     }
-    Ok(())
 }
 
 /// Removes the tree at `dir`, its files on every core, then its directories, deepest first.
@@ -615,32 +586,26 @@ fn tree_of(dir: &Path) -> Result<std::collections::BTreeMap<PathBuf, (Vec<u8>, b
 /// when the index cannot be read this way, which a full export then covers: a conflict, a
 /// sparse checkout, or a repository whose objects are not named by SHA-1.
 fn cloned_from_worktree(root: &Path, dir: &Path) -> Option<Vec<String>> {
-    // § pga7yfvm9@2bpbj
-    let format = git_line(root, &["rev-parse", "--show-object-format"]).ok()?;
-    let sparse = git_line(root, &["config", "--bool", "core.sparseCheckout"]).ok();
+    // § pga7yfvm9@1pra2
+    let format = git::run(root, &["rev-parse", "--show-object-format"]).ok()?;
+    let sparse = git::run(root, &["config", "--bool", "core.sparseCheckout"]).ok();
     if format != "sha1" || sparse.as_deref() == Some("true") {
         return None;
     }
-    let out = crate::git::git(root)
-        .args(["ls-files", "--stage", "-z"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?;
-    let mut entries = Vec::new();
-    for record in out.stdout.split(|&b| b == 0).filter(|r| !r.is_empty()) {
-        let record = std::str::from_utf8(record).ok()?;
-        let (meta, path) = record.split_once('\t')?;
-        let mut fields = meta.split(' ');
-        let (mode, blob, stage) = (fields.next()?, fields.next()?, fields.next()?);
-        if stage != "0" {
-            return None;
-        }
-        entries.push((mode.to_string(), blob.to_string(), path.to_string()));
+    let entries = git::staged(root).ok()?;
+    // A name that is not UTF-8 reads with a replacement character, and only git can write it.
+    let unread = |path: &git::TopPath| path.as_str().contains('\u{fffd}');
+    if entries
+        .iter()
+        .any(|([_, _, stage], path)| stage != "0" || unread(path))
+    {
+        return None;
     }
-    let copied = crate::par::map_many(entries, |(mode, blob, path)| {
+    let copied = crate::par::map_many(entries, |([mode, blob, _], path)| {
+        let path = path.as_str();
         let same = matches!(mode.as_str(), "100644" | "100755")
-            && copy_if_staged(&root.join(&path), &dir.join(&path), &blob, mode == "100755");
-        (!same).then_some(path)
+            && copy_if_staged(&root.join(path), &dir.join(path), &blob, mode == "100755");
+        (!same).then(|| path.to_string())
     });
     Some(copied.into_iter().flatten().collect())
 }
@@ -677,41 +642,15 @@ fn runs(_: &std::fs::Metadata) -> bool {
     false
 }
 
-fn git_line(root: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::git::git(root).args(args).output()?;
-    if !out.status.success() {
-        bail!(
-            "git {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
 fn staged_paths(root: &Path) -> Result<Vec<PathBuf>> {
-    let out = crate::git::git(root)
-        .args(["diff", "--cached", "--name-only"])
-        .output()?;
-    if !out.status.success() {
-        return Ok(Vec::new());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        .collect())
+    let staged = git::changes(root, &["diff", "--cached"])?;
+    let paths = staged.iter().map(|change| change.new.as_str());
+    Ok(paths.map(PathBuf::from).collect())
 }
 
 fn restage(root: &Path, paths: &[PathBuf]) -> Result<()> {
     for rel in paths {
-        let Some(path) = rel.to_str() else {
-            continue;
-        };
-        let status = crate::git::git(root).args(["add", "--", path]).status()?;
-        if !status.success() {
-            bail!("git add failed for {}", rel.display());
-        }
+        git::run(root, &["add", "--", &rel.to_string_lossy()])?;
     }
     Ok(())
 }
@@ -724,19 +663,17 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
         true => {
             let report = tree_report(ws, IndexTree::export(&ws.root)?)?;
             // As in `pre_merge_commit`: the export left the index's stat data naming the copy.
-            crate::git::git(&ws.root)
-                .args(["update-index", "-q", "--refresh"])
-                .status()?;
+            git::output(&ws.root, &["update-index", "-q", "--refresh"])?;
             report
         }
         false => commit_report(ws, "HEAD")?,
     };
-    // § dveb6b5vj@hj9mg
+    // § dveb6b5vj@azbwy
     let merge_report = crate::merge::parent_conflicts(ws)?;
     report.errors.extend(merge_report.errors);
     report.warnings.extend(merge_report.warnings);
     // § end dveb6b5vj
-    // § gyhzk1qye.e@yyqw1
+    // § gyhzk1qye.e@sahqz
     if !check::print_report(&report, false, None, false, &check::Owned::Off) {
         crate::cache::flush();
         std::process::exit(1);
@@ -746,7 +683,7 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@4a098
+    // § rwvvdms6f@kpyzt
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
@@ -759,7 +696,7 @@ fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
         report.errors.extend(genealogy_errors);
         report.warnings.extend(genealogy_warnings);
     }
-    // § gyhzk1qye.e@503dy
+    // § gyhzk1qye.e@m59ke
     if !check::print_report(&report, false, None, false, &check::Owned::Off) {
         crate::cache::flush();
         std::process::exit(1);
@@ -775,7 +712,7 @@ fn rewritten_commit(
     kind: Option<&str>,
     stdin: &mut dyn std::io::BufRead,
 ) -> Result<Option<String>> {
-    // § rwvvdms6f@q6rq3
+    // § rwvvdms6f@5034y
     if kind == Some("amend") {
         let mut line = String::new();
         stdin.read_line(&mut line)?;
@@ -784,13 +721,7 @@ fn rewritten_commit(
         };
         return Ok(Some(old.to_string()));
     }
-    let out = crate::git::git(root)
-        .args(["rev-parse", "--verify", "-q", "ORIG_HEAD"])
-        .output()?;
-    Ok(out
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()))
+    Ok(git::run(root, &["rev-parse", "--verify", "-q", "ORIG_HEAD"]).ok())
 }
 
 const GENEALOGY_CAP: usize = 50;
@@ -824,30 +755,15 @@ fn verify_rewrite_genealogy(
 }
 
 fn rewrite_changed_paths(root: &Path, before: &str) -> Result<BTreeSet<PathBuf>> {
-    let out = crate::git::git(root)
-        .args(["diff", "--relative", "--name-only", "-z", before, "HEAD"])
-        .output()?;
-    if !out.status.success() {
-        return Ok(BTreeSet::new());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .split_terminator('\0')
-        .map(PathBuf::from)
-        .collect())
+    let here = crate::published::locate(root, "HEAD")?.here;
+    let changes = git::changes(root, &["diff", before, "HEAD"]).unwrap_or_default();
+    let paths = changes.iter().filter_map(|change| change.new.under(&here));
+    Ok(paths.collect())
 }
 
 fn pre_rewrite_law_ids(root: &Path, before: &str) -> Result<BTreeSet<String>> {
-    if !crate::git::git(root)
-        .args([
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("{before}^{{commit}}"),
-        ])
-        .output()?
-        .status
-        .success()
-    {
+    let commit = format!("{before}^{{commit}}");
+    if !git::ok(root, &["rev-parse", "--verify", "--quiet", &commit]) {
         return Ok(BTreeSet::new());
     }
     // The historical note reader locates the project at that commit and walks blobs by id.
@@ -901,14 +817,14 @@ pub fn script(root: &Path, event: &str) -> String {
 /// is the index tree a hook writes inside the git directory. A linked worktree's `.git` is a
 /// file, and its hooks are those of the common git directory.
 pub fn hooks_dir(root: &Path) -> Result<Option<PathBuf>> {
-    // § gyhzk1qye.a@5a8fe
+    // § gyhzk1qye.a@8y1hm
     let dot_git = root.join(".git");
     if !crate::side::exists(&dot_git) {
         return Ok(None);
     }
     if crate::side::is_file(&dot_git) {
         let link = crate::side::read_to_string(&dot_git)?;
-        // § gyhzk1qye.b@063w3
+        // § gyhzk1qye.b@vh7k3
         let Some(git_dir) = link.trim().strip_prefix("gitdir: ") else {
             bail!(
                 "{} is a file that names no `gitdir:`, so its hooks cannot be found",
@@ -919,18 +835,15 @@ pub fn hooks_dir(root: &Path) -> Result<Option<PathBuf>> {
         if root.starts_with(git_dir) {
             return Ok(None);
         }
-        let path = PathBuf::from(git_line(root, &["rev-parse", "--git-path", "hooks"])?);
+        let path = PathBuf::from(git::run(root, &["rev-parse", "--git-path", "hooks"])?);
         return Ok(Some(if path.is_absolute() {
             path
         } else {
             root.join(path)
         }));
     }
-    let out = crate::git::git(root)
-        .args(["config", "--get", "core.hooksPath"])
-        .output()?;
-    let configured = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !out.status.success() || configured.is_empty() {
+    let configured = git::run(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
+    if configured.is_empty() {
         return Ok(Some(dot_git.join("hooks")));
     }
     let path = PathBuf::from(configured);
@@ -954,7 +867,7 @@ const RETIRED: [&str; 1] = ["commit-msg"];
 
 /// Each hook of a retired event whose script an older release of Silcrow wrote.
 fn retired_ours(dir: &Path) -> Vec<PathBuf> {
-    // § nvvzsjhp1.f@8p9x2
+    // § nvvzsjhp1.f@wjacm
     RETIRED
         .iter()
         .map(|event| dir.join(event))
@@ -979,16 +892,13 @@ pub fn is_retired(path: &Path) -> bool {
 /// a `hook.*` git config entry, or a file of the hooks directory that a hook manager wrote and
 /// that is not the copy of the git template. Silcrow then writes no hook of its own.
 pub fn hook_manager(root: &Path) -> Result<Option<String>> {
-    // § nvvzsjhp1.e@r78tq
-    let path = git_line(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
+    // § nvvzsjhp1.e@y4hgw
+    let path = git::run(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
     if !path.is_empty() {
         return Ok(Some(format!("`core.hooksPath` ({path})")));
     }
-    let out = crate::git::git(root)
-        .args(["config", "--name-only", "--get-regexp", r"^hook\."])
-        .output()?;
-    let entry = String::from_utf8_lossy(&out.stdout);
-    if let Some(name) = entry.lines().next() {
+    let entry = git::run(root, &["config", "--get-regexp", r"^hook\."]).unwrap_or_default();
+    if let Some(name) = entry.split_whitespace().next() {
         return Ok(Some(format!("the git config entry `{name}`")));
     }
     let Some(dir) = hooks_dir(root)? else {
@@ -1071,7 +981,7 @@ fn executable(path: &Path) -> bool {
 }
 
 fn hook_state(root: &Path, path: &Path, event: &str) -> HookState {
-    // § nvvzsjhp1.b@hps6k
+    // § nvvzsjhp1.b@k6afv
     match crate::side::read(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => HookState::Write(None),
         Ok(bytes) => match String::from_utf8(bytes) {
@@ -1126,7 +1036,7 @@ pub fn installed(root: &Path) -> Result<Vec<PathBuf>> {
 /// template `git init` made, which a person may delete. The file of a hook manager names that
 /// manager through `hook_manager`.
 pub fn foreign_origin(root: &Path, path: &Path) -> Option<String> {
-    // § nvvzsjhp1.c@p76x0
+    // § nvvzsjhp1.c@w57ej
     let template = template_copy(root, path)?;
     Some(format!(
         "it is the copy of `{}` that `git init` made from your git template, not a hook of this repository: delete it and run `silcrow install` again to write Silcrow's, or add the line to keep both",
@@ -1146,7 +1056,7 @@ fn template_copy(root: &Path, path: &Path) -> Option<PathBuf> {
 fn template_dir(root: &Path) -> Option<PathBuf> {
     let dir = match std::env::var("GIT_TEMPLATE_DIR") {
         Ok(dir) if !dir.is_empty() => dir,
-        _ => git_line(root, &["config", "--get", "init.templateDir"])
+        _ => git::run(root, &["config", "--get", "init.templateDir"])
             .ok()
             .filter(|dir| !dir.is_empty())?,
     };
@@ -1158,7 +1068,7 @@ fn template_dir(root: &Path) -> Option<PathBuf> {
 
 /// Fails on each hook another tool wrote, naming the line to add to it.
 fn refuse_foreign(root: &Path) -> Result<()> {
-    // § nvvzsjhp1.b@11dfw
+    // § nvvzsjhp1.b@w54j1
     let foreign: Vec<String> = drift(root)?
         .into_iter()
         .filter_map(|(path, line)| {
@@ -1181,11 +1091,11 @@ fn refuse_foreign(root: &Path) -> Result<()> {
 /// The main checkout of the repository when `root` is a linked worktree, whose git directory is
 /// not the common one every worktree shares.
 pub fn main_checkout(root: &Path) -> Result<Option<PathBuf>> {
-    // § nvvzsjhp1.d@xkkx3
+    // § nvvzsjhp1.d@865te
     if !crate::side::is_file(root.join(".git")) {
         return Ok(None);
     }
-    let dirs = git_line(
+    let dirs = git::run(
         root,
         &[
             "rev-parse",
@@ -1203,7 +1113,7 @@ pub fn main_checkout(root: &Path) -> Result<Option<PathBuf>> {
     if own.trim() == common.trim() {
         return Ok(None);
     }
-    let list = git_line(root, &["worktree", "list", "--porcelain"])?;
+    let list = git::run(root, &["worktree", "list", "--porcelain"])?;
     let Some(main) = list
         .lines()
         .next()
@@ -1233,7 +1143,7 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
         return Ok(());
     }
     // § end nvvzsjhp1.d
-    // § nvvzsjhp1.f@nza4s
+    // § nvvzsjhp1.f@3kb7y
     for path in retired_ours(&dir) {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
         eprintln!(
@@ -1244,7 +1154,7 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
         crate::write::remove(&[rel], root, dry_run)?;
     }
     // § end nvvzsjhp1.f
-    // § nvvzsjhp1.e@s7nde
+    // § nvvzsjhp1.e@0qqwj
     if let Some(manager) = hook_manager(root)? {
         let lines: Vec<String> = EVENTS
             .iter()
@@ -1266,7 +1176,7 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
     }
     // § end nvvzsjhp1.e
     for event in EVENTS {
-        // § nvvzsjhp1.a@x22ws
+        // § nvvzsjhp1.a@bp1nd
         let path = dir.join(event);
         let HookState::Write(old) = hook_state(root, &path, event) else {
             continue;
@@ -1292,7 +1202,7 @@ pub fn install(root: &Path, dry_run: bool) -> Result<()> {
 
 /// The Silcrow repository: a workspace whose root `Cargo.toml` names the package `silcrow`.
 pub fn is_silcrow_repo(root: &Path) -> bool {
-    // § vz45j4qce.a@nw8aw
+    // § vz45j4qce.a@ae7qf
     crate::side::read_to_string(root.join("Cargo.toml"))
         .is_ok_and(|t| t.lines().any(|line| line.trim() == "name = \"silcrow\""))
 }

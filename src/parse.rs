@@ -70,8 +70,8 @@ static MENTION_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn scan_root(root: &Path) -> Result<Scan> {
-    // § q3ckz9sm8@kvf0x
-    // § v28tpyq3p.a@fac8x
+    // § q3ckz9sm8@w8b2c
+    // § v28tpyq3p.a@cf54h
     let mut notes = Vec::new();
     for path in walk::decision_files(root)? {
         let text = crate::side::read_to_string(&path)
@@ -91,7 +91,7 @@ pub fn scan_root(root: &Path) -> Result<Scan> {
     for found in crate::par::map(code, |_| 1, |path| file_markers(root, &path, false)) {
         scan.pointers.extend(found?.pointers);
     }
-    // § xs2e8kj86.f@fxmvy
+    // § xs2e8kj86.f@3n1jc
     let docs = walk::doc_files(root)?;
     scan.doc_files = docs
         .iter()
@@ -621,17 +621,17 @@ fn infer_law(
     section_end: usize,
     errors: &mut Vec<FormError>,
 ) -> Result<Law, FormError> {
-    // § sh08cg85f.a@4ft7f
+    // § sh08cg85f.a@4yfm8
     let raw = lines[carry_idx];
     let loc_err = || Location {
         path: path.to_path_buf(),
         line: carry_idx + 1,
     };
-    let (carry_text, _parent_indent, _) = carrying_block(raw).ok_or_else(|| FormError {
+    let carry_text = carrying_block(raw).ok_or_else(|| FormError {
         loc: loc_err(),
         message: "§ has no determinable carrying block".to_string(),
     })?;
-    // § wqhsnrn8a.g@4jtkv
+    // § wqhsnrn8a.g@7mfby
     if letter_token(raw).is_some() {
         errors.push(FormError {
             loc: loc_err(),
@@ -657,7 +657,7 @@ fn infer_law(
     for j in carry_idx + 1..section_end {
         let raw = lines[j];
         if fence[j] {
-            // § wqhsnrn8a.e@evj6z
+            // § wqhsnrn8a.e@htxdc
             acc.attach(&owner, j, raw);
             prev_blank = false;
             continue;
@@ -684,13 +684,13 @@ fn infer_law(
             let rows_letter = *table_rows_letter.get_or_insert(matches!(owner, Owner::Head));
             let lettered = if rows_letter { table_letter(raw) } else { None };
             prev_blank = false;
-            // § one pxb8k3rpp.a@hk5w1
+            // § one pxb8k3rpp.a@qxq88
             if rows_letter && provisional_letter(raw.trim_start().trim_start_matches('|')) {
-                // § fxas3vhge.e@cjbtk
+                // § fxas3vhge.e@1mg7m
                 errors.push(err_at(j, unlettered(id)));
             }
             let Some((letter, rest)) = lettered else {
-                // § wqhsnrn8a.f@8epjg
+                // § wqhsnrn8a.f@91fmx
                 if rows_letter
                     && matches!(owner, Owner::Head)
                     && !provisional_letter(raw.trim_start().trim_start_matches('|'))
@@ -701,7 +701,7 @@ fn infer_law(
                 continue;
             };
             if let Some(parent) = parent_letter(&letter).filter(|p| !seen.contains(*p)) {
-                // § wqhsnrn8a.b@c955z
+                // § wqhsnrn8a.b@v8r4t
                 errors.push(err_at(
                     j,
                     format!(
@@ -712,7 +712,7 @@ fn infer_law(
                 continue;
             }
             if !seen.insert(letter.clone()) {
-                // § wqhsnrn8a.c@5ptjn
+                // § wqhsnrn8a.c@ze9ec
                 errors.push(err_at(
                     j,
                     format!("duplicate clause letter ({letter}) for § {id}"),
@@ -734,7 +734,7 @@ fn infer_law(
         if let Some((letter, rest)) = letter_token(raw) {
             prev_blank = false;
             if let Some(parent) = parent_letter(&letter) {
-                // § wqhsnrn8a.b@0cn3z
+                // § wqhsnrn8a.b@xm2f4
                 if !seen.contains(parent) {
                     errors.push(err_at(
                         j,
@@ -745,7 +745,7 @@ fn infer_law(
                 }
             }
             if !seen.insert(letter.clone()) {
-                // § wqhsnrn8a.c@ewrhg
+                // § wqhsnrn8a.c@035j0
                 errors.push(err_at(
                     j,
                     format!("duplicate clause letter ({letter}) for § {id}"),
@@ -758,16 +758,16 @@ fn infer_law(
             clauses.push(new_clause(path, j, letter, rest, raw));
             continue;
         }
-        // § one pxb8k3rpp.a@hf1ks
+        // § one pxb8k3rpp.a@j8hcw
         if split_indent(raw)
             .1
             .strip_prefix("- ")
             .is_some_and(provisional_letter)
         {
-            // § fxas3vhge.e@f8zma
+            // § fxas3vhge.e@030nr
             errors.push(err_at(j, unlettered(id)));
         }
-        // § wqhsnrn8a.d@ed5mg
+        // § wqhsnrn8a.d@ggnaj
         if let Some(letter) = stray_letter(raw) {
             errors.push(err_at(
                 j,
@@ -775,7 +775,7 @@ fn infer_law(
             ));
         }
         // § end wqhsnrn8a.d
-        // § wqhsnrn8a.a@vzjff
+        // § wqhsnrn8a.a@k1h8q
         let continues = !prev_blank || split_indent(raw).0 >= 2;
         prev_blank = false;
         if !continues {
@@ -800,8 +800,21 @@ fn infer_law(
         al.body = body.join("\n");
         al.end = end + 1;
     }
+    // § zrj8yeg6g.e@nq8j3
+    let heads = std::iter::once((carry_idx, None));
+    let lettered = clauses.iter().map(|c| (c.loc.line - 1, c.letter.as_ref()));
+    for (j, letter) in heads.chain(lettered) {
+        if struck_in_part(lines[j]) {
+            let address = letter.map_or(id.to_string(), |letter| format!("{id}.{letter}"));
+            errors.push(err_at(
+                j,
+                format!("§ {address} is struck in part, and a strike retires the whole of it: put all its text between tildes and write the wording that stays as a successor"),
+            ));
+        }
+    }
+    // § end zrj8yeg6g.e
     let mut law_name = strip_letter_token(&carry_text);
-    // § one fxas3vhge@0fktj
+    // § one fxas3vhge@4myxx
     if let Some(name) = id.strip_prefix('+') {
         let head =
             Regex::new(&format!(r"^§\s*\+{}\s*", regex::escape(name))).expect("head name regex");
@@ -871,9 +884,8 @@ impl Attached {
 }
 
 fn new_clause(path: &Path, j: usize, letter: String, rest: &str, raw: &str) -> Clause {
-    // § pxb8k3rpp.d@k3ns7
+    // § pxb8k3rpp.d@d6mgq
     Clause {
-        stable_id: None,
         letter: Some(letter),
         text: clean_body(rest),
         body: String::new(),
@@ -929,21 +941,20 @@ fn strip_letter_token(s: &str) -> String {
     LETTER_RE.replace(s, "").trim_start().to_string()
 }
 
-fn carrying_block(raw: &str) -> Option<(String, usize, bool)> {
-    // § q3ckz9sm8.d@8z29m
-    // § q3ckz9sm8.c@3vs7e
+fn carrying_block(raw: &str) -> Option<String> {
+    // § q3ckz9sm8.d@cpaf4
+    // § q3ckz9sm8.c@h8jgv
     if parse_heading(raw).is_some() || parse_bullet(raw).is_some() {
         return None;
     }
     // § end q3ckz9sm8.c
-    // § q3ckz9sm8.b@35cmq
+    // § q3ckz9sm8.b@3trgh
     if !line_opens_with_sign(raw) {
         return None;
     }
     // § end q3ckz9sm8.b
-    let (indent, body) = split_indent(raw);
-    let text = clean_body(body);
-    has_carrying_text(&text).then_some((text, indent, false))
+    let text = clean_body(split_indent(raw).1);
+    has_carrying_text(&text).then_some(text)
 }
 
 fn line_opens_with_sign(line: &str) -> bool {
@@ -1631,6 +1642,38 @@ fn is_struck(s: &str) -> bool {
     mask_inline_code(s).contains("~~")
 }
 
+/// `text` without the tildes of its strikes, a pair inside inline code kept.
+pub fn without_strike(text: &str) -> String {
+    let line = |line: &str| {
+        let mut out = line.to_string();
+        let masked = mask_inline_code(line);
+        for (at, tildes) in masked.rmatch_indices("~~") {
+            out.replace_range(at..at + tildes.len(), "");
+        }
+        out
+    };
+    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the head, item or row `line` strikes some of its words and leaves others.
+fn struck_in_part(line: &str) -> bool {
+    if !is_struck(line) {
+        return false;
+    }
+    let head = demark_head(line);
+    let text = letter_token(line)
+        .or_else(|| table_letter(line))
+        .map_or(head.as_str(), |(_, rest)| rest);
+    STRIKE_RE
+        .replace_all(&mask_inline_code(text), "")
+        .chars()
+        .any(char::is_alphanumeric)
+}
+
+/// A strike of a line, one that does not close running to its end.
+static STRIKE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"~~.*?(?:~~|$)").expect("strike regex"));
+
 fn collapse_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -1697,15 +1740,20 @@ pub(crate) fn is_reference_only(line: &str) -> bool {
 }
 
 pub(crate) fn display_path(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
+    crate::walk::slashed(path.strip_prefix(root).unwrap_or(path))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_strike_comes_off_and_a_quoted_tilde_pair_stays() {
+        assert_eq!(
+            without_strike("~~Write `~~x~~` here.~~\n~~and there~~"),
+            "Write `~~x~~` here.\nand there"
+        );
+    }
 
     #[test]
     fn a_strike_pair_inside_a_code_span_is_text() {
@@ -2035,13 +2083,9 @@ mod tests {
         );
         assert_eq!(scan.pointers.len(), 1);
         assert_eq!(scan.pointers[0].kind, PointerKind::Implements);
-        match &scan.pointers[0].target {
-            Target::Stable { id, letter } => {
-                assert_eq!(id, "abcdefgh1");
-                assert!(letter.is_none());
-            }
-            _ => panic!("expected stable target"),
-        }
+        let Target::Stable { id, letter } = &scan.pointers[0].target;
+        assert_eq!(id, "abcdefgh1");
+        assert!(letter.is_none());
     }
 
     #[test]
@@ -2049,13 +2093,9 @@ mod tests {
         let mut scan = Scan::default();
         extract_markers(Path::new("src/foo.rs"), "// § abcdefgh1.a\n", &mut scan);
         assert_eq!(scan.pointers.len(), 1);
-        match &scan.pointers[0].target {
-            Target::Stable { id, letter } => {
-                assert_eq!(id, "abcdefgh1");
-                assert_eq!(letter.as_deref(), Some("a"));
-            }
-            _ => panic!("expected stable target"),
-        }
+        let Target::Stable { id, letter } = &scan.pointers[0].target;
+        assert_eq!(id, "abcdefgh1");
+        assert_eq!(letter.as_deref(), Some("a"));
     }
 
     #[test]
@@ -2086,13 +2126,9 @@ mod tests {
         );
         assert_eq!(scan.pointers.len(), 1);
         assert_eq!(scan.pointers[0].kind, PointerKind::Implements);
-        match &scan.pointers[0].target {
-            Target::Stable { id, letter } => {
-                assert_eq!(id, "abcdefgh1");
-                assert!(letter.is_none());
-            }
-            _ => panic!("expected stable target"),
-        }
+        let Target::Stable { id, letter } = &scan.pointers[0].target;
+        assert_eq!(id, "abcdefgh1");
+        assert!(letter.is_none());
     }
 
     #[test]

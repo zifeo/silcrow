@@ -42,4 +42,6 @@ A team that stops using Silcrow keeps its decision notes, because the problems, 
 
 - (s) The clauses each remaining law keeps, active or a draft, are lettered (a), (b), (c) in the order its note writes them, and each letter of its own the law's text names as `(x)` is written as the letter its clause now holds.
 
+- (t) A mention `§ <id>` or `§ <id>.<letter>` that names a law, struck or not, is a cite whose text is its id.
+
 Asked by the owner on 2026-11-15: an `eject` that removes Silcrow from code and docs; struck laws kept as prose, approved by the owner on 2026-12-03. Asked by the owner on 2026-12-04: `eject` takes off the draft mark of a clause as it does of a head, so (l) replaces (c). Decided by the owner on 2026-12-06: `eject` reads no skill file an older release wrote, since very few projects installed one, so (g) gave way to (m). Decided by the owner on 2026-12-07, after an `eject` left ids that pointed nowhere and letters with gaps: `eject` deletes struck laws and struck clauses, letters what remains in order, and deletes each cite that is only an id, in notes and in code comments alike, so (b) gave way to (n), (e) to (o), (p) and (q), and (k) to (r) and (s).

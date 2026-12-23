@@ -75,8 +75,6 @@ pub fn mint_clause(
     span_lang::encode_digest(&format!("{stream}\n§{clause}"))
 }
 
-/// Whether the span from `start_line` to before `end_line` holds nothing but comments and
-/// whitespace. Nested spans count: their statements are written inside it.
 /// Whether the lines `start_line..end_line` hold nothing once comments and the spans `nested` in
 /// them are cut out, each to a hole token.
 pub fn is_empty(
@@ -85,7 +83,7 @@ pub fn is_empty(
     (start_line, end_line): (usize, usize),
     nested: &[(usize, usize)],
 ) -> bool {
-    // § rr512n5e2.d@fx7bd
+    // § rr512n5e2.d@qtat8
     // silcrow:follow
     prepare(ext, source, start_line, end_line, nested).is_empty()
 }
@@ -97,7 +95,7 @@ fn prepare(
     end_line: usize,
     punch: &[(usize, usize)],
 ) -> String {
-    // § k6rfj5k37.e@qg2q4
+    // § k6rfj5k37.e@4tvvk
     let mut kept = String::new();
     let mut holes = vec![false; punch.len()];
     for (idx, line) in source.lines().enumerate() {
@@ -153,24 +151,21 @@ enum Comment {
     DashDash,
     /// `<!-- -->`.
     Html,
-    /// A Lua long comment, `--[[ ]]` or `--[==[ ]==]`.
-    LuaLong,
 }
 
 /// The comments the fallback strips for a file extension. An extension the table does not
 /// name strips nothing: a wrapper its language does not use may be code there, as `#define`
 /// in C, `n--` in Go or `//` in Nix, its merge operator.
 fn comment_syntax(ext: &str) -> &'static [Comment] {
-    // § k6rfj5k37.e@s7w5q
+    // § k6rfj5k37.e@5j8q7
     use Comment::*;
     match ext {
         "go" | "java" | "kt" | "kts" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
-        | "cs" | "swift" | "scala" | "sc" | "dart" | "groovy" | "gradle" | "proto" | "sol"
-        | "php" | "m" | "mm" | "v" | "sv" | "json5" => &[Line, Block],
-        "rb" | "pl" | "pm" | "r" | "toml" | "cmake" | "ex" | "exs" | "jl" | "ps1" | "psm1"
-        | "tcl" | "awk" | "zsh" | "fish" | "ksh" | "mk" | "nim" | "cr" | "coffee" => &[Hash],
+        | "cs" | "swift" | "scala" | "sc" | "dart" | "groovy" | "gradle" | "sol" | "php" | "m"
+        | "mm" | "v" | "sv" | "json5" => &[Line, Block],
+        "rb" | "pl" | "pm" | "r" | "cmake" | "ex" | "exs" | "jl" | "ps1" | "psm1" | "tcl"
+        | "awk" | "zsh" | "fish" | "ksh" | "mk" | "nim" | "cr" | "coffee" => &[Hash],
         "nix" => &[Hash, Block],
-        "lua" => &[LuaLong, DashDash],
         "sql" | "hs" | "elm" | "ada" | "adb" | "ads" | "vhd" | "vhdl" => &[DashDash],
         "xml" | "svg" | "xhtml" | "xsl" | "xslt" | "plist" => &[Html],
         _ => &[],
@@ -187,13 +182,9 @@ enum Literal {
     TripleSingle,
     /// `""" """` with no escapes: a backslash is a byte.
     RawTripleDouble,
-    /// `''' '''` with no escapes, a TOML multi-line literal string.
-    RawTripleSingle,
     /// A C# verbatim string, `@"..."`, `$@"..."` or `@$"..."`, in which `""` is a quote and a
     /// backslash is a byte.
     CsVerbatim,
-    /// A Lua long string, `[[ ]]` or `[==[ ]==]`.
-    LuaLong,
     /// A C++ raw string, `R"delim( )delim"`, with an optional `u8`, `u`, `U` or `L` prefix.
     CppRaw,
     /// A Nix indented string, `'' ''`, in which `'''`, `''$` and `''\` escape.
@@ -201,15 +192,13 @@ enum Literal {
 }
 
 fn literal_syntax(ext: &str) -> &'static [Literal] {
-    // § k6rfj5k37.e@cm4xg
+    // § k6rfj5k37.e@ymy3c
     use Literal::*;
     match ext {
         "groovy" | "gradle" | "dart" | "ex" | "exs" | "coffee" => &[TripleDouble, TripleSingle],
-        "toml" => &[TripleDouble, RawTripleSingle],
         "java" | "swift" | "jl" | "elm" => &[TripleDouble],
         "kt" | "kts" | "scala" | "sc" | "nim" => &[RawTripleDouble],
         "cs" => &[RawTripleDouble, CsVerbatim],
-        "lua" => &[LuaLong],
         "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "h" => &[CppRaw],
         "nix" => &[NixIndented],
         _ => &[],
@@ -290,7 +279,7 @@ fn pieces(ext: &str, input: &str) -> Vec<(Piece, usize, usize)> {
     let mut i = 0;
     while i < input.len() {
         let rest = &input[i..];
-        // § k6rfj5k37.e@csast
+        // § k6rfj5k37.e@g4020
         // A line that reads as a comment in most languages keeps its apostrophes out of any
         // string where the table names no comment, though it stays code.
         let comment_like = syntax.is_empty()
@@ -308,16 +297,6 @@ fn pieces(ext: &str, input: &str) -> Vec<(Piece, usize, usize)> {
         // § end k6rfj5k37.e
         if let Some(len) = literal_len(literal, input, i) {
             push(Piece::Literal, i, i + len);
-            i += len;
-            continue;
-        }
-        let lua_long = syntax.contains(&Comment::LuaLong)
-            && rest.starts_with("--")
-            && after_space(i)
-            && long_bracket(&rest[2..]).is_some();
-        if lua_long {
-            let len = 2 + long_bracket_len(&rest[2..]);
-            push(Piece::Comment, i, i + len);
             i += len;
             continue;
         }
@@ -373,9 +352,7 @@ fn literal_len(syntax: &[Literal], input: &str, at: usize) -> Option<usize> {
         Literal::TripleDouble => triple_len(rest, b'"', true),
         Literal::TripleSingle => triple_len(rest, b'\'', true),
         Literal::RawTripleDouble => triple_len(rest, b'"', false),
-        Literal::RawTripleSingle => triple_len(rest, b'\'', false),
         Literal::CsVerbatim => cs_verbatim_len(rest),
-        Literal::LuaLong => long_bracket(rest).map(|_| long_bracket_len(rest)),
         Literal::CppRaw => cpp_raw_len(input, at),
         Literal::NixIndented => rest.starts_with("''").then(|| nix_indented_len(rest)),
     })
@@ -422,26 +399,6 @@ fn cs_verbatim_len(rest: &str) -> Option<usize> {
         i += 1;
     }
     Some(rest.len())
-}
-
-/// The level of the Lua long bracket that opens `rest`, `[[` being 0 and `[==[` 2.
-fn long_bracket(rest: &str) -> Option<usize> {
-    let level = rest
-        .strip_prefix('[')?
-        .bytes()
-        .take_while(|&b| b == b'=')
-        .count();
-    (rest.as_bytes().get(1 + level) == Some(&b'[')).then_some(level)
-}
-
-/// Bytes of the Lua long bracket that opens `rest`, up to its close of the same level.
-fn long_bracket_len(rest: &str) -> usize {
-    let level = long_bracket(rest).unwrap_or(0);
-    let close = format!("]{}]", "=".repeat(level));
-    let open = level + 2;
-    rest[open..]
-        .find(&close)
-        .map_or(rest.len(), |rel| open + rel + close.len())
 }
 
 /// Bytes of the C++ raw string that opens at `at`, its prefix included: `R"` after nothing
@@ -500,13 +457,12 @@ struct Quotes {
 /// string rules: a quote whose meaning depends on where it stands, as in YAML or XML, a dialect
 /// that decides what a backslash does, as in SQL, or an extension several languages share.
 fn quote_rules(ext: &str) -> Option<Quotes> {
-    // § k6rfj5k37.e@txpc9
+    // § k6rfj5k37.e@7wbhz
     let (lines, raw): (&[char], &[char]) = match ext {
         "go" | "java" | "kt" | "kts" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
-        | "cs" | "swift" | "scala" | "sc" | "dart" | "groovy" | "gradle" | "proto" | "sol"
-        | "mm" | "sv" | "awk" | "nim" | "hs" | "elm" | "ada" | "adb" | "ads" | "vhd" | "vhdl"
-        | "lua" | "mk" | "json5" => (&[], &[]),
-        "toml" => (&[], &['\'']),
+        | "cs" | "swift" | "scala" | "sc" | "dart" | "groovy" | "gradle" | "sol" | "mm" | "sv"
+        | "awk" | "nim" | "hs" | "elm" | "ada" | "adb" | "ads" | "vhd" | "vhdl" | "mk"
+        | "json5" => (&[], &[]),
         "rb" | "pl" | "pm" | "r" | "php" | "ex" | "exs" | "fish" | "coffee" => (&['"', '\''], &[]),
         "zsh" | "ksh" => (&['"', '\''], &['\'']),
         "jl" | "cr" | "nix" | "cmake" => (&['"'], &[]),
@@ -541,25 +497,6 @@ fn quoted_len(ext: &str, rest: &str, quote: char) -> usize {
     rest.len()
 }
 
-/// The 1-based lines of `text` that open like a marker inside a string literal of a language
-/// whose string rules the fallback does not know: neither a marker nor a value can be read
-/// there, so `check` fails them.
-pub fn undecided_lines(ext: &str, text: &str) -> Vec<usize> {
-    // § xs2e8kj86.g@z09ec
-    if quote_rules(ext).is_some() || !text.contains('§') {
-        return Vec::new();
-    }
-    literal_lines(ext, text)
-        .into_iter()
-        .zip(text.lines())
-        .enumerate()
-        .filter(|(_, (literal, line))| {
-            *literal && crate::marker::opens_like_a_marker(line.trim_start())
-        })
-        .map(|(idx, _)| idx + 1)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,7 +509,6 @@ mod tests {
     fn an_apostrophe_in_a_line_comment_opens_no_string() {
         let text = "// Staff can't read drafts.\npermit (principal, action, resource)\n// § abcdefgh1\nwhen { resource.owner == \"it's\" };\n";
         assert_eq!(literal_lines("xyz", text), vec![false; 4]);
-        assert!(undecided_lines("xyz", text).is_empty());
     }
 
     #[test]
@@ -580,7 +516,6 @@ mod tests {
         let text =
             "{\n  // Staff can't edit.\n  a: 'it\\'s', /* b */\n  // § abcdefgh1\n  c: \"d\",\n}\n";
         assert_eq!(literal_lines("json5", text), vec![false; 6]);
-        assert!(undecided_lines("json5", text).is_empty());
         assert_eq!(
             token_in("json5", text),
             token_in("json5", &text.replace("Staff can't edit.", "Other."))
@@ -656,21 +591,17 @@ mod tests {
 
     #[test]
     fn a_multi_line_string_is_a_literal() {
-        let toml = |q: &str, word: &str| format!("s = {q}\n# {word}\n{q}\n");
+        let ex = |q: &str, word: &str| format!("s = {q}\n# {word}\n{q}\n");
         for q in ["\"\"\"", "'''"] {
             assert_ne!(
-                token_in("toml", &toml(q, "allow")),
-                token_in("toml", &toml(q, "deny"))
+                token_in("ex", &ex(q, "allow")),
+                token_in("ex", &ex(q, "deny"))
             );
             assert_eq!(
-                literal_lines("toml", &toml(q, "§ abcdefgh1")),
+                literal_lines("ex", &ex(q, "§ abcdefgh1")),
                 [false, true, true]
             );
         }
-        assert_eq!(
-            token_in("toml", "p = '''C:\\''' # one\nq = 'C:\\' # one\n"),
-            token_in("toml", "p = '''C:\\''' # two\nq = 'C:\\' # two\n")
-        );
         let rb = |word: &str| format!("s = \"a\n# {word}\nb\" # note\n");
         assert_ne!(token_in("rb", &rb("allow")), token_in("rb", &rb("deny")));
         assert_eq!(
@@ -682,16 +613,6 @@ mod tests {
             literal_lines("go", "s := \"a\n// § abcdefgh1\n"),
             [false, false]
         );
-    }
-
-    #[test]
-    fn a_marker_where_the_string_rules_are_unknown_is_undecided() {
-        let open = "a = 'x\n# § abcdefgh1\n'\n";
-        assert_eq!(literal_lines("conf", open), [false, true, true]);
-        assert_eq!(undecided_lines("conf", open), [2]);
-        assert_eq!(undecided_lines("tcl", open), [2]);
-        assert!(undecided_lines("rb", open).is_empty());
-        assert!(undecided_lines("conf", "a = 'x'\n# § abcdefgh1\n").is_empty());
     }
 
     #[test]
@@ -813,18 +734,6 @@ mod tests {
         assert_ne!(
             token_in("kt", "val u = \"\"\"\nhttps://pay.example.com/v1\n\"\"\"\n"),
             token_in("kt", "val u = \"\"\"\nhttps://pay.example.com/v2\n\"\"\"\n")
-        );
-        assert_ne!(
-            token_in("lua", "local s = [[\n-- allow\n]]\n"),
-            token_in("lua", "local s = [[\n-- deny\n]]\n")
-        );
-        assert_ne!(
-            token_in("lua", "local s = [==[\n]] -- allow\n]==]\n"),
-            token_in("lua", "local s = [==[\n]] -- deny\n]==]\n")
-        );
-        assert_eq!(
-            token_in("lua", "--[[ one\ntwo ]]\nx = 1\n"),
-            token_in("lua", "x = 1\n")
         );
         assert_ne!(
             token_in("cpp", "auto s = R\"x(\n// allow\n)x\";\n"),

@@ -793,3 +793,35 @@ fn redundant_rust_parentheses_stay() {
         moves(&RUST, &body(one), &body(other), 1);
     }
 }
+
+/// The grammar reads the tokens of a macro, a field name among them, as plain names.
+#[test]
+fn a_name_a_macro_may_read_keeps_its_text() {
+    let f = |name: &str, call: &str| {
+        let call = call.replace("NAME", name);
+        format!("fn f(a: u32) {{\n    let {name} = a;\n    {call}\n}}\n")
+    };
+    for call in [
+        "go(vec![Rule { NAME, ..Rule::default() }]);",
+        "go(vec![Rule { NAME: 1, other: 2 }]);",
+        "info!(NAME, \"paid\");",
+        "go(json!({ \"a\": NAME }));",
+        "go(vec![Rule {\n        // seconds\n        NAME,\n        ..Rule::default()\n    }]);",
+        "go(vec![Rule { a: 1, NAME /* seconds */ }]);",
+        "assert!(a.NAME <= 1);",
+        "println!(\"{}\", a.NAME());",
+        "println!(\"{}\", NAME::limit());",
+    ] {
+        moves(&RUST, &f("max_age", call), &f("min_age", call), 1);
+    }
+    for call in [
+        "println!(\"{}\", NAME);",
+        "assert!(NAME > 1);",
+        "go(vec![NAME, 2]);",
+        "go(vec![Rule { age: NAME.0 }]);",
+        "assert!(a.max_age <= NAME);",
+        "go(vec![NAME(1)]);",
+    ] {
+        stays(&RUST, &f("max_age", call), &f("min_age", call), 1);
+    }
+}

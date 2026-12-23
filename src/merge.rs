@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -14,13 +14,13 @@ pub struct MergeReport {
 }
 
 pub fn parent_conflicts(ws: &Workspace) -> Result<MergeReport> {
-    // § dveb6b5vj@pqsrb
+    // § dveb6b5vj@66n6z
     let root = ws.root.as_path();
-    let parents = head_parents(root)?;
+    let parents = head_parents(root);
     if parents.len() < 2 {
         return Ok(MergeReport::default());
     }
-    let base = git_stdout(root, &["merge-base", &parents[0], &parents[1]])?;
+    let base = crate::git::run(root, &["merge-base", &parents[0], &parents[1]])?;
     if base.is_empty() {
         return Ok(MergeReport::default());
     }
@@ -39,7 +39,7 @@ pub fn parent_conflicts(ws: &Workspace) -> Result<MergeReport> {
 
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
-    // § dveb6b5vj.a@0jzt2
+    // § dveb6b5vj.a@p5n29
     let left_laws = changed_law_ids(ws, &base, &parents[0], &left_changed)?;
     let right_laws = changed_law_ids(ws, &base, &parents[1], &right_changed)?;
     let left_markers = changed_marker_ids(ws, &base, &parents[0], &left_changed)?;
@@ -52,9 +52,9 @@ pub fn parent_conflicts(ws: &Workspace) -> Result<MergeReport> {
     }
     // § end dveb6b5vj.a
     for rel in touched {
-        let merged = scan_at_rev(root, "HEAD", &rel);
-        let left = scan_at_rev(root, &parents[0], &rel);
-        let right = scan_at_rev(root, &parents[1], &rel);
+        let merged = scan_at_rev(root, "HEAD", &rel)?;
+        let left = scan_at_rev(root, &parents[0], &rel)?;
+        let right = scan_at_rev(root, &parents[1], &rel)?;
         let mut ids = BTreeSet::new();
         for scan in [&merged, &left, &right] {
             for law in &scan.laws {
@@ -115,84 +115,68 @@ impl LawSnapshot {
     }
 }
 
-/// Law keys `<projectpath>:<id>`, the project being the one whose note changed.
+/// The keys the two sides hold otherwise.
+fn moved_keys<V: PartialEq>([before, after]: &[BTreeMap<String, V>; 2]) -> BTreeSet<String> {
+    let keys = before.keys().chain(after.keys());
+    keys.filter(|key| before.get(*key) != after.get(*key))
+        .cloned()
+        .collect()
+}
+
+/// Law keys `<projectpath>:<id>`, the project being the one whose note changed. Each side is
+/// read over all its changed notes, so a law moved whole to another note did not change.
 fn changed_law_ids(
     ws: &Workspace,
     base: &str,
     rev: &str,
     changed: &BTreeSet<PathBuf>,
 ) -> Result<BTreeSet<String>> {
-    // § dveb6b5vj.a@wvhhm
-    let root = ws.root.as_path();
-    let mut ids = BTreeSet::new();
+    // § dveb6b5vj.a@gvqgk
+    let mut sides: [BTreeMap<String, LawSnapshot>; 2] = Default::default();
     for rel in changed {
         if !is_decision(ws, base, rel)? && !is_decision(ws, rev, rel)? {
             continue;
         }
-        let keyed = |at: &str| -> Result<BTreeMap<String, LawSnapshot>> {
+        for (side, at) in sides.iter_mut().zip([base, rev]) {
             let project = project_at(ws, at, rel)?;
-            Ok(law_map(&scan_at_rev(root, at, rel))
-                .into_iter()
-                .map(|(id, law)| (format!("{project}:{id}"), law))
-                .collect())
-        };
-        let before = keyed(base)?;
-        let after = keyed(rev)?;
-        let mut keys: BTreeSet<_> = before.keys().cloned().collect();
-        keys.extend(after.keys().cloned());
-        for key in keys {
-            if before.get(&key) != after.get(&key) {
-                ids.insert(key);
-            }
+            let laws = law_map(&scan_at_rev(&ws.root, at, rel)?).into_iter();
+            side.extend(laws.map(|(id, law)| (format!("{project}:{id}"), law)));
         }
     }
-    Ok(ids)
+    Ok(moved_keys(&sides))
 }
 
 /// Marker keys `<projectpath>:<id>`: the qualifier, or else the project the marker sits in.
+/// Each side is read over all its changed files, so a renamed file changed no marker.
 fn changed_marker_ids(
     ws: &Workspace,
     base: &str,
     rev: &str,
     changed: &BTreeSet<PathBuf>,
 ) -> Result<BTreeSet<String>> {
-    // § dveb6b5vj.a@7er73
-    let root = ws.root.as_path();
-    let mut ids = BTreeSet::new();
+    // § dveb6b5vj.a@d7yaq
+    let mut sides: [BTreeMap<String, Vec<String>>; 2] = Default::default();
     for rel in changed {
         if is_decision(ws, base, rel)? || is_decision(ws, rev, rel)? {
             continue;
         }
-        let before = marker_marks_at(root, base, rel, &project_at(ws, base, rel)?);
-        let after = marker_marks_at(root, rev, rel, &project_at(ws, rev, rel)?);
-        let mut keys: BTreeSet<_> = before.keys().cloned().collect();
-        keys.extend(after.keys().cloned());
-        for id in keys {
-            if before.get(&id) != after.get(&id) {
-                ids.insert(id);
+        for (side, at) in sides.iter_mut().zip([base, rev]) {
+            let text = text_at(&ws.root, at, rel)?;
+            for (key, marks) in marker_marks_in_text(rel, &text, &project_at(ws, at, rel)?) {
+                let held = side.entry(key).or_default();
+                held.extend(marks);
+                held.sort();
             }
         }
     }
-    Ok(ids)
-}
-
-fn marker_marks_at(
-    root: &Path,
-    rev: &str,
-    rel: &Path,
-    project: &str,
-) -> BTreeMap<String, Vec<String>> {
-    let Some(text) = git_show(root, rev, rel) else {
-        return BTreeMap::new();
-    };
-    marker_marks_in_text(rel, &text, project)
+    Ok(moved_keys(&sides))
 }
 
 /// Each marker of `text` by its project and id: its address and digest, and the first line of
 /// code under it. Each marker counts, so a second marker of one address, or a marker moved to
 /// other code, changes the marks even when it carries no pin.
 fn marker_marks_in_text(rel: &Path, text: &str, project: &str) -> BTreeMap<String, Vec<String>> {
-    // § dveb6b5vj@m7gc7
+    // § dveb6b5vj@f9833
     let lines: Vec<&str> = text.lines().collect();
     let rows = crate::span::marker_rows(rel, text, None);
     let marked: BTreeSet<usize> = rows.iter().map(|row| row.idx).collect();
@@ -250,22 +234,19 @@ fn law_map(scan: &Scan) -> BTreeMap<String, LawSnapshot> {
 /// The key of the project `rev` holds a workspace-relative path in: the deepest nested project
 /// that revision holds above it, or the root.
 fn project_at(ws: &Workspace, rev: &str, rel: &Path) -> Result<String> {
-    // § f46qcnawn.g@4kjgn
+    // § f46qcnawn.g@9b923
     Ok(crate::published::projects_at(&ws.root, rev)?
         .into_iter()
         .filter(|dir| rel.starts_with(dir))
         .max_by_key(|dir| dir.components().count())
-        .map_or_else(
-            || ".".to_string(),
-            |dir| dir.to_string_lossy().replace('\\', "/"),
-        ))
+        .map_or_else(|| ".".to_string(), |dir| crate::walk::slashed(&dir)))
     // § end f46qcnawn.g
 }
 
 /// Whether `rel`, relative to the workspace root, is a decision note at `rev`, under the block
 /// and the nested projects `rev` holds.
 fn is_decision(ws: &Workspace, rev: &str, rel: &Path) -> Result<bool> {
-    // § f46qcnawn.g@zn6gj
+    // § f46qcnawn.g@g9q8e
     let key = project_at(ws, rev, rel)?;
     let (dir, inner) = match key.as_str() {
         "." => (ws.root.clone(), rel),
@@ -275,62 +256,30 @@ fn is_decision(ws: &Workspace, rev: &str, rel: &Path) -> Result<bool> {
     Ok(at.owns(inner) && at.is_note(inner))
 }
 
-fn scan_at_rev(root: &Path, rev: &str, rel: &Path) -> Scan {
-    let Some(text) = git_show(root, rev, rel) else {
-        return Scan::default();
-    };
-    parse::scan_text(rel, &text)
+/// The text `rev` holds at `rel`, empty when it holds none there.
+fn text_at(root: &Path, rev: &str, rel: &Path) -> Result<String> {
+    let read = crate::published::blobs_at(root, rev, &[rel.to_path_buf()])?.pop();
+    Ok(read.flatten().unwrap_or_default())
 }
 
+fn scan_at_rev(root: &Path, rev: &str, rel: &Path) -> Result<Scan> {
+    Ok(parse::scan_text(rel, &text_at(root, rev, rel)?))
+}
+
+/// The paths `base` and `rev` hold otherwise, a renamed file under both of its names.
 fn files_changed(root: &Path, base: &str, rev: &str) -> Result<BTreeSet<PathBuf>> {
-    let out = git_stdout(root, &["diff", "--name-only", &format!("{base}..{rev}")])?;
-    Ok(out
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        .collect())
+    let changes = crate::git::changes(root, &["diff", "--no-renames", base, rev])?;
+    let paths = changes.iter().map(|change| change.new.as_str());
+    Ok(paths.map(PathBuf::from).collect())
 }
 
-fn head_parents(root: &Path) -> Result<Vec<String>> {
-    let out = crate::git::git(root)
-        .args(["rev-parse", "HEAD^@"])
-        .output()
-        .context("git rev-parse HEAD^@")?;
-    if !out.status.success() {
-        return Ok(Vec::new());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .map(str::to_string)
-        .collect())
+fn head_parents(root: &Path) -> Vec<String> {
+    let parents = crate::git::run(root, &["rev-parse", "HEAD^@"]).unwrap_or_default();
+    parents.lines().map(str::to_string).collect()
 }
 
 fn short_rev(rev: &str) -> &str {
     rev.get(..7).unwrap_or(rev)
-}
-
-fn git_show(root: &Path, rev: &str, rel: &Path) -> Option<String> {
-    let spec = format!("{}:{}", rev, rel.to_string_lossy());
-    let out = crate::git::git(root).args(["show", &spec]).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
-}
-
-fn git_stdout(root: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::git::git(root)
-        .args(args)
-        .output()
-        .with_context(|| format!("git {}", args.join(" ")))?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 #[cfg(test)]
@@ -359,7 +308,6 @@ mod tests {
                     body: String::new(),
                     header: String::new(),
                     end: 1,
-                    stable_id: None,
                     letter: Some((*letter).into()),
                     text: (*text).into(),
                     struck: false,

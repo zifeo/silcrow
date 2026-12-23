@@ -384,6 +384,13 @@ pub fn show_signature(_: &Facts, _: &Repo, p: &Repo) -> Option<(Ctx, Ctx)> {
     config(p, "log.showSignature", "true")
 }
 
+/// The attributes git reads from the worktree, in a file git ignores so it is no change itself.
+pub fn attributes(_: &Facts, _: &Repo, p: &Repo) -> Option<(Ctx, Ctx)> {
+    p.append(".git/info/exclude", ".gitattributes\n");
+    p.write(".gitattributes", "*.rs -diff\n*.md diff=oracle\n");
+    config(p, "diff.oracle.textconv", "/usr/bin/false")
+}
+
 pub fn hooks_path(_: &Facts, _: &Repo, p: &Repo) -> Option<(Ctx, Ctx)> {
     config(p, "core.hooksPath", ".husky")
 }

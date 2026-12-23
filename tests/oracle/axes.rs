@@ -293,6 +293,17 @@ pub const AXES: &[Axis] = &[
         hidden: &[Tree, Point, Revs, Index],
         deltas: &[("skills under HOME", delta::home_skills)],
     },
+    // § one g4vqb5q5m.y@a521v
+    Axis {
+        row: 50,
+        address: "g4vqb5q5m.y",
+        input: "the attributes that steer how git prints a file",
+        hidden: &[Tree, Point, Revs, Index],
+        deltas: &[(
+            "code that git calls binary and notes it prints through a program",
+            delta::attributes,
+        )],
+    },
 ];
 
 /// A world built twice, once as written and once under a renaming the model hides: the outputs
@@ -305,26 +316,40 @@ pub struct Sigma {
 }
 
 pub const SIGMAS: &[Sigma] = &[
-    // § one g4vqb5q5m.s@tf542
+    // § one g4vqb5q5m.s@mssf2
     Sigma {
         row: 19,
         address: "g4vqb5q5m.s",
         name: "the one project nested under a root project of no law",
         run: relations::sigma_nest,
     },
-    // § one d0ta3jafx.m@30km7
+    // § one d0ta3jafx.m@fkppm
     Sigma {
         row: 35,
         address: "d0ta3jafx.m",
         name: "notes and code renamed with spaces and non-ASCII letters",
         run: relations::sigma_spaces,
     },
-    // § one d0ta3jafx.p@y6tsd
+    // § one d0ta3jafx.p@ev6c5
     Sigma {
         row: 38,
         address: "d0ta3jafx.p",
         name: "every text file in CRLF",
         run: relations::sigma_crlf,
+    },
+    // § one g4vqb5q5m.x@j044d
+    Sigma {
+        row: 49,
+        address: "g4vqb5q5m.x",
+        name: "notes and code renamed with a quote, which git prints escaped",
+        run: relations::sigma_quoted,
+    },
+    // § one g4vqb5q5m.z@d9btb
+    Sigma {
+        row: 51,
+        address: "g4vqb5q5m.z",
+        name: "the nested project moved in the commit that names another default branch",
+        run: relations::sigma_moved,
     },
 ];
 

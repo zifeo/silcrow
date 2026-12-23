@@ -37,7 +37,7 @@ impl Plan {
 }
 
 pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()> {
-    // § qeka6zh48.i@9aqxz
+    // § qeka6zh48.i@z6rna
     refuse_dangling(ws, projects)?;
     let laws = law_ids(ws)?;
     let mut plan = Plan::default();
@@ -73,7 +73,7 @@ pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()
     Ok(())
 }
 
-// § one qeka6zh48.h@tycyx, zrsmexfjm.i@p8f4r
+// § one qeka6zh48.h@mvqcg, zrsmexfjm.i@pzh3p
 /// A project left in place must not point into a project that is ejected.
 fn refuse_dangling(ws: &Workspace, projects: &[&ProjectRef]) -> Result<()> {
     let ejected: BTreeSet<&str> = projects
@@ -183,7 +183,7 @@ fn plan_workspace(ws: &Workspace, projects: &[&ProjectRef], plan: &mut Plan) -> 
     Ok(())
 }
 
-// § one qeka6zh48.n@hy582, tavfa9ps9.o@xsdny
+// § one qeka6zh48.n@ahvme, tavfa9ps9.o@m5jjj
 fn strip_marks(rel: &Path, text: &str) -> String {
     // A follow mark holds no `§`, so the lines that open in a string are read from the
     // literals themselves, not from `span::unmarked_lines`.
@@ -257,7 +257,8 @@ fn demark_note(rel: &Path, text: &str, laws: &BTreeSet<String>) -> String {
     }
     let fence = parse::fenced(text);
     let mut out: Vec<String> = Vec::new();
-    for (idx, line) in text.lines().enumerate() {
+    let lines: Vec<&str> = text.lines().collect();
+    for (idx, line) in lines.iter().copied().enumerate() {
         let n = idx + 1;
         if cut.lines.contains(&n) {
             if cut.starts.contains(&n) {
@@ -269,7 +270,7 @@ fn demark_note(rel: &Path, text: &str, laws: &BTreeSet<String>) -> String {
             out.push(line.to_string());
             continue;
         }
-        // § one qeka6zh48.l@v738n, sh08cg85f.q@yjsbn
+        // § one qeka6zh48.l@s5wzv, sh08cg85f.q@3qa2x
         let mut line = if heads.contains(&n) {
             parse::demark_head(line)
         } else if drafts.contains(&n) {
@@ -283,7 +284,7 @@ fn demark_note(rel: &Path, text: &str, laws: &BTreeSet<String>) -> String {
         if let Some(letter) = letters.get(&n) {
             line = parse::reletter(&line, letter);
         }
-        prose_line(&line, laws, &mut out);
+        prose_line(&line, lines.get(idx + 1).copied(), laws, &mut out);
     }
     let mut joined = out.join("\n");
     if text.ends_with('\n') && !joined.is_empty() {
@@ -325,8 +326,9 @@ fn nth_letter(n: usize) -> String {
 }
 
 /// A line of Markdown prose pushed to `out` with its cites taken out, or dropped with the blank
-/// line above it when nothing is left of it.
-fn prose_line(line: &str, laws: &BTreeSet<String>, out: &mut Vec<String>) {
+/// line above it when nothing is left of it. A list item whose text goes on in `after`, the line
+/// below, keeps its bullet.
+fn prose_line(line: &str, after: Option<&str>, laws: &BTreeSet<String>, out: &mut Vec<String>) {
     let next = match definition(line, laws) {
         Some(Definition::Gone) => String::new(),
         Some(Definition::Kept(next)) => next,
@@ -336,11 +338,19 @@ fn prose_line(line: &str, laws: &BTreeSet<String>, out: &mut Vec<String>) {
         out.push(next);
     } else if let Some(prev) = out.last_mut().filter(|prev| is_tail(prev, &next)) {
         prev.push_str(next.trim());
-    } else if !next.chars().any(char::is_alphanumeric) {
+    } else if !next.chars().any(char::is_alphanumeric)
+        && !(ITEM_RE.is_match(&next) && after.is_some_and(|after| is_deeper(after, line)))
+    {
         pop_blank(out);
     } else {
         out.push(next.trim_end().to_string());
     }
+}
+
+/// Whether `line` holds text and is indented more than `item`.
+fn is_deeper(line: &str, item: &str) -> bool {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    !line.trim().is_empty() && indent(line) > indent(item)
 }
 
 /// Whether `rest`, what a cite at the head of a wrapped line left of it, is punctuation that
@@ -355,10 +365,11 @@ fn uncite_file(rel: &Path, text: &str, laws: &BTreeSet<String>) -> String {
     if marker::is_markdown(rel) {
         let fence = parse::fenced(text);
         let mut out = Vec::new();
-        for (idx, line) in text.lines().enumerate() {
+        let lines: Vec<&str> = text.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
             match fence[idx] {
                 true => out.push(line.to_string()),
-                false => prose_line(line, laws, &mut out),
+                false => prose_line(line, lines.get(idx + 1).copied(), laws, &mut out),
             }
         }
         let mut joined = out.join("\n");
@@ -460,10 +471,13 @@ static FRAGMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^{ID}(?:\.[a-z]+)?(?:@{DIGEST})?$")).expect("law fragment regex")
 });
 
-/// A shortcut reference whose text is an id, `[<id>]` or ``[`<id>`]``.
+/// A shortcut reference whose text is an id, `[<id>]` or ``[`<id>`]``, or a mention, `§ <id>`,
+/// struck or not.
+// § one qeka6zh48.t@42jhe
 static REFERENCE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    let address = format!(r"(?:{PROJECTPATH}:)?({ID})\b(?:\.[a-z]+\b)?");
     Regex::new(&format!(
-        r"\[`?(?:§\s*)?(?:{PROJECTPATH}:)?({ID})(?:\.[a-z]+)?`?\]"
+        r"\[`?(?:§\s*)?{address}`?\]|~~§\s*{address}~~|§\s*{address}"
     ))
     .expect("reference regex")
 });
@@ -512,11 +526,16 @@ struct Cite {
     keeps: Option<String>,
 }
 
+/// A Markdown list item, quoted or not, up to its text, which a task box may open.
+static ITEM_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[\s>]*(?:[-*+]|\d+[.)])(?:\s+\[[ xX]\])?\s*$").expect("list item regex")
+});
+
 const JOINERS: [&str; 3] = [", and ", ", ", " and "];
 
-// § one qeka6zh48.o@dwvdm, qeka6zh48.p@4vxar, qeka6zh48.q@0tg6s
-/// A line with each cite whose text is an id taken out, with its parentheses when they hold
-/// nothing else and the joiner to its neighbour, and each other cite as its text and its link
+// § one qeka6zh48.o@3d62r, qeka6zh48.p@tk1an, qeka6zh48.q@ea7ns
+/// A line with each cite whose text is an id taken out, with its parentheses or bold marks when
+/// they hold nothing else and the joiner to its neighbour, and each other cite as its text and its link
 /// without the fragment that names a law.
 fn uncite(line: &str, laws: &BTreeSet<String>) -> String {
     let mut cites: Vec<Cite> = Vec::new();
@@ -534,12 +553,13 @@ fn uncite(line: &str, laws: &BTreeSet<String>) -> String {
     let masked = parse::mask_inline_code(line);
     for caps in REFERENCE_RE.captures_iter(line) {
         let range = caps.get(0).expect("whole match").range();
-        let after = &line[range.end..];
-        if masked.as_bytes()[range.start] != b'['
-            || masked.as_bytes()[range.end - 1] != b']'
-            || after.starts_with(['(', '['])
-            || line[..range.start].ends_with(']')
-            || !laws.contains(&caps[1])
+        let id = caps.iter().skip(1).flatten().next().expect("an id");
+        let linked = line[range.clone()].starts_with('[')
+            && (line[range.end..].starts_with(['(', '[']) || line[..range.start].ends_with(']'));
+        if !masked.is_char_boundary(range.start)
+            || !masked[range.start..].starts_with(['[', '~', '§'])
+            || linked
+            || !laws.contains(id.as_str())
             || cites
                 .iter()
                 .any(|c| c.range.start < range.end && range.start < c.range.end)
@@ -566,6 +586,7 @@ fn uncite(line: &str, laws: &BTreeSet<String>) -> String {
         }
     }
     let mut out = line.to_string();
+    let mut taken = line.len();
     for group in groups.iter().rev() {
         let (mut start, mut end) = (group[0].range.start, group[group.len() - 1].range.end);
         let mut joined = String::new();
@@ -578,16 +599,24 @@ fn uncite(line: &str, laws: &BTreeSet<String>) -> String {
             }
         }
         if joined.is_empty() {
-            if line[..start].ends_with('(') && line[end..].starts_with(')') {
-                start -= 1;
-                end += 1;
+            for (open, close) in [("(", ")"), ("**", "**")] {
+                if line[..start].ends_with(open) && line[end..].starts_with(close) {
+                    start -= open.len();
+                    end += close.len();
+                }
             }
-            if line[end..].starts_with(' ') {
+            let rest = line[end..].trim_start_matches([':', ',', ';', ' ']);
+            if ITEM_RE.is_match(&line[..start]) && !rest.is_empty() {
+                end = line.len() - rest.len();
+            } else if line[end..].starts_with(' ') {
                 end += 1;
             } else if line[..start].ends_with(' ') {
                 start -= 1;
             }
         }
+        // The group after this one may have taken the space between them.
+        end = end.min(taken);
+        taken = start;
         out.replace_range(start..end, &joined);
     }
     out
@@ -673,10 +702,13 @@ mod tests {
 
     #[test]
     fn a_cite_that_is_an_id_goes_with_its_parentheses_and_joiners() {
-        let none = laws(&[]);
+        let none = laws(&["abcdefgh9"]);
         for (line, want) in [
             ("A rule ([abcdefgh1](a.md#abcdefgh1)) holds.", "A rule holds."),
             ("A rule ([abcdefgh1.b](#abcdefgh1)).", "A rule."),
+            ("A rule (§ abcdefgh9.b) and `§ abcdefgh9`.", "A rule and `§ abcdefgh9`."),
+            ("Once ~~§ svc:abcdefgh9~~, now § abcdefgh8.", "Once, now § abcdefgh8."),
+            ("Read [the rule § abcdefgh9 states](x.md).", "Read [the rule states](x.md)."),
             ("Both ([abcdefgh1](a.md#abcdefgh1), [abcdefgh2](b.md#abcdefgh2)).", "Both."),
             ("Both ([abcdefgh1](a.md#abcdefgh1) and [lib:abcdefgh2](../b.md#abcdefgh2)).", "Both."),
             ("As [abcdefgh1](a.md#abcdefgh1) says.", "As says."),
@@ -747,6 +779,16 @@ mod tests {
         assert_eq!(
             uncite_file(Path::new("docs/guide.md"), doc, &known),
             "# Guide\n\nRetention holds.\n\n```text\n[abcdefgh1](decisions/r.md#abcdefgh1)\n```\n"
+        );
+        let list = "- § abcdefgh1: the rule\n1. [abcdefgh2](r.md#abcdefgh2), the next\n";
+        assert_eq!(
+            uncite_file(Path::new("docs/guide.md"), list, &known),
+            "- the rule\n1. the next\n"
+        );
+        let items = "- § abcdefgh1\n  caps a refund.\n- [ ] § abcdefgh1: port it\n- **§ abcdefgh2**: bold\n- § abcdefgh1\n\n> - § abcdefgh1: quoted\n- § abcdefgh1: § abcdefgh2\n- § abcdefgh1; § abcdefgh2 holds\nAs § abcdefgh1 § abcdefgh2\n";
+        assert_eq!(
+            uncite_file(Path::new("docs/guide.md"), items, &known),
+            "-\n  caps a refund.\n- [ ] port it\n- bold\n\n> - quoted\n- holds\nAs\n"
         );
     }
 

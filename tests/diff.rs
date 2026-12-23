@@ -3472,3 +3472,299 @@ fn test_code_by_its_path_or_its_rust_items_is_under_no_law_no_longer() {
     write(root, "src/plain.rs", &plain.replace("    1\n}", "    3\n}"));
     assert_eq!(under_no_law(root), ["-    1", "+    3"]);
 }
+
+/// The id `rel`, a note of `root`, mints first.
+fn first_id(root: &Path, rel: &str) -> String {
+    read(root, rel).split("id=\"").nth(1).unwrap()[..9].to_string()
+}
+
+/// `closed_tree` with a nested project `lib`, one law of it pinned over `go()`, and its id.
+fn nested_tree() -> (tempfile::TempDir, String) {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    write(root, "lib/AGENTS.md", &read(root, "AGENTS.md"));
+    write(
+        root,
+        "lib/docs/decisions/lib.md",
+        "**§ +lib Lib law holds.**\n",
+    );
+    write(root, "lib/src/l.rs", "// § +lib\nfn l() {\n    go();\n}\n");
+    run(root, &["fix", "--all", "--write"]).success();
+    commit(root, "nested project");
+    let id = first_id(root, "lib/docs/decisions/lib.md");
+    (dir, id)
+}
+
+/// d0ta3jafx.s, cme63msgx.b: git writes a name that holds a quote or a control byte between
+/// quotes, and every read of a comparison, of the history of a law and of the ids it took still
+/// finds the file.
+#[cfg(unix)]
+#[test]
+fn a_name_git_quotes_is_read_as_any_other() {
+    let (dir, _) = closed_tree();
+    let root = dir.path();
+    let (note, code) = ("docs/decisions/q\"\u{e9}.md", "src/q\"\u{1}\n\u{e9}.rs");
+    write(root, note, "**§ +odd The odd law holds.**\n");
+    write(root, code, "// § +odd\nfn odd() {\n    go();\n}\n");
+    run(root, &["fix", "--write"]).success();
+    commit(root, "odd names");
+    let id = first_id(root, note);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    write(root, note, &read(root, note).replace("holds", "stands"));
+    write(root, code, &read(root, code).replace("go()", "stop()"));
+    run(root, &["accept", &id, "--write"]).success();
+    let out = json(root, &["diff", "main"]).to_string();
+    assert!(out.contains("The odd law stands."), "{out}");
+    assert!(out.contains("stop();"), "{out}");
+    commit(root, "edit both");
+    run(root, &["check", "--base", "main"])
+        .success()
+        .stdout(predicates::str::contains("The odd law stands."));
+    let (head, counts) = log_counts(root, &id);
+    assert!(head.contains("The odd law stands."), "{head}");
+    assert!(
+        counts.contains("code 1  doc 0  remint 0  accept 1"),
+        "{counts}"
+    );
+    run(root, &["stats", "--history"]).success();
+    // A name of the history that git quotes hides no id a removed law took.
+    git(root, &["checkout", "-q", "main"]);
+    fs::remove_file(root.join(note)).unwrap();
+    fs::remove_file(root.join(code)).unwrap();
+    commit(root, "remove the law");
+    git(root, &["checkout", "-q", "-b", "again"]);
+    write(
+        root,
+        "docs/decisions/again.md",
+        "**§ <a id=\"abcdefgh1\">abcdefgh1</a> The odd law holds.**\n",
+    );
+    run(root, &["fix", "--remint", "--write"])
+        .failure()
+        .stderr(predicates::str::contains(format!(
+            "§ abcdefgh1 mints {id}: a removed law carried that id"
+        )));
+}
+
+/// d0ta3jafx.s: a setting of git that changes the text it prints reaches no verb.
+#[test]
+fn no_git_setting_changes_what_a_verb_reads() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    git(root, &["mv", "src/lib.rs", "src/moved.rs"]);
+    git(
+        root,
+        &["mv", "docs/decisions/graph.md", "docs/decisions/moved.md"],
+    );
+    write(
+        root,
+        "src/moved.rs",
+        &read(root, "src/moved.rs").replace("    retry();\n}\n\nfn", "    log();\n}\n\nfn"),
+    );
+    write(root, "vendor/x.txt", "x\n");
+    git(
+        &root.join("vendor"),
+        &["init", "-q", "-b", "main", "--template="],
+    );
+    commit(&root.join("vendor"), "vendored");
+    commit(root, "move");
+    let read = |settings: &[(&str, &str)]| -> Vec<String> {
+        [
+            &["diff", "main", "--json"][..],
+            &["check", "--base", "main"],
+            &["log", &id],
+            &["stats", "--history", "main..work"],
+        ]
+        .iter()
+        .map(|args| {
+            // The age `log` prints moves with the clock.
+            let mut cmd = common::silcrow();
+            cmd.current_dir(root)
+                .args(*args)
+                .env("GIT_CONFIG_COUNT", settings.len().to_string());
+            for (at, (key, value)) in settings.iter().enumerate() {
+                cmd.env(format!("GIT_CONFIG_KEY_{at}"), key)
+                    .env(format!("GIT_CONFIG_VALUE_{at}"), value);
+            }
+            let out = stdout(&cmd.assert().success());
+            let kept = out.lines().filter(|line| !line.contains(" ago)"));
+            kept.collect::<Vec<_>>().join("\n")
+        })
+        .collect()
+    };
+    let plain = read(&[]);
+    assert!(plain[0].contains("+Subproject commit"), "{}", plain[0]);
+    for setting in [
+        ("diff.renameLimit", "1"),
+        ("diff.srcPrefix", "x/"),
+        ("diff.dstPrefix", "y/"),
+        ("diff.interHunkContext", "50"),
+        ("diff.external", "/usr/bin/false"),
+        ("log.showRoot", "false"),
+        ("color.grep", "always"),
+        ("core.bigFileThreshold", "1"),
+        ("diff.submodule", "log"),
+        ("diff.ignoreSubmodules", "all"),
+    ] {
+        assert_eq!(read(&[setting]), plain, "{setting:?}");
+    }
+}
+
+/// h36xkjqaa: a backslash is a character of a file name, as systemd escapes one in a unit.
+#[test]
+fn a_drift_in_a_file_whose_name_holds_a_backslash_is_reviewed() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    let unit = r"units/dev-disk-by\x2dlabel.mount";
+    write(root, unit, &format!("# § {id}.a\n[Mount]\nWhat=/dev/a\n"));
+    run(root, &["fix", "--write"]).success();
+    commit(root, "unit");
+    write(root, unit, &read(root, unit).replace("/dev/a", "/dev/b"));
+    run(root, &["diff", "--law", &format!("{id}.a")])
+        .success()
+        .stdout(
+            predicates::str::contains("+What=/dev/b")
+                .and(predicates::str::contains(r"by\x2dlabel")),
+        );
+}
+
+/// d0ta3jafx.s, jed5hb8sa.d, z0xqn70bp.e: an attribute that calls a file binary for a diff hides
+/// no pin of it, from `fix`, from a comparing check or from the counts of `log`.
+#[test]
+fn an_attribute_that_hides_a_file_from_git_diff_hides_no_pin() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    write(root, ".gitattributes", "*.rs -diff\n*.md -diff\n");
+    commit(root, "attributes");
+    let lib = read(root, "src/lib.rs");
+    git(root, &["checkout", "-q", "-b", "work"]);
+    // Bare over a changed span, against the pins `HEAD` holds.
+    let bare: Vec<&str> = lib
+        .lines()
+        .map(|line| line.split_once('@').map_or(line, |(kept, _)| kept))
+        .collect();
+    let drifted = format!("{}\n", bare.join("\n")).replacen("retry();", "go();", 1);
+    write(root, "src/lib.rs", &drifted);
+    run(root, &["fix", "--write"])
+        .failure()
+        .stdout(predicates::str::contains(format!("§ {id}.a carried @")));
+    write(root, "src/lib.rs", &lib.replacen("retry();", "go();", 1));
+    run(root, &["accept", &format!("{id}.a"), "--write"]).success();
+    commit(root, "accept");
+    let out = stdout(&run(root, &["check", "--base", "main"]).success());
+    assert!(!out.contains("was added"), "{out}");
+    let out = stdout(&run(root, &["log", &id]).success());
+    assert!(out.contains("re-pin 1"), "{out}");
+}
+
+/// jed5hb8sa.d: in a nested project too, a bare marker committed over a pin keeps the digest it
+/// lost, and `fix` pins no drift there.
+#[test]
+fn fix_leaves_a_committed_bare_marker_of_a_nested_project_bare_over_a_drift() {
+    let (dir, id) = nested_tree();
+    let root = dir.path();
+    let code = read(root, "lib/src/l.rs");
+    let bare = code.replacen(code.lines().next().unwrap(), &format!("// § {id}"), 1);
+    write(root, "lib/src/l.rs", &bare);
+    commit(root, "bare");
+    write(root, "lib/src/l.rs", &bare.replace("go()", "stop()"));
+    run(&root.join("lib"), &["fix", "--write"])
+        .failure()
+        .stdout(predicates::str::contains(format!("§ {id} carried @")));
+}
+
+/// A repository whose one project is `svc`, below a top that is none, and the id of its law.
+fn svc_tree() -> (tempfile::TempDir, String) {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    write(root, "svc/AGENTS.md", "<silcrow>\n</silcrow>\n");
+    write(root, "svc/docs/decisions/a.md", "**§ +a A law holds.**\n");
+    write(root, "svc/src/a.rs", "// § +a\nfn a() {\n    go();\n}\n");
+    let svc = root.join("svc");
+    run(&svc, &["install", "--write"]).success();
+    run(&svc, &["fix", "--write"]).success();
+    commit(root, "init");
+    let id = first_id(root, "svc/docs/decisions/a.md");
+    (dir, id)
+}
+
+/// f46qcnawn.d: a branch that moves its one project and names itself in `default-branch` in the
+/// same commit is still held to the branch it left.
+#[test]
+fn a_moved_project_never_picks_the_branch_it_is_compared_with() {
+    let (dir, id) = svc_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    git(root, &["mv", "svc", "app"]);
+    let agents = read(root, "app/AGENTS.md");
+    let named = agents.replacen("<silcrow", "<silcrow default-branch=\"work\"", 1);
+    write(root, "app/AGENTS.md", &named);
+    let code = read(root, "app/src/a.rs").replace("go()", "stop()");
+    write(root, "app/src/a.rs", &code);
+    let app = root.join("app");
+    run(&app, &["accept", &id, "--write"]).success();
+    commit(root, "move and rename the branch");
+    let out = json(&app, &["diff"]).to_string();
+    assert!(out.contains("stop();"), "{out}");
+}
+
+/// s4rc762ft, f46qcnawn.g: `log` reads the history of a project at every path it held.
+#[test]
+fn log_follows_a_nested_project_whose_move_is_committed() {
+    let (dir, id) = nested_tree();
+    let root = dir.path();
+    let (lib, note) = (root.join("lib"), "lib/docs/decisions/lib.md");
+    let code = read(root, "lib/src/l.rs").replace("go()", "stop()");
+    write(root, "lib/src/l.rs", &code);
+    run(&lib, &["accept", &id, "--write"]).success();
+    commit(root, "accept");
+    let text = read(root, note).replace("Lib law holds", "Lib law stands");
+    write(root, note, &text);
+    run(&lib, &["accept", &id, "--write"]).success();
+    commit(root, "reword");
+    let id = first_id(root, note);
+    let log = |dir: &str| {
+        let out = stdout(&run(&root.join(dir), &["log", &id]).success());
+        let kept = out.lines().filter(|line| !line.contains(" ago)"));
+        kept.collect::<Vec<_>>().join("\n")
+    };
+    let before = log("lib");
+    assert!(before.contains("accept 1  re-pin 1"), "{before}");
+    fs::create_dir_all(root.join("apps")).unwrap();
+    git(root, &["mv", "lib", "apps/lib"]);
+    commit(root, "move the project");
+    assert_eq!(log("apps/lib"), before);
+}
+
+/// n4fbh9vd4.d, d1bc2zca5.d: a pinned file replaced by a link leaves the project, whose walk
+/// follows none, and `diff` lists the pin it took.
+#[cfg(unix)]
+#[test]
+fn a_pinned_file_replaced_by_a_link_reads_as_gone() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    fs::remove_file(root.join("src/lib.rs")).unwrap();
+    std::os::unix::fs::symlink("../AGENTS.md", root.join("src/lib.rs")).unwrap();
+    let out = json(root, &["diff"]);
+    let pins = &out["laws"][0]["clauses"][0]["locations"][0]["pins"];
+    assert_eq!(out["laws"][0]["id"], id, "{out}");
+    assert_eq!(pins[0]["kind"], "removed", "{out}");
+}
+
+/// cme63msgx.b: a file git no longer tracks and now ignores is deleted for a comparison, though
+/// the disk still holds it.
+#[test]
+fn a_file_left_on_the_disk_once_git_ignores_it_reads_as_deleted() {
+    let (dir, id) = closed_tree();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "work"]);
+    write(root, ".gitignore", "src/lib.rs\n");
+    git(root, &["rm", "-q", "--cached", "src/lib.rs"]);
+    commit(root, "ignore the code");
+    let out = json(root, &["diff", "main"]).to_string();
+    assert!(out.contains(&format!("{id}.a")), "{out}");
+    run(root, &["check", "--base", "main"])
+        .failure()
+        .stdout(predicates::str::contains("cannot be read").not());
+}

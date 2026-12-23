@@ -60,7 +60,7 @@ impl Notice {
         now: u64,
         fetch: impl FnOnce() -> Result<String> + Send + 'static,
     ) -> Option<Self> {
-        // § nfzrg1qsg.b@t7xfk
+        // § nfzrg1qsg.b@x75nh
         let mut ledger = read_ledger(&path);
         let mut handle = None;
         if fetch_due(&ledger, now) {
@@ -78,7 +78,7 @@ impl Notice {
     }
 
     fn close_ledger(mut self, now: u64) -> Option<String> {
-        // § nfzrg1qsg.a@x9vya
+        // § nfzrg1qsg.a@ehw6w
         let before = self.ledger.clone();
         if let Some(Ok(Ok(latest))) = self.fetch.take().map(JoinHandle::join) {
             self.ledger.latest = Some(latest);

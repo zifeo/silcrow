@@ -1,27 +1,15 @@
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use crate::follow::FollowIndex;
+use crate::follow::{FollowIndex, Reads};
 use crate::list::{live_clauses, mark, sign, Draft};
 use crate::marker::MarkerAddr;
 use crate::model::Law;
 use crate::parse::{self, Scan};
 use crate::span::{self, CodeFile};
 use crate::workspace::{ProjectRef, Workspace};
-
-/// How a pin reads the code asked about: inside its span, in the code before the span that
-/// it hashes, in the YAML keys and entries above its span, in an import line of its file that
-/// spells a name it calls, or in a body it follows.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Reads {
-    Span,
-    Before,
-    Above,
-    Imports,
-    Follows,
-}
 
 impl Reads {
     fn word(self) -> &'static str {
@@ -64,7 +52,7 @@ pub fn run(
     paths: &[String],
     json: bool,
 ) -> Result<()> {
-    // § k40z0sght@42am2
+    // § k40z0sght@xpyge
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -81,7 +69,7 @@ pub fn run(
     };
     let laws = group(&scan, &others, hits)?;
     let drafts = note_drafts(&scan, &others, &laws);
-    // § v0nc7pmm7@y22kb
+    // § v0nc7pmm7@0dr35
     if json {
         println!("{}", serde_json::to_string(&to_json(&laws, &drafts))?);
     } else {
@@ -93,7 +81,7 @@ pub fn run(
 
 /// Reads `<file>[:<line>]`, the file relative to `cwd`, as a range of a code file of the project.
 fn target(root: &Path, cwd: &Path, arg: &str, code: &[CodeFile]) -> Result<Target> {
-    // § k40z0sght.b@6keba
+    // § k40z0sght.b@v9ndz
     let (path, line) = match arg.rsplit_once(':') {
         Some((path, line)) if !path.is_empty() && line.bytes().all(|b| b.is_ascii_digit()) => {
             let line: usize = line
@@ -145,80 +133,35 @@ fn line_bytes(text: &str, line: usize) -> Option<(usize, usize)> {
     None
 }
 
-/// Whether `start..end` without `holes` shares a byte with `range`.
-fn meets(start: usize, end: usize, holes: &[(usize, usize)], range: (usize, usize)) -> bool {
-    let (mut from, to) = (start.max(range.0), end.min(range.1));
-    let mut holes = holes.to_vec();
-    holes.sort();
-    for (hole_start, hole_end) in holes {
-        if hole_start > from {
-            break;
-        }
-        from = from.max(hole_end);
-    }
-    from < to
-}
-
 /// Every marker of the project whose pin reads a target, once per marker by the closest way,
 /// with every target it reads by any way.
 fn hits(code: &[CodeFile], follow: &FollowIndex, targets: &[Target]) -> Vec<Hit> {
-    // § k40z0sght.a@w3fc0
-    let met = |rel: &Path, start: usize, end: usize, holes: &[(usize, usize)]| {
-        targets
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| t.rel == rel && meets(start, end, holes, t.bytes))
-            .map(|(idx, _)| idx)
-            .collect::<BTreeSet<usize>>()
-    };
+    // § k40z0sght.a@wjv6j
+    let by_path: HashMap<&Path, &CodeFile> = code.iter().map(|f| (f.rel.as_path(), f)).collect();
     let mut out: BTreeMap<(PathBuf, usize, MarkerAddr), (Reads, BTreeSet<usize>)> = BTreeMap::new();
     for file in code {
         let markers = file.span_markers();
         for m in &markers {
             let punch = span::punch_of(&markers, m.line);
-            let prefix = file.prefix(m.start, m.end);
-            let ways = [
-                (Reads::Span, met(&file.rel, m.start, m.end, &punch)),
-                (
-                    Reads::Before,
-                    prefix
-                        .iter()
-                        .flat_map(|(start, end, holes)| met(&file.rel, *start, *end, holes))
-                        .collect(),
-                ),
-                (
-                    Reads::Above,
-                    file.above(m.start, m.end)
-                        .iter()
-                        .flat_map(|(start, end, holes)| met(&file.rel, *start, *end, holes))
-                        .collect(),
-                ),
-                (
-                    Reads::Imports,
-                    follow
-                        .pin_import_bytes(&file.rel, m.start, m.end, &punch, &prefix)
-                        .iter()
-                        .flat_map(|&(start, end)| met(&file.rel, start, end, &[]))
-                        .collect(),
-                ),
-                (
-                    Reads::Follows,
-                    follow
-                        .followed_callees(&file.rel, m.start, m.end, &punch, &prefix)
-                        .iter()
-                        .flat_map(|c| met(&c.path, c.start, c.end, &[]))
-                        .collect(),
-                ),
-            ];
-            let Some(reads) = ways
+            let file_at = |path: &Path| by_path.get(path).copied();
+            // § k40z0sght.e@z03zc
+            let read: Vec<(Reads, usize)> = follow
+                .pin_reads(file, (m.start, m.end), &punch, &file_at)
                 .iter()
-                .find(|(_, hit)| !hit.is_empty())
-                .map(|(reads, _)| *reads)
-            else {
+                .flat_map(|r| {
+                    let met = |t: &Target| {
+                        let shares =
+                            |&(start, end): &(usize, usize)| start < t.bytes.1 && t.bytes.0 < end;
+                        t.rel == r.path && r.bytes.iter().any(shares)
+                    };
+                    let met = targets.iter().enumerate().filter(move |(_, t)| met(t));
+                    met.map(|(idx, _)| (r.how, idx))
+                })
+                .collect();
+            let Some(reads) = read.iter().map(|&(how, _)| how).min() else {
                 continue;
             };
-            // § k40z0sght.e@4jhn8
-            let read: BTreeSet<usize> = ways.into_iter().flat_map(|(_, hit)| hit).collect();
+            let read: BTreeSet<usize> = read.into_iter().map(|(_, idx)| idx).collect();
             // § end k40z0sght.e
             let mut addr = m.addr.clone();
             addr.digest = None;
@@ -309,7 +252,7 @@ fn note_drafts<'a>(
     others: &'a BTreeMap<String, Scan>,
     laws: &[Governing<'a>],
 ) -> Vec<(Option<String>, Draft<'a>)> {
-    // § k40z0sght.d@m09q3
+    // § k40z0sght.d@e8ksh
     let mut notes: Vec<(&Option<String>, &Path)> = Vec::new();
     for g in laws {
         let note = (&g.project, g.law.loc.path.as_path());
