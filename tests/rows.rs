@@ -2389,7 +2389,7 @@ fn a_strike_of_a_part_is_a_form_error() {
     );
     let o = r.sx("", &["check"]);
     assert!(!o.text.contains("struck in part"), "{}", o.text);
-    assert!(o.text.contains("struck"), "the marker names it: {}", o.text);
+    assert!(o.text.contains("points at a retired clause"), "{}", o.text);
 }
 
 /// A conflict on a digest alone is resolved with the line breaks the file is written with.

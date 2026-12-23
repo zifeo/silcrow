@@ -1395,7 +1395,7 @@ fn held_since_written(
     project: &ProjectRef,
     claims: BTreeSet<crate::span::Claim>,
 ) -> Result<BTreeSet<crate::span::Claim>> {
-    // § jed5hb8sa.e@xw5a4
+    // § jed5hb8sa.e@jk0fh
     // No reader of the recorded scheme is kept, and `HEAD` may not have passed `check` under it: a
     // commit with `--no-verify`, a cherry-pick or `git am` runs no hook. A later commit may write
     // the digest again over other code: a revert of an `accept`, or a copy of the marker.
@@ -1416,7 +1416,7 @@ fn held_since_written(
             continue;
         };
         let tree = tempfile::tempdir()?;
-        crate::published::write_tree(&ws.root, &rev, tree.path())?;
+        crate::published::write_project_tree(&ws.root, &rev, Path::new(&dir), tree.path())?;
         let root = tree.path().join(dir);
         // An old commit may hold a tree this binary cannot read, which shows nothing held.
         let Ok(tokens) = Workspace::at(tree.path().to_path_buf())
@@ -1445,7 +1445,7 @@ fn run_remint_digests(
     dry_run: bool,
     recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@v8zxn
+    // § jed5hb8sa.a@r6cd1
     let root = project.dir.as_path();
     let binary = crate::scheme::Scheme::binary();
     if let Some(recorded) = &recorded {
@@ -1454,7 +1454,7 @@ fn run_remint_digests(
             crate::scheme::describe(&recorded.moved_all(&binary))
         );
     }
-    // § jed5hb8sa.c@w4w2r
+    // § jed5hb8sa.c@hrjzv
     let reads_moved = |rel: &Path| {
         recorded.as_ref().is_none_or(|recorded| {
             !recorded
@@ -1468,11 +1468,12 @@ fn run_remint_digests(
         crate::span::TreeTokens::new(root, crate::span::PinTexts::for_project(&scan, &scans))?;
     crate::side::require_history(&ws.root)?;
     let head = tempfile::tempdir()?;
-    crate::published::write_tree(&ws.root, "HEAD", head.path())?;
+    let dir = root.strip_prefix(&ws.root)?;
+    crate::published::write_project_tree(&ws.root, "HEAD", dir, head.path())?;
     let head_ws = Workspace::at(head.path().to_path_buf())?;
-    let head_root = head.path().join(root.strip_prefix(&ws.root)?);
+    let head_root = head.path().join(dir);
     let at_head = crate::check::tokens_then(ws, &head_ws, project, &head_root, false)?;
-    // § t01d8tt8q.g@6ztez
+    // § t01d8tt8q.g@2hwyp
     let keyed_at_head = match recorded.as_ref().is_some_and(|r| r.keys_own_laws()) {
         true => Some(crate::check::tokens_then(
             ws, &head_ws, project, &head_root, true,
@@ -1494,7 +1495,7 @@ fn run_remint_digests(
         Some(recorded) => format!("scheme {recorded}"),
         None => "another scheme".to_string(),
     };
-    // § z0xqn70bp.g@25kq9
+    // § z0xqn70bp.g@fgn51
     for (pin, _, moved) in &drifted {
         match moved {
             true => crate::say!(
@@ -1528,7 +1529,7 @@ fn run_remint_digests(
             rel.display()
         );
     }
-    // § d1bc2zca5.i@bh5dx
+    // § d1bc2zca5.i@tpdsy
     for line in &reminted {
         crate::say!("  {} {line}", crate::out::step(dry_run, "REMINT"));
     }
