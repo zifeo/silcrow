@@ -224,8 +224,8 @@ impl ProjectPolicy {
         let text = crate::side::read_to_string(root.join("AGENTS.md")).ok();
         let policy = Self::from_agents(text.as_deref())?;
         if let Some(text) = &text {
-            // § one sz5rb62rg.c@g25wz, qmvyyezgg.h@6d59m
-            if !scheme::attr_names(text).iter().any(|w| w == "scheme") {
+            // § one sz5rb62rg.c@qbe6w, qmvyyezgg.h@f16t2
+            if !records_scheme(text) {
                 return Err(format!("AGENTS.md: {}", unrecorded_scheme()));
             }
         }
@@ -426,6 +426,13 @@ fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
     }
 }
 
+/// Whether the block of `text`, an `AGENTS.md`, records the hashing scheme of its pins.
+pub fn records_scheme(text: &str) -> bool {
+    crate::scheme::attr_names(text)
+        .iter()
+        .any(|w| w == "scheme")
+}
+
 /// The error of a worktree block that records no hashing scheme: nothing then tells which scheme
 /// wrote its pins, and reading them as this binary's would hide the remint a scheme change needs.
 pub fn unrecorded_scheme() -> String {
@@ -435,15 +442,11 @@ pub fn unrecorded_scheme() -> String {
 /// Refuses a verb that writes pins in a project whose worktree block records no scheme, as `fix`
 /// does: the pins it writes would be read under a scheme nothing records.
 pub fn require_scheme(dir: &std::path::Path) -> anyhow::Result<()> {
-    // § sz5rb62rg.f@ap9h4
+    // § sz5rb62rg.f@p0ys7
     let agents = dir.join("AGENTS.md");
     let text = crate::side::read_to_string(&agents)
         .map_err(|e| anyhow::anyhow!("cannot read `{}`: {e}", agents.display()))?;
-    if crate::scheme::has_block(&text)
-        && !crate::scheme::attr_names(&text)
-            .iter()
-            .any(|w| w == "scheme")
-    {
+    if crate::scheme::has_block(&text) && !records_scheme(&text) {
         anyhow::bail!("{}: {}", agents.display(), unrecorded_scheme());
     }
     // § end sz5rb62rg.f

@@ -3,8 +3,6 @@ use std::path::Path;
 use std::sync::LazyLock;
 use tree_sitter::{Language, Node, Parser, Query, QueryCursor, StreamingIterator, Tree};
 
-pub use crate::scheme::SERIALIZATION;
-
 pub struct LangSpec {
     pub id: &'static str,
     pub extensions: &'static [&'static str],
@@ -16,6 +14,13 @@ pub struct LangSpec {
     pub mdx: bool,
     /// YAML read as a Helm template, whose Go template actions `{{ }}` read as text.
     pub template: bool,
+}
+
+impl LangSpec {
+    /// Whether the walk skips `kind` as a comment, and not as an attribute.
+    fn is_comment(&self, kind: &str) -> bool {
+        (self.skip_kind)(kind) && kind.contains("comment")
+    }
 }
 
 /// How the shape walk finds the local bindings of a span.
@@ -335,7 +340,7 @@ lang! {
     exts: ["lua"],
     skip: ["comment"],
     span: ["function_declaration", "function_definition", "block"],
-    // § one k6rfj5k37.d@h1y74
+    // § one k6rfj5k37.j@cd6vd
     scoping: Scoping::Free,
     language: tree_sitter_lua::LANGUAGE
 }
@@ -631,7 +636,7 @@ pub fn literal_ranges(lang: &LangSpec, tree: &Tree) -> Vec<(usize, usize)> {
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         let kind = node.kind();
-        if (lang.skip_kind)(kind) && kind.contains("comment") {
+        if lang.is_comment(kind) {
             continue;
         }
         if is_literal_kind(lang, kind) {
@@ -650,7 +655,7 @@ pub fn comment_ranges(lang: &LangSpec, tree: &Tree) -> Vec<(usize, usize)> {
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         let kind = node.kind();
-        if (lang.skip_kind)(kind) && kind.contains("comment") {
+        if lang.is_comment(kind) {
             out.push((node.start_byte(), node.end_byte()));
             continue;
         }
@@ -685,7 +690,7 @@ fn in_literal(lang: &LangSpec, tree: &Tree, at: usize) -> bool {
     };
     loop {
         let kind = node.kind();
-        if (lang.skip_kind)(kind) && kind.contains("comment") {
+        if lang.is_comment(kind) {
             return false;
         }
         if is_literal_kind(lang, kind) {
@@ -723,7 +728,31 @@ pub fn pin_shape(
     punch_ranges: &[(usize, usize)],
     names: &dyn Fn(usize) -> Option<String>,
 ) -> String {
-    shape_with(lang, source, tree, extent, punch_ranges, names, false)
+    shape_with(lang, source, tree, extent, punch_ranges, names, false).text
+}
+
+/// The tokens `pin_shape` writes from beyond the span, by the walk that writes them: each with
+/// how the pin reads it, `None` for the definition of a Markdown reference the span uses.
+pub fn pin_reads(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    extent: (usize, usize),
+    punch_ranges: &[(usize, usize)],
+) -> Vec<(Option<Read>, (usize, usize))> {
+    shape_with(lang, source, tree, extent, punch_ranges, &|_| None, false).around
+}
+
+/// The tokens `callee_shape` writes.
+pub fn callee_reads(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    extent: (usize, usize),
+) -> Vec<(usize, usize)> {
+    let shape = shape_with(lang, source, tree, extent, &[], &|_| None, true);
+    let around = shape.around.into_iter().map(|(_, token)| token);
+    around.chain(shape.span).collect()
 }
 
 /// The shape of the followed function or constant at `start..end`, as `shape_in_span` writes
@@ -736,7 +765,15 @@ pub fn callee_shape(
     end: usize,
     names: &dyn Fn(usize) -> Option<String>,
 ) -> String {
-    shape_with(lang, source, tree, (start, end), &[], names, true)
+    shape_with(lang, source, tree, (start, end), &[], names, true).text
+}
+
+/// The stream a pin hashes of one span, with the byte range of each token of the source it
+/// writes: those of the `span`, and those `around` it, as `pin_reads` gives them.
+struct Shaped {
+    text: String,
+    span: Vec<(usize, usize)>,
+    around: Vec<(Option<Read>, (usize, usize))>,
 }
 
 fn shape_with(
@@ -747,11 +784,11 @@ fn shape_with(
     punch_ranges: &[(usize, usize)],
     names: &dyn Fn(usize) -> Option<String>,
     callee: bool,
-) -> String {
-    // § jncrstyg1.f@0vzj5
+) -> Shaped {
+    // § jncrstyg1.f@wm80s
     // Bash has no type syntax, and its variables are dynamically scoped, so a rename
     // reaches every callee: no leaf of a Bash span is a local name.
-    // § k6rfj5k37.d@rpk47
+    // § k6rfj5k37.j@jq6d0
     let mode = if lang.id == "bash" {
         WalkMode::Complete
     } else if callee {
@@ -759,7 +796,7 @@ fn shape_with(
     } else {
         WalkMode::Shape
     };
-    // § end k6rfj5k37.d
+    // § end k6rfj5k37.j
     let around = if callee {
         callee_prefix(source, tree, (start, end))
     } else {
@@ -775,7 +812,7 @@ fn shape_with(
     let locals = match mode {
         WalkMode::Complete => HashMap::new(),
         WalkMode::Shape | WalkMode::Callee => {
-            // § kv22y3ap6.g@6vrz8
+            // § kv22y3ap6.g@qsd8p
             let binders: Vec<Range<'_>> = around
                 .unit
                 .map(|(s, e)| (s, e, &[][..]))
@@ -796,56 +833,37 @@ fn shape_with(
             locals
         }
     };
-    let stretch = |(s, e, punch): &Stretch| {
-        serialize_range(lang, source, tree, (*s, *e), (punch, false), mode, &locals)
+    let mut read_around: Vec<(Option<Read>, (usize, usize))> = Vec::new();
+    let mut write = |how: Read, (s, e, punch): &Stretch, mode, locals: &_| {
+        let (text, tokens) = walk_range(lang, source, tree, (*s, *e), (punch, false), mode, locals);
+        read_around.extend(tokens.into_iter().map(|token| (Some(how), token)));
+        text
     };
+    let whole = HashMap::new();
     let mut out = String::new();
-    // § one kv22y3ap6.j@8vt76
+    // § one kv22y3ap6.j@xjz0n
     if lang.id == "yaml" {
         for step in yaml_path(lang, source, tree, (start, end)) {
             out.push_str(&step);
             out.push('\n');
         }
     }
-    // § one kv22y3ap6.jc@q6tn4
+    // § one kv22y3ap6.jc@vc9s7
     if let Some((s, e)) = section_header(lang, tree, (start, end)) {
-        let header = serialize_range(
-            lang,
-            source,
-            tree,
-            (s, e),
-            (&[], false),
-            WalkMode::Complete,
-            &HashMap::new(),
-        );
+        let header = (s, e, Vec::new());
+        let header = write(Read::Above, &header, WalkMode::Complete, &whole);
         out.push_str(&format!("header:{header:?}\n"));
     }
     for part in &around.before {
-        out.push_str(&stretch(part));
+        out.push_str(&write(Read::Prefix, part, mode, &locals));
         out.push('\n');
     }
-    let read = [&around.before, &around.after];
-    for attr in governing_attributes(lang, source, tree, start, end) {
-        let (a, b) = (attr.start_byte(), attr.end_byte());
-        if read
-            .iter()
-            .flat_map(|r| r.iter())
-            .any(|&(s, e, _)| s <= a && b <= e)
-        {
-            continue;
-        }
-        out.push_str(&serialize_range(
-            lang,
-            source,
-            tree,
-            (a, b),
-            (&[], false),
-            WalkMode::Complete,
-            &HashMap::new(),
-        ));
+    for (a, b) in outer_attributes(lang, source, tree, (start, end), &around) {
+        let attr = (a, b, Vec::new());
+        out.push_str(&write(Read::Attribute, &attr, WalkMode::Complete, &whole));
         out.push('\n');
     }
-    out.push_str(&serialize_range(
+    let (text, span) = walk_range(
         lang,
         source,
         tree,
@@ -853,20 +871,32 @@ fn shape_with(
         (punch_ranges, true),
         mode,
         &locals,
-    ));
+    );
+    out.push_str(&text);
     // The code after the span in a loop runs before it on the next pass: written after it, so
     // a statement moved across the span moves the stream.
     for part in &around.after {
         out.push('\n');
-        out.push_str(&stretch(part));
+        out.push_str(&write(Read::Prefix, part, mode, &locals));
+    }
+    if lang.id == "yaml" {
+        let above = yaml_tokens(lang, source, tree, (start, end));
+        read_around.extend(above.into_iter().map(|token| (Some(Read::Above), token)));
     }
     if lang.id == "markdown" {
-        for resolved in reference_resolutions(source, tree, (start, end), punch_ranges) {
+        for (resolved, definition) in
+            reference_resolutions(source, tree, (start, end), punch_ranges)
+        {
             out.push('\n');
             out.push_str(&resolved);
+            read_around.extend(definition.into_iter().map(|token| (None, token)));
         }
     }
-    out
+    Shaped {
+        text: out,
+        span,
+        around: read_around,
+    }
 }
 
 /// Each key of a YAML mapping that holds or encloses one of `extents` and that an earlier key
@@ -878,7 +908,7 @@ pub fn yaml_duplicate_keys(
     tree: &Tree,
     extents: impl Iterator<Item = (usize, usize)>,
 ) -> Vec<(usize, usize, String)> {
-    // § d1bc2zca5.g@k701d
+    // § d1bc2zca5.g@4w4f3
     let mapping = |n: &Node<'_>| matches!(n.kind(), "block_mapping" | "flow_mapping");
     let mut mappings: Vec<Node<'_>> = Vec::new();
     for (start, end) in extents {
@@ -956,7 +986,7 @@ fn yaml_path(
     tree: &Tree,
     (start, end): (usize, usize),
 ) -> Vec<String> {
-    // § kv22y3ap6.j@qf5vf
+    // § kv22y3ap6.j@1ppff
     let read = |node: Node<'_>| {
         serialize_range(
             lang,
@@ -979,6 +1009,32 @@ fn yaml_path(
             Above::Item { before, .. } => format!("item:{}", before.len()),
         })
         .collect()
+}
+
+/// The tokens `yaml_path` reads: each key and scalar entry whole, and what separates each
+/// sequence item before the one around the span, which counts it.
+fn yaml_tokens(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    extent: (usize, usize),
+) -> Vec<(usize, usize)> {
+    let range = |n: Node<'_>| (n.start_byte(), n.end_byte());
+    let mut out = Vec::new();
+    for step in yaml_above(lang, source, tree, extent) {
+        match step {
+            Above::Key(key) => out.push(range(key)),
+            Above::Entries(entries) => out.extend(entries.into_iter().map(range)),
+            Above::Item { before, .. } => out.extend(before.into_iter().filter_map(|n| {
+                match n.kind() {
+                    "block_sequence_item" => n.child(0),
+                    _ => n.next_sibling(),
+                }
+                .map(range)
+            })),
+        }
+    }
+    out
 }
 
 /// A step of where a YAML span sits, as `yaml_above` reads it.
@@ -1289,7 +1345,7 @@ pub fn span_is_empty(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> bool {
-    // § rr512n5e2.d@vs1bv
+    // § rr512n5e2.d@2bnw8
     fn holds(
         lang: &LangSpec,
         source: &str,
@@ -1352,7 +1408,7 @@ pub fn only_called_names(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Option<Vec<String>> {
-    // § rr512n5e2.g@ahb12
+    // § rr512n5e2.g@skyva
     fn statements<'t>(
         lang: &LangSpec,
         node: Node<'t>,
@@ -1459,28 +1515,10 @@ pub fn only_called_names(
         .iter()
         .map(|node| {
             let call = call_of(*node).filter(|call| !decides(*call))?;
-            callee_name(call, source).map(str::to_string)
+            let (name, _) = called_node(source, call)?;
+            Some(name.utf8_text(source.as_bytes()).ok()?.to_string())
         })
         .collect()
-}
-
-/// The last name of the callee of a call: `f` of `f(x)`, `a.b.f(x)`, `A::f(x)` or `f::<T>(x)`.
-fn callee_name<'s>(call: Node<'_>, source: &'s str) -> Option<&'s str> {
-    let mut callee = call.child_by_field_name("function")?;
-    loop {
-        let name = match callee.kind() {
-            "member_expression" => callee.child_by_field_name("property"),
-            "field_expression" => callee.child_by_field_name("field"),
-            "attribute" => callee.child_by_field_name("attribute"),
-            "scoped_identifier" => callee.child_by_field_name("name"),
-            "generic_function" => {
-                callee = callee.child_by_field_name("function")?;
-                continue;
-            }
-            _ => Some(callee),
-        }?;
-        return name.utf8_text(source.as_bytes()).ok();
-    }
 }
 
 pub fn span_bytes(
@@ -1534,7 +1572,7 @@ pub fn code_above(
     marker_line: usize,
     cut: &[(usize, usize)],
 ) -> usize {
-    // § rr512n5e2.p@es24t
+    // § rr512n5e2.p@pmrmy
     let line = source.lines().nth(marker_line - 1).unwrap_or_default();
     if crate::marker::is_one(line)
         || line.trim_start().starts_with("{/*")
@@ -1675,7 +1713,7 @@ fn span_range(
             return Some(document);
         }
     }
-    // § one rr512n5e2.m@vbrbb
+    // § one rr512n5e2.m@t2w0m
     if crate::marker::is_one(line)
         || spans_below(lang)
         || in_kcl_config(lang, source, tree, marker_line)
@@ -1771,7 +1809,7 @@ fn yaml_document(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.q@x5y8e
+    // § rr512n5e2.q@etbv9
     let (start, _) = one_span(lang, source, tree, marker_line)?;
     let mut pair = tree.root_node().descendant_for_byte_range(start, start)?;
     while pair.kind() != "block_mapping_pair" || pair.start_byte() != start {
@@ -1789,7 +1827,10 @@ fn yaml_document(
         .find(|n| n.kind() != "comment")
         .is_some_and(|n| n.id() == pair.id());
     let (from, to) = (mapping.start_byte(), mapping.end_byte());
-    (top && first).then(|| (from, from + source[from..to].trim_end().len()))
+    (top && first).then(|| {
+        let end = from + source[from..to].trim_end().len();
+        (from, trailing_actions(lang, source, mapping, end))
+    })
 }
 
 /// The bodies of the `define` actions of a Helm template, each from the end of its `define`
@@ -2007,7 +2048,7 @@ fn one_span(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.h@krgb7
+    // § rr512n5e2.h@4cnw4
     let at = line_to_byte(source, marker_line)?;
     let at = at + (source[at..].len() - source[at..].trim_start().len());
     let mut comment = tree.root_node().descendant_for_byte_range(at, at + 1)?;
@@ -2027,7 +2068,11 @@ fn one_span(
     }
     if lang.id == "yaml" {
         let member = yaml_member_below(tree, comment.end_byte())?;
-        return Some((member.start_byte(), yaml_member_end(source, member)));
+        let end = yaml_member_end(source, member);
+        return Some((
+            member.start_byte(),
+            trailing_actions(lang, source, member, end),
+        ));
     }
     if matches!(lang.id, "toml" | "ini") {
         if lang.id == "ini" && continued(source, marker_line) {
@@ -2048,7 +2093,7 @@ fn one_span(
     }
     let mut next = comment.next_named_sibling();
     let mut first = None;
-    // § rr512n5e2.k@54hyz
+    // § rr512n5e2.k@xb47k
     let blank_text = |n: Node<'_>| {
         n.kind() == "jsx_text"
             && n.utf8_text(source.as_bytes())
@@ -2088,7 +2133,7 @@ fn one_span(
     let ends_construct = match lang.id {
         "markdown" => matches!(node.kind(), "section" | "atx_heading" | "setext_heading"),
         "html" => node.kind() == "end_tag",
-        // § rr512n5e2.k@q4h90
+        // § rr512n5e2.k@abypa
         "tsx" | "javascript" if parent.kind() == "jsx_element" => !matches!(
             node.kind(),
             "jsx_element" | "jsx_self_closing_element" | "jsx_expression"
@@ -2100,7 +2145,7 @@ fn one_span(
         return None;
     }
     let mut end = node.end_byte();
-    // § one rr512n5e2.ia@b4853
+    // § one rr512n5e2.ia@40bw2
     // The first check expression of a KCL `check:` block and its message are two children.
     if lang.id == "kcl" && parent.kind() == "check_stmt" {
         let message = node.next_named_sibling().filter(|m| {
@@ -2226,6 +2271,35 @@ fn yaml_member_end(source: &str, member: Node<'_>) -> usize {
         } else {
             stack.extend(inner);
         }
+    }
+    end
+}
+
+/// The end of a YAML member of a Helm template that ends at `end`, past the actions below it
+/// that stand deeper than it, `{{- toYaml .Values.resources | nindent 4 }}` under `resources:`:
+/// they render its value, and the parse, which reads them as comments, hangs them after it.
+// § rr512n5e2.t@kj6ca
+fn trailing_actions(lang: &LangSpec, source: &str, member: Node<'_>, end: usize) -> usize {
+    if !lang.template {
+        return end;
+    }
+    let column = member.start_position().column;
+    let mut end = end;
+    for (from, to) in template_actions(source) {
+        if from < end {
+            continue;
+        }
+        let line = source[..from].rfind('\n').map_or(0, |at| at + 1);
+        let own_line = source[line..from].trim().is_empty();
+        let between = source[end..from].lines().map(str::trim);
+        if (own_line && from - line <= column)
+            || !between
+                .into_iter()
+                .all(|l| l.is_empty() || l.starts_with('#'))
+        {
+            break;
+        }
+        end = to;
     }
     end
 }
@@ -2673,8 +2747,31 @@ fn serialize_range(
     mode: WalkMode,
     locals: &HashMap<usize, String>,
 ) -> String {
-    // § k6rfj5k37.g@n4mg2
+    walk_range(
+        lang,
+        source,
+        tree,
+        (start, end),
+        (punch, holes),
+        mode,
+        locals,
+    )
+    .0
+}
+
+/// The stream of `serialize_range`, with the byte range of each token of the source it writes.
+fn walk_range(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    (start, end): (usize, usize),
+    (punch, holes): (&[(usize, usize)], bool),
+    mode: WalkMode,
+    locals: &HashMap<usize, String>,
+) -> (String, Vec<(usize, usize)>) {
+    // § k6rfj5k37.g@n3x18
     let mut parts = Vec::new();
+    let mut read = Vec::new();
     let mut walk = Walk {
         lang,
         source,
@@ -2683,15 +2780,15 @@ fn serialize_range(
         punch,
         mode,
         locals,
-        keep_types: false,
         literal: false,
         // A stretch that is not the span punches out its name and body, not a nested span.
         holes: vec![!holes; punch.len()],
         out: &mut parts,
+        read: &mut read,
     };
     walk_node(&mut walk, tree.root_node(), None);
     drop_trailing_holes(&mut parts);
-    parts.join("\n")
+    (parts.join("\n"), read)
 }
 
 /// Drops each hole that nothing of the span follows but the close of what holds it: no code
@@ -2717,31 +2814,13 @@ const TYPE_FIELDS: &[&str] = &[
     "type_annotation",
 ];
 
-/// Type syntax that selects behaviour, by parent kind and field: the shape keeps it. A
-/// path names the authority that acts, a variant or struct name the value built or
-/// matched, and a turbofish the implementation called.
-const KEPT_TYPES: &[(&str, &str)] = &[
-    ("generic_function", "type_arguments"),
-    ("scoped_identifier", "path"),
-    ("scoped_type_identifier", "path"),
-    ("struct_expression", "name"),
-    ("struct_pattern", "type"),
-    ("tuple_struct_pattern", "type"),
-    ("type_cast_expression", "type"),
-    ("type_alias_statement", "left"),
-    ("type_alias_statement", "right"),
-];
-
-fn keeps_type(parent: &str, field: &str) -> bool {
-    KEPT_TYPES.contains(&(parent, field))
-}
-
-/// Whether the shape drops the type syntax of `lang`. Rust types drive inference, layout and
+/// Whether the shape drops the type syntax of `lang`, which only TypeScript erases before it
+/// runs, its grammar shared by JavaScript here. Rust types drive inference, layout and
 /// trait dispatch, so a Rust shape keeps every type and drops only its lifetimes. Python
 /// libraries read annotations at run time, so a Python shape keeps them too.
 fn erases_types(lang: &LangSpec) -> bool {
-    // § k6rfj5k37.b@pn7xf
-    !matches!(lang.id, "rust" | "python" | "kcl" | "protobuf" | "wit")
+    // § k6rfj5k37.b@hffxe
+    matches!(lang.id, "javascript" | "typescript" | "tsx")
 }
 
 struct Walk<'a> {
@@ -2754,12 +2833,41 @@ struct Walk<'a> {
     /// What each local name leaf writes in place of its text, keyed by node id. Empty in
     /// complete mode.
     locals: &'a HashMap<usize, String>,
-    keep_types: bool,
     /// Inside a literal: every byte is written as it stands.
     literal: bool,
     /// Which punched span already wrote its hole.
     holes: Vec<bool>,
     out: &'a mut Vec<String>,
+    /// The bytes of the source each part of `out` writes, none for one that only opens or
+    /// closes a node.
+    read: &'a mut Vec<(usize, usize)>,
+}
+
+impl Walk<'_> {
+    /// Writes `part` for the bytes `start..end` of the source.
+    fn write(&mut self, (start, end): (usize, usize), part: String) {
+        self.out.push(part);
+        self.reads((start, end));
+    }
+
+    /// Whitespace around a token is formatting, so the lines it touches are not read.
+    fn reads(&mut self, (start, end): (usize, usize)) {
+        let text = &self.source[start..end];
+        let kept = text.trim_matches(SPACE);
+        if kept.is_empty() {
+            return;
+        }
+        let from = start + (text.len() - text.trim_start_matches(SPACE).len());
+        let to = from + kept.len();
+        // Two tokens apart by spaces alone are one stretch, so a body is few of them.
+        if let Some(last) = self.read.last_mut().filter(|last| last.1 <= from) {
+            if self.source[last.1..from].bytes().all(|b| b == b' ') {
+                last.1 = to;
+                return;
+            }
+        }
+        self.read.push((from, to));
+    }
 }
 
 /// A node and the field it fills in its parent.
@@ -2769,7 +2877,7 @@ type Step<'a> = (Node<'a>, Option<&'a str>);
 const CLOSE: &str = ".";
 
 fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
-    // § k6rfj5k37.a@pdg11
+    // § k6rfj5k37.a@za34c
     if node.end_byte() <= walk.start || node.start_byte() >= walk.end {
         return;
     }
@@ -2778,22 +2886,23 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
         return;
     }
     let kind = node.kind();
+    let whole = (node.start_byte(), node.end_byte());
     if node.is_missing() {
         walk.out.push(format!("MISSING:{kind}"));
         return;
     }
     if node.is_error() {
         let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
-        walk.out.push(format!("ERROR:{:?}", lf(text)));
+        walk.write(whole, format!("ERROR:{:?}", lf(text)));
         return;
     }
-    // § one k6rfj5k37.i@h9w39
+    // § one k6rfj5k37.i@dfyg4
     if is_continuation(walk.lang, walk.source, node) {
         let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
-        walk.out.push(format!("continued:{:?}", lf(text)));
+        walk.write(whole, format!("continued:{:?}", lf(text)));
         return;
     }
-    // § k6rfj5k37.h@9dx5t
+    // § k6rfj5k37.h@86adm
     if walk.lang.template && kind == "comment" && !walk.source[node.start_byte()..].starts_with('#')
     {
         // On a line that opens a document, the comment starts past the `--- ` of its action.
@@ -2805,7 +2914,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
             false => node.start_byte(),
         };
         let text = &walk.source[from..node.end_byte()];
-        walk.out.push(format!("action:{:?}", lf(text)));
+        walk.write((from, node.end_byte()), format!("action:{:?}", lf(text)));
         return;
     }
     if walk.lang.template && kind == "---" && !walk.source[node.start_byte()..].starts_with("---") {
@@ -2831,7 +2940,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
         }
     }
     let shape = matches!(walk.mode, WalkMode::Shape | WalkMode::Callee);
-    let erase_types = shape && !walk.keep_types && erases_types(walk.lang);
+    let erase_types = shape && erases_types(walk.lang);
     if erase_types && is_type_wrapper(kind) {
         walk_children(walk, node);
         return;
@@ -2839,7 +2948,8 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
     if erase_types && matches!(kind, "as" | "satisfies") {
         return;
     }
-    if erase_types && (is_type_syntax(kind) || is_type_field(field)) {
+    if erase_types && (is_type_syntax(kind) || is_type_field(field)) && !names_a_class(node, field)
+    {
         return;
     }
     if shape && walk.lang.id == "rust" && matches!(kind, "lifetime" | "lifetime_parameter") {
@@ -2862,7 +2972,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
     }
     if walk.lang.id == "markdown" {
         if let Some((level, inline)) = heading_parts(node) {
-            walk.out.push(format!("heading:{level}"));
+            walk.write(whole, format!("heading:{level}"));
             if let Some(inline) = inline {
                 walk_node(walk, inline, None);
             }
@@ -2870,7 +2980,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
             return;
         }
         if let Some(form) = markdown_form(walk.source, node) {
-            walk.out.push(form);
+            walk.write(whole, form);
             return;
         }
     }
@@ -2892,27 +3002,26 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
             prose_text(text)
         };
         if !read.is_empty() {
-            walk.out.push(format!("{kind}:{read}"));
+            walk.write(whole, format!("{kind}:{read}"));
         }
         return;
     }
     if let Some(value) = plain_string(walk.lang, walk.source, node)
         .or_else(|| joined_string(walk.lang, walk.source, node))
     {
-        walk.out.push(format!("string:{value:?}"));
+        walk.write(whole, format!("string:{value:?}"));
         return;
     }
     if walk.lang.id == "yaml" {
-        if let Some(value) = yaml_scalar(walk.source, node) {
-            walk.out.push(value);
+        if let Some(value) = yaml_scalar(walk.lang, walk.source, node) {
+            walk.write(whole, value);
             return;
         }
     }
     if walk.lang.id == "css" && kind == "color_value" {
         // A hex color is read the same in either case.
         let text = node.utf8_text(walk.source.as_bytes()).unwrap_or("");
-        walk.out
-            .push(format!("{kind}:{}", text.to_ascii_lowercase()));
+        walk.write(whole, format!("{kind}:{}", text.to_ascii_lowercase()));
         return;
     }
     let was_literal = walk.literal;
@@ -2921,7 +3030,7 @@ fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
     }
     if node.child_count() == 0 {
         let leaf = leaf_token(walk, node);
-        walk.out.push(leaf);
+        walk.write(whole, leaf);
     } else {
         walk.out.push(kind.to_string());
         walk_children(walk, node);
@@ -2997,7 +3106,7 @@ fn lf(text: &str) -> std::borrow::Cow<'_, str> {
 /// keeps the bytes of its quoted attribute values, and an inline element that keeps its
 /// whitespace keeps the bytes of its text, as the HTML grammar reads them.
 fn prose_text(text: &str) -> String {
-    // § k6rfj5k37.a@qrpxy
+    // § k6rfj5k37.a@41q21
     let text = &with_titles_quoted(text);
     let mut parts = Vec::new();
     let mut prose = String::new();
@@ -3129,8 +3238,8 @@ fn reference_resolutions(
     tree: &Tree,
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
-) -> Vec<String> {
-    // § kv22y3ap6.i@gj30d
+) -> Vec<(String, Option<(usize, usize)>)> {
+    // § kv22y3ap6.i@9n4ms
     let mut found = Vec::new();
     let mut inlines = Vec::new();
     let mut stack = vec![tree.root_node()];
@@ -3160,6 +3269,12 @@ fn reference_resolutions(
                     node.start_byte(),
                     link_label(label),
                     format!("{destination:?}:{:?}", collapse(title)),
+                    node.start_byte()
+                        + node
+                            .utf8_text(source.as_bytes())
+                            .unwrap_or("")
+                            .trim_end()
+                            .len(),
                 ));
             }
             continue;
@@ -3169,24 +3284,28 @@ fn reference_resolutions(
             if let Some((label, content)) = footnote_definition(text) {
                 // An indented block after the definition continues it, as GFM reads it.
                 let mut read = vec![prose_text(content)];
+                let mut to = node.start_byte() + text.trim_end().len();
                 let mut next = node.next_named_sibling();
                 while let Some(block) = next.filter(|b| b.kind() == "indented_code_block") {
-                    read.push(prose_text(block.utf8_text(source.as_bytes()).unwrap_or("")));
+                    let text = block.utf8_text(source.as_bytes()).unwrap_or("");
+                    read.push(prose_text(text));
+                    to = block.start_byte() + text.trim_end().len();
                     next = block.next_named_sibling();
                 }
                 found.push((
                     node.start_byte(),
                     link_label(label),
                     format!("footnote:{:?}", read.join(" ")),
+                    to,
                 ));
             }
         }
         stack.extend(node.named_children(&mut node.walk()));
     }
     found.sort();
-    let mut definitions: HashMap<String, String> = HashMap::new();
-    for (_, label, target) in found {
-        definitions.entry(label).or_insert(target);
+    let mut definitions: HashMap<String, (String, (usize, usize))> = HashMap::new();
+    for (at, label, target, to) in found {
+        definitions.entry(label).or_insert((target, (at, to)));
     }
     inlines.sort_by_key(|n| n.start_byte());
     let mut out = Vec::new();
@@ -3223,8 +3342,9 @@ fn reference_resolutions(
         labels.sort_by_key(|(at, _)| *at);
         for (_, label) in labels {
             let label = link_label(label);
-            let target = definitions.get(&label).map_or("none", String::as_str);
-            out.push(format!("ref:{label:?}:{target}"));
+            let found = definitions.get(&label);
+            let target = found.map_or("none", |(target, _)| target.as_str());
+            out.push((format!("ref:{label:?}:{target}"), found.map(|(_, at)| *at)));
         }
     }
     out
@@ -3305,7 +3425,7 @@ fn with_titles_quoted(text: &str) -> std::borrow::Cow<'_, str> {
 /// `<pre>`, a `<script>` or a `<style>` keep their bytes, comments go and the rest of its
 /// whitespace collapses. Empty when it holds nothing but comments, as a marker's block does.
 fn html_block_text(text: &str) -> String {
-    // § k6rfj5k37.a@g516y
+    // § k6rfj5k37.a@d2ftp
     let text = lf(text);
     let Some(tree) = parse(&HTML, &text) else {
         return format!("{text:?}");
@@ -3320,10 +3440,10 @@ fn html_block_text(text: &str) -> String {
         punch: &[],
         mode: WalkMode::Complete,
         locals: &locals,
-        keep_types: false,
         literal: false,
         holes: Vec::new(),
         out: &mut parts,
+        read: &mut Vec::new(),
     };
     walk_children(&mut walk, tree.root_node());
     if parts.is_empty() {
@@ -3469,6 +3589,7 @@ fn literal_effect(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<bool>
                 | "raw_string"
                 | "ansi_c_string"
                 | "translated_string"
+                | "expansion"
                 | "heredoc_redirect"
                 | "heredoc_body"
         ),
@@ -3603,12 +3724,13 @@ const YAML_1_1_WORDS: &[&str] = &["y", "yes", "n", "no", "true", "false", "on", 
 /// no line break, write their value: `"web"`, `'web'` and `web` are one string. Any other plain
 /// scalar keeps its type apart, its lines folded as YAML folds them. A block scalar with no
 /// indentation indicator writes its lines without the indentation they share.
-fn yaml_scalar(source: &str, node: Node<'_>) -> Option<String> {
-    // § k6rfj5k37.a@j9tk3
+fn yaml_scalar(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<String> {
+    // § k6rfj5k37.a@319p5
     let text = lf(node.utf8_text(source.as_bytes()).ok()?);
     let quoted = || {
+        // What an action renders may hold an escape, which only double quotes read.
         text.get(1..text.len().checked_sub(1)?)
-            .filter(|body| !body.contains('\n'))
+            .filter(|body| !body.contains('\n') && !(lang.template && body.contains("{{")))
     };
     match node.kind() {
         "plain_scalar" => {
@@ -3728,9 +3850,7 @@ pub fn textarea_ranges(source: &str, tree: &Tree) -> Vec<(usize, usize)> {
 /// An HTML element whose text keeps its whitespace as written.
 fn keeps_whitespace(source: &str, element: Node<'_>) -> bool {
     let tag = html_tag(source, element);
-    ["pre", "textarea", "listing", "plaintext", "xmp"]
-        .iter()
-        .any(|t| t.eq_ignore_ascii_case(tag))
+    KEEPS_TEXT.iter().any(|t| t.eq_ignore_ascii_case(tag))
 }
 
 /// A quote that opens or closes a string whose value does not depend on which quote it is.
@@ -4033,12 +4153,18 @@ fn transparent_child<'a>(lang: &LangSpec, node: Node<'a>) -> Option<Node<'a>> {
 /// and `({})` is no block, and the object of a member, call, `new` or template, where they end
 /// an optional chain, `(a?.b).c`.
 fn redundant_parentheses(parens: Node<'_>, inner: Node<'_>) -> bool {
-    // § k6rfj5k37.a@mrk8f
+    // § k6rfj5k37.a@7e90n
     if inner.kind().starts_with("jsx_") {
         return true;
     }
-    let Some(parent) = parens.parent() else {
-        return false;
+    // The walk drops a `!`, so the pair stands where its non-null assertion does.
+    let mut outer = parens;
+    let parent = loop {
+        match outer.parent() {
+            Some(p) if p.kind() == "non_null_expression" => outer = p,
+            Some(p) => break p,
+            None => return false,
+        }
     };
     if parent.kind() == "parenthesized_expression" {
         return true;
@@ -4046,7 +4172,7 @@ fn redundant_parentheses(parens: Node<'_>, inner: Node<'_>) -> bool {
     let holds = |field: &str| {
         parent
             .child_by_field_name(field)
-            .is_some_and(|n| n.id() == parens.id())
+            .is_some_and(|n| n.id() == outer.id())
     };
     let ends_chain = match parent.kind() {
         "member_expression" | "subscript_expression" => holds("object"),
@@ -4124,10 +4250,7 @@ fn redundant_parentheses(parens: Node<'_>, inner: Node<'_>) -> bool {
     if mixes_nullish(inner) != mixes_nullish(parent) && (inner_rank <= 2 || outer_rank <= 2) {
         return false;
     }
-    let left = parent
-        .child_by_field_name("left")
-        .is_some_and(|l| l.id() == parens.id());
-    inner_rank > outer_rank || (inner_rank == outer_rank && left && outer_rank != 11)
+    inner_rank > outer_rank || (inner_rank == outer_rank && holds("left") && outer_rank != 11)
 }
 
 /// Whether a binary `in` stands anywhere in `node`.
@@ -4302,7 +4425,7 @@ fn tail_only(block: Node<'_>) -> Option<Node<'_>> {
 }
 
 fn walk_children<'a>(walk: &mut Walk<'a>, node: Node<'a>) {
-    // § k6rfj5k37.b@dafxd
+    // § k6rfj5k37.b@fj74w
     let mut cursor = node.walk();
     if !cursor.goto_first_child() {
         return;
@@ -4321,12 +4444,7 @@ fn walk_children<'a>(walk: &mut Walk<'a>, node: Node<'a>) {
         if is_trailing_separator(walk.lang, walk.source, node, &children[..i], &children[i..]) {
             continue;
         }
-        let kept = !walk.keep_types && child_field.is_some_and(|f| keeps_type(node.kind(), f));
-        walk.keep_types |= kept;
         walk_node(walk, child, child_field);
-        if kept {
-            walk.keep_types = false;
-        }
     }
     gap(walk, at, node.end_byte());
 }
@@ -4335,12 +4453,13 @@ fn walk_children<'a>(walk: &mut Walk<'a>, node: Node<'a>) {
 /// a format specifier, the text of a code block or a string around its escapes. Outside a
 /// literal, whitespace there is formatting.
 fn gap(walk: &mut Walk<'_>, from: usize, to: usize) {
-    // § k6rfj5k37.a@5thdg
+    // § k6rfj5k37.a@y5g0e
     let (from, to) = (from.max(walk.start), to.min(walk.end));
     if from >= to {
         return;
     }
     let mut kept = String::new();
+    let mut pieces = Vec::new();
     let mut at = from;
     let mut punch: Vec<_> = walk
         .punch
@@ -4349,18 +4468,20 @@ fn gap(walk: &mut Walk<'_>, from: usize, to: usize) {
         .filter(|(s, e)| *s < to && *e > from)
         .collect();
     let shape = matches!(walk.mode, WalkMode::Shape | WalkMode::Callee);
-    if shape && !walk.keep_types && erases_types(walk.lang) {
+    if shape && erases_types(walk.lang) {
         punch.extend(typed_tag_args(walk.lang, walk.source, from, to));
     }
     punch.sort();
     for &(s, e) in &punch {
         if s > at {
             kept.push_str(&walk.source[at..s]);
+            pieces.push((at, s));
         }
         at = at.max(e);
     }
     if at < to {
         kept.push_str(&walk.source[at..to]);
+        pieces.push((at, to));
     }
     // A grammar may cut a CRLF line break between its two bytes.
     if kept.ends_with('\r') && walk.source.as_bytes().get(to) == Some(&b'\n') {
@@ -4378,6 +4499,7 @@ fn gap(walk: &mut Walk<'_>, from: usize, to: usize) {
     }
     if walk.literal {
         walk.out.push(format!("gap:{:?}", lf(&kept)));
+        pieces.into_iter().for_each(|piece| walk.reads(piece));
         return;
     }
     // A JSONC gap outside a string holds only whitespace and the trailing commas `untrail`
@@ -4394,6 +4516,7 @@ fn gap(walk: &mut Walk<'_>, from: usize, to: usize) {
     let collapsed = collapse(&joined);
     if !collapsed.is_empty() {
         walk.out.push(format!("gap:{collapsed}"));
+        pieces.into_iter().for_each(|piece| walk.reads(piece));
     } else if joined.is_empty() {
         walk.out.push("gap:".to_string());
     }
@@ -4583,6 +4706,21 @@ fn is_type_wrapper(kind: &str) -> bool {
     )
 }
 
+/// The name of a TypeScript class, which the grammar reads as a type though it is a value: an
+/// importer, a framework and `instanceof` read it at run time.
+fn names_a_class(node: Node<'_>, field: Option<&str>) -> bool {
+    node.kind() == "type_identifier"
+        && field == Some("name")
+        && node.parent().is_some_and(|p| is_class_kind(p.kind()))
+}
+
+fn is_class_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "class_declaration" | "class" | "abstract_class_declaration"
+    )
+}
+
 fn is_type_field(field: Option<&str>) -> bool {
     field.is_some_and(|f| TYPE_FIELDS.contains(&f))
 }
@@ -4660,16 +4798,11 @@ fn is_kept_attribute(source: &str, node: Node<'_>) -> bool {
 /// the bases and decorators of a class, the generics, trait and type of a Rust `impl`, the
 /// supertraits of a trait, and the selector or prelude of a CSS rule.
 fn is_header_kind(lang: &LangSpec, kind: &str) -> bool {
-    // § kv22y3ap6.b@wxt3z
+    // § kv22y3ap6.b@k3p5j
     match lang.id {
         "rust" => matches!(kind, "impl_item" | "trait_item"),
         "python" => kind == "class_definition",
-        "javascript" | "typescript" | "tsx" => {
-            matches!(
-                kind,
-                "class_declaration" | "class" | "abstract_class_declaration"
-            )
-        }
+        "javascript" | "typescript" | "tsx" => is_class_kind(kind),
         "css" => matches!(
             kind,
             "rule_set" | "media_statement" | "supports_statement" | "at_rule"
@@ -4767,6 +4900,17 @@ fn name_and_visibility(node: Node<'_>) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The name a JavaScript, TypeScript or Python constant or class declares.
+fn declared_name(node: Node<'_>) -> Option<Node<'_>> {
+    match node.kind() {
+        "variable_declarator" | "class_definition" => node.child_by_field_name("name"),
+        "assignment" => node.child_by_field_name("left"),
+        kind if is_class_kind(kind) => node.child_by_field_name("name"),
+        _ => None,
+    }
+    .filter(|name| matches!(name.kind(), "identifier" | "type_identifier"))
+}
+
 /// The bodies of the arms before the one that holds the span starting at `start`, of each Rust or
 /// Python `match` and JavaScript or TypeScript `switch` of `chain`, the nodes around the span from
 /// the innermost to its unit, that no loop of `chain` holds: those arms never run before the
@@ -4847,7 +4991,7 @@ struct Around {
 /// no function around, the top-level statement around the span stands for it. The names and the
 /// visibility of the function and of the headers are punched out.
 fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usize)) -> Around {
-    // § kv22y3ap6.b@pxjyd
+    // § kv22y3ap6.b@jyg11
     if !matches!(
         lang.id,
         "rust" | "python" | "javascript" | "typescript" | "tsx" | "bash" | "css" | "kcl" | "lua"
@@ -4898,16 +5042,25 @@ fn prefix(lang: &LangSpec, source: &str, tree: &Tree, (start, end): (usize, usiz
         }
     }
     if from < start {
-        let mut punch = if function.is_some() {
-            name_and_visibility(unit)
-        } else {
-            Vec::new()
+        // § k6rfj5k37.k@ntppm
+        let mut punch = match function {
+            Some(_) => name_and_visibility(unit),
+            None if receiver.is_some() => Vec::new(),
+            None => chain[..=at]
+                .iter()
+                .rev()
+                .find_map(|n| declared_name(*n))
+                .filter(|name| name.end_byte() <= start)
+                .map(|name| (name.start_byte(), name.end_byte()))
+                .into_iter()
+                .collect(),
         };
+        // § end k6rfj5k37.k
         punch.extend(earlier_arms(lang, &chain[..=at], start));
         punch.sort_unstable();
         out.before.push((from, start, punch));
     }
-    // § kv22y3ap6.c@7mwy6
+    // § kv22y3ap6.c@s1v30
     // The call that receives a closure the span sits in reads whole, its arguments after the
     // closure included: a dependency array or a delay decides when the span runs.
     let closure = chain[..at].iter().position(|n| {
@@ -5014,8 +5167,7 @@ fn code_leaves(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> Vec<(u
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         let (s, e) = (node.start_byte(), node.end_byte());
-        let comment = (lang.skip_kind)(node.kind()) && node.kind().contains("comment");
-        if e <= start || s >= end || s == e || comment {
+        if e <= start || s >= end || s == e || lang.is_comment(node.kind()) {
             continue;
         }
         if node.child_count() == 0 {
@@ -5035,7 +5187,7 @@ fn code_leaves(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> Vec<(u
 /// end of its last. A Python block starts at its first statement and ends with its last, so a
 /// stretch whose marker or `end` line stands at the edge of a block is placed by its code.
 fn code_extent(lang: &LangSpec, tree: &Tree, start: usize, end: usize) -> (usize, usize) {
-    // § kv22y3ap6.b@hcw86
+    // § kv22y3ap6.b@8jgjc
     let leaves = code_leaves(lang, tree, start, end);
     match (leaves.first(), leaves.last()) {
         (Some(&(s, _)), Some(&(_, e))) => (s, e),
@@ -5086,25 +5238,18 @@ pub fn read_stretches(
     end: usize,
 ) -> Vec<(Read, Stretch)> {
     let around = prefix(lang, source, tree, (start, end));
-    let held = |a: usize, b: usize| {
-        around
-            .before
-            .iter()
-            .chain(&around.after)
-            .any(|&(s, e, _)| s <= a && b <= e)
-    };
-    let attributes: Vec<Stretch> = governing_attributes(lang, source, tree, start, end)
-        .into_iter()
-        .map(|attr| (attr.start_byte(), attr.end_byte(), Vec::new()))
-        .filter(|&(a, b, _)| !held(a, b))
-        .collect();
+    let attributes = outer_attributes(lang, source, tree, (start, end), &around);
     let mut out: Vec<(Read, Stretch)> = around
         .before
         .into_iter()
         .chain(around.after)
         .map(|stretch| (Read::Prefix, stretch))
         .collect();
-    out.extend(attributes.into_iter().map(|attr| (Read::Attribute, attr)));
+    out.extend(
+        attributes
+            .into_iter()
+            .map(|(s, e)| (Read::Attribute, (s, e, Vec::new()))),
+    );
     let above = above_stretches(lang, source, tree, (start, end));
     out.extend(above.into_iter().map(|stretch| (Read::Above, stretch)));
     out
@@ -5124,6 +5269,27 @@ pub fn above_stretches(
     };
     out.extend(section_header(lang, tree, extent).map(|(s, e)| (s, e, Vec::new())));
     out
+}
+
+/// The governing attributes of the span `start..end` that no stretch of `around` holds.
+fn outer_attributes(
+    lang: &LangSpec,
+    source: &str,
+    tree: &Tree,
+    (start, end): (usize, usize),
+    around: &Around,
+) -> Vec<(usize, usize)> {
+    governing_attributes(lang, source, tree, start, end)
+        .into_iter()
+        .map(|attr| (attr.start_byte(), attr.end_byte()))
+        .filter(|&(a, b)| {
+            !around
+                .before
+                .iter()
+                .chain(&around.after)
+                .any(|&(s, e, _)| s <= a && b <= e)
+        })
+        .collect()
 }
 
 /// The Rust attributes that govern the extent from outside it, outer first: a `cfg` on the
@@ -5264,8 +5430,8 @@ struct Site<'a> {
     node: Node<'a>,
     from: usize,
     to: usize,
-    /// A binding read by its name from outside its scope, a Python keyword parameter or class
-    /// attribute: it shadows like a local and keeps its text.
+    /// A binding something may read by its name from outside its scope: it shadows like a local
+    /// and keeps its text.
     named: bool,
     /// Ranges inside `from..to` it is not visible in: the function bodies of a Python class,
     /// which do not see the names of the class body.
@@ -5277,6 +5443,47 @@ impl Site<'_> {
     fn sees(&self, at: usize) -> bool {
         self.from <= at && at < self.to && !self.gaps.iter().any(|&(s, e)| s <= at && at < e)
     }
+}
+
+/// The binding sites and the reads of names in `extent`, no site in a language whose names all
+/// keep their text. A name is a number only where nothing outside its scope can read it, which
+/// only the body of a function proves: every other site is `named`.
+// § k6rfj5k37.j@qsd7z
+fn find_locals<'a>(
+    lang: &LangSpec,
+    source: &str,
+    tree: &'a Tree,
+    extent: &Extent<'_>,
+) -> (Vec<Site<'a>>, Vec<Node<'a>>) {
+    let (mut sites, refs) = match lang.scoping {
+        Scoping::Free => return (Vec::new(), Vec::new()),
+        Scoping::Query(query) => query_locals(lang, query, source, tree, extent),
+        Scoping::Rust => rust_locals(source, tree, extent),
+        Scoping::Python => python_locals(source, tree, extent),
+    };
+    for site in &mut sites {
+        site.named |= !in_function(lang, site);
+    }
+    (sites, refs)
+}
+
+/// Whether the whole scope of `site` lies inside a function: the innermost function or class
+/// around it is a function, as a Python lambda and comprehension are.
+fn in_function(lang: &LangSpec, site: &Site<'_>) -> bool {
+    std::iter::successors(site.node.parent(), |n| n.parent())
+        .filter(|n| n.start_byte() <= site.from && site.to <= n.end_byte())
+        .find(|n| is_function_kind(lang, n.kind()) || PY_SCOPES.contains(&n.kind()))
+        .is_some_and(|n| n.kind() != "class_definition")
+}
+
+/// The innermost of `sites` that binds the name `node` reads.
+fn resolve<'s, 'a>(sites: &'s [Site<'a>], source: &str, node: Node<'_>) -> Option<&'s Site<'a>> {
+    let text = |n: Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("");
+    let name = text(node);
+    sites
+        .iter()
+        .filter(|s| s.sees(node.start_byte()) && text(s.node) == name)
+        .max_by_key(|s| (s.from, std::cmp::Reverse(s.to)))
 }
 
 /// What each local name leaf of the span and its prefix writes, keyed by node id: `$n`, the
@@ -5293,7 +5500,7 @@ fn local_numbers(
     ranges: &[Range<'_>],
     binders: &[Range<'_>],
 ) -> HashMap<usize, String> {
-    // § k6rfj5k37.d@whcnt
+    // § k6rfj5k37.j@2rbgf
     let extent = Extent { ranges };
     // A span nested in the extent is cut out of what it writes, but the locals it binds are
     // still numbered in place, so a read of one in the extent survives a rename and a rebind
@@ -5302,26 +5509,15 @@ fn local_numbers(
     let whole = Extent { ranges: &unpunched };
     let all: Vec<Range<'_>> = unpunched.iter().chain(binders).copied().collect();
     let wide = Extent { ranges: &all };
-    let (sites, refs) = match lang.scoping {
-        Scoping::Free => return HashMap::new(),
-        Scoping::Query(query) => query_locals(lang, query, source, tree, &wide),
-        Scoping::Rust => rust_locals(source, tree, &wide),
-        Scoping::Python => python_locals(source, tree, &wide),
-    };
+    let (sites, refs) = find_locals(lang, source, tree, &wide);
     let text = |n: Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("");
-    let resolve = |sites: &[Site<'_>], node: Node<'_>| {
-        sites
-            .iter()
-            .filter(|s| text(s.node) == text(node) && s.sees(node.start_byte()))
-            .max_by_key(|s| (s.from, std::cmp::Reverse(s.to)))
-            .map(|s| s.node.id())
-    };
     let sites: Vec<Site<'_>> = sites.into_iter().filter(|s| wide.holds(s.node)).collect();
     let site_ids: HashSet<usize> = sites.iter().map(|s| s.node.id()).collect();
     let read: HashSet<usize> = refs
         .iter()
         .filter(|n| extent.holds(**n) && !site_ids.contains(&n.id()))
-        .filter_map(|n| resolve(&sites, *n))
+        .filter_map(|n| resolve(&sites, source, *n))
+        .map(|s| s.node.id())
         .collect();
     let mut sites: Vec<Site<'_>> = sites
         .into_iter()
@@ -5337,7 +5533,6 @@ fn local_numbers(
         .collect();
     let mut variables: HashMap<(&str, usize, usize), usize> = HashMap::new();
     let mut number: HashMap<usize, Option<usize>> = HashMap::new();
-    let mut by_name: HashMap<&str, Vec<&Site<'_>>> = HashMap::new();
     let mut out = HashMap::new();
     for site in &sites {
         let name = text(site.node);
@@ -5347,7 +5542,6 @@ fn local_numbers(
             *variables.entry(key).or_insert(next)
         });
         number.insert(site.node.id(), n);
-        by_name.entry(name).or_default().push(site);
         let written = match n {
             Some(n) if !site.named => label(site.node, name, n),
             _ => name.to_string(),
@@ -5358,14 +5552,7 @@ fn local_numbers(
         if !extent.holds(node) || number.contains_key(&node.id()) {
             continue;
         }
-        let at = node.start_byte();
-        let site = by_name.get(text(node)).and_then(|sites| {
-            sites
-                .iter()
-                .filter(|s| s.sees(at))
-                .max_by_key(|s| (s.from, std::cmp::Reverse(s.to)))
-        });
-        if let Some(site) = site {
+        if let Some(site) = resolve(&sites, source, node) {
             let written = match number[&site.node.id()] {
                 Some(n) if !site.named => label(node, text(node), n),
                 _ => text(node).to_string(),
@@ -5394,6 +5581,39 @@ fn macro_string_names(source: &str, leaf: Node<'_>) -> Vec<String> {
         .into_iter()
         .map(|(s, e)| text[s..e].to_string())
         .collect()
+}
+
+/// How the tokens of a macro read the identifier `leaf` among them: a standard macro reads a
+/// field, a method or a path segment as code outside a macro does, never as a local.
+enum MacroName {
+    Local,
+    /// The macro may read the name beside its value: any macro but one of the standard library,
+    /// and there a field, `P { max }` or `P { max: 1 }`.
+    Read,
+    Member,
+}
+
+fn macro_name<'a>(source: &str, leaf: Node<'a>, group: Node<'_>) -> MacroName {
+    if group.kind() != "token_tree" {
+        return MacroName::Local;
+    }
+    if in_user_macro(source, group) {
+        return MacroName::Read;
+    }
+    let token = |step: fn(&Node<'a>) -> Option<Node<'a>>| {
+        let mut at = step(&leaf);
+        while let Some(n) = at.filter(|n| n.kind().ends_with("_comment")) {
+            at = step(&n);
+        }
+        at.map_or("", |n| n.utf8_text(source.as_bytes()).unwrap_or(""))
+    };
+    let (before, after) = (token(Node::prev_sibling), token(Node::next_sibling));
+    let braced = source[group.start_byte()..].starts_with('{');
+    match (before, after) {
+        ("." | "::", _) | (_, "::" | "!") => MacroName::Member,
+        ("{" | ",", "," | "}" | ":") if braced => MacroName::Read,
+        _ => MacroName::Local,
+    }
 }
 
 /// The byte ranges, in `text`, of the names a Rust format string captures: `{name}`,
@@ -5459,7 +5679,7 @@ fn format_captures(text: &str) -> Vec<(usize, usize)> {
 /// byte range: the names the follow index may resolve to a constant. A binding of the same
 /// name in the item shadows the constant, as it does for the shape.
 pub fn free_names(lang: &LangSpec, source: &str, tree: &Tree) -> Vec<(String, usize, usize)> {
-    // § kv22y3ap6.e@v4dkg
+    // § kv22y3ap6.e@st8fd
     if !matches!(
         lang.id,
         "rust" | "javascript" | "typescript" | "tsx" | "python"
@@ -5499,36 +5719,23 @@ pub fn free_names(lang: &LangSpec, source: &str, tree: &Tree) -> Vec<(String, us
         let ranges: &[Range<'_>] = &[(item.start_byte(), item.end_byte(), &[])];
         let locals = local_numbers(lang, source, tree, ranges, &[]);
         let extent = Extent { ranges };
-        visit(
-            item,
-            None,
-            Some(root),
-            &extent,
-            &mut |node, field, parent| {
-                // The capitalised tag of a JSX element reads the component it names.
-                let tag = parent.is_some_and(|p| {
-                    matches!(
-                        p.kind(),
-                        "jsx_opening_element" | "jsx_closing_element" | "jsx_self_closing_element"
-                    )
-                }) && node
-                    .utf8_text(source.as_bytes())
-                    .is_ok_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()));
-                let declared = !tag
-                    && field.is_some_and(|f| matches!(f, "name" | "macro" | "label" | "attribute"));
-                // A JavaScript shorthand `{ MAX }` reads the name it keys.
-                let read = matches!(node.kind(), "identifier" | "shorthand_property_identifier");
-                // A name a refutable Rust pattern binds may be a constant it matches: read by
-                // name, as a constant is.
-                let matched = || lang.id == "rust" && refutable(node);
-                if read && !declared && (!locals.contains_key(&node.id()) || matched()) {
-                    if let Ok(name) = node.utf8_text(source.as_bytes()) {
-                        out.push((name.to_string(), node.start_byte(), node.end_byte()));
-                    }
+        visit(item, None, Some(root), &extent, &mut |node, field, _| {
+            // The capitalised tag of a JSX element reads the component it names.
+            let tag = jsx_tag(source, node) == Some(true);
+            let declared = !tag
+                && field.is_some_and(|f| matches!(f, "name" | "macro" | "label" | "attribute"));
+            // A JavaScript shorthand `{ MAX }` reads the name it keys.
+            let read = matches!(node.kind(), "identifier" | "shorthand_property_identifier");
+            // A name a refutable Rust pattern binds may be a constant it matches: read by
+            // name, as a constant is.
+            let matched = || lang.id == "rust" && refutable(node);
+            if read && !declared && (!locals.contains_key(&node.id()) || matched()) {
+                if let Ok(name) = node.utf8_text(source.as_bytes()) {
+                    out.push((name.to_string(), node.start_byte(), node.end_byte()));
                 }
-                true
-            },
-        );
+            }
+            true
+        });
     }
     out
 }
@@ -5556,7 +5763,7 @@ pub fn uses_after(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<usize> {
-    // § b97mwqfe3.b@94y5k
+    // § b97mwqfe3.b@64k92
     let Some((from, to)) = prefix(lang, source, tree, (start, end)).unit else {
         return Vec::new();
     };
@@ -5565,40 +5772,25 @@ pub fn uses_after(
     }
     let ranges = [(from, to, &[][..])];
     let unit = Extent { ranges: &ranges };
-    let (sites, refs) = match lang.scoping {
-        Scoping::Free => return Vec::new(),
-        Scoping::Query(query) => query_locals(lang, query, source, tree, &unit),
-        Scoping::Rust => rust_locals(source, tree, &unit),
-        Scoping::Python => python_locals(source, tree, &unit),
+    let (sites, refs) = find_locals(lang, source, tree, &unit);
+    let span_ranges = [(start, end, punch)];
+    let span = Extent {
+        ranges: &span_ranges,
     };
-    let text = |n: Node<'_>| n.utf8_text(source.as_bytes()).unwrap_or("");
-    let in_span = |n: Node<'_>| {
-        n.start_byte() >= start
-            && n.end_byte() <= end
-            && !punch
-                .iter()
-                .any(|&(s, e)| s <= n.start_byte() && n.end_byte() <= e)
-    };
-    let resolve = |node: Node<'_>| {
-        sites
-            .iter()
-            .filter(|s| text(s.node) == text(node) && s.sees(node.start_byte()))
-            .max_by_key(|s| (s.from, std::cmp::Reverse(s.to)))
-            .map(|s| s.node.id())
-    };
+    let resolve = |node: Node<'_>| resolve(&sites, source, node).map(|s| s.node.id());
     let site_ids: HashSet<usize> = sites.iter().map(|s| s.node.id()).collect();
     let mut written: HashSet<usize> = sites
         .iter()
-        .filter(|s| in_span(s.node))
+        .filter(|s| span.holds(s.node))
         .map(|s| s.node.id())
         .collect();
     written.extend(
         refs.iter()
-            .filter(|r| in_span(**r) && writes(**r))
+            .filter(|r| span.holds(**r) && writes(**r))
             .filter_map(|r| resolve(*r)),
     );
     refs.iter()
-        .filter(|r| r.start_byte() >= end && r.end_byte() <= to && !in_span(**r))
+        .filter(|r| r.start_byte() >= end && r.end_byte() <= to && !span.holds(**r))
         .filter(|r| !site_ids.contains(&r.id()))
         .filter(|r| resolve(**r).is_some_and(|id| written.contains(&id)))
         .map(|r| r.start_byte())
@@ -5656,7 +5848,7 @@ pub fn result_callers(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<usize> {
-    // § b97mwqfe3@my1c9
+    // § b97mwqfe3@8ftcs
     let (code_start, code_end) = code_extent(lang, tree, start, end);
     let root = tree.root_node();
     let Some(function) =
@@ -5673,20 +5865,15 @@ pub fn result_callers(
     else {
         return Vec::new();
     };
-    let held = |n: Node<'_>| {
-        n.start_byte() >= start
-            && n.end_byte() <= end
-            && !punch
-                .iter()
-                .any(|&(s, e)| s <= n.start_byte() && n.end_byte() <= e)
-    };
+    let ranges = [(start, end, punch)];
+    let span = Extent { ranges: &ranges };
     let mut exits = false;
     let mut stack = vec![function];
     while let Some(node) = stack.pop() {
         if node.id() != function.id() && is_function_kind(lang, node.kind()) {
             continue;
         }
-        if held(node)
+        if span.holds(node)
             && matches!(
                 node.kind(),
                 "return_expression"
@@ -5710,7 +5897,7 @@ pub fn result_callers(
             .last();
         last
     });
-    if !exits && !last.is_some_and(held) {
+    if !exits && !last.is_some_and(|n| span.holds(n)) {
         return Vec::new();
     }
     let member = is_member(function);
@@ -5766,13 +5953,16 @@ pub enum Reach {
     Typed(String),
 }
 
-/// The last name of the function a call calls, `f` of `f()`, `m.f()` and `a::f()`, when it is a
-/// plain name, and how the call reaches it.
+/// The last name of the function a call calls, `f` of `f()`, `m.f()`, `a::f()` and `f::<T>()`,
+/// when it is a plain name, and how the call reaches it.
 fn called_node<'t>(source: &str, call: Node<'t>) -> Option<(Node<'t>, Reach)> {
-    let callee = match call.kind() {
+    let mut callee = match call.kind() {
         "function_call" => call.child_by_field_name("name")?,
         _ => call.child_by_field_name("function")?,
     };
+    if callee.kind() == "generic_function" {
+        callee = callee.child_by_field_name("function")?;
+    }
     let (name, reach) = match callee.kind() {
         "field_expression" => (callee.child_by_field_name("field")?, Reach::Method),
         "dot_index_expression" => (callee.child_by_field_name("field")?, Reach::Method),
@@ -5795,7 +5985,7 @@ fn called_node<'t>(source: &str, call: Node<'t>) -> Option<(Node<'t>, Reach)> {
     };
     matches!(
         name.kind(),
-        "identifier" | "field_identifier" | "property_identifier"
+        "identifier" | "field_identifier" | "property_identifier" | "private_property_identifier"
     )
     .then_some((name, reach))
 }
@@ -5824,21 +6014,16 @@ pub fn span_calls(
     (start, end): (usize, usize),
     punch: &[(usize, usize)],
 ) -> Vec<(String, usize, Reach)> {
-    // § b97mwqfe3@2eq25
-    let held = |n: Node<'_>| {
-        n.start_byte() >= start
-            && n.end_byte() <= end
-            && !punch
-                .iter()
-                .any(|&(s, e)| s <= n.start_byte() && n.end_byte() <= e)
-    };
+    // § b97mwqfe3@0a3r9
+    let ranges = [(start, end, punch)];
+    let span = Extent { ranges: &ranges };
     let mut out = Vec::new();
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         if node.end_byte() <= start || node.start_byte() >= end {
             continue;
         }
-        if held(node) && is_reviewed_call(node.kind()) {
+        if span.holds(node) && is_reviewed_call(node.kind()) {
             if let Some((name, reach)) = called_node(source, node) {
                 if let Ok(text) = name.utf8_text(source.as_bytes()) {
                     out.push((text.to_string(), name.start_byte(), reach));
@@ -5904,6 +6089,18 @@ fn visit<'a>(
     }
 }
 
+/// Whether `node`, the tag of a JSX element, names a component, a value read by its name, and not an
+/// element of the page. `None` for any other node.
+fn jsx_tag(source: &str, node: Node<'_>) -> Option<bool> {
+    let tag = node.parent().is_some_and(|p| {
+        matches!(
+            p.kind(),
+            "jsx_opening_element" | "jsx_closing_element" | "jsx_self_closing_element"
+        )
+    });
+    tag.then(|| !source[node.start_byte()..].starts_with(|c: char| c.is_ascii_lowercase()))
+}
+
 fn query_locals<'a>(
     lang: &LangSpec,
     query: &Query,
@@ -5925,13 +6122,14 @@ fn query_locals<'a>(
             "local.scope" => {
                 scopes.insert(capture.node.id());
             }
-            // § one pyw49tg9j.a@vpqbd
+            // § one pyw49tg9j.a@s4cjp
             "local.definition"
                 if !defs.iter().any(|d| d.id() == capture.node.id()) && !in_type(capture.node) =>
             {
-                let class = capture.node.parent().is_some_and(|p| {
-                    matches!(p.kind(), "class_declaration" | "abstract_class_declaration")
-                });
+                let class = capture
+                    .node
+                    .parent()
+                    .is_some_and(|p| is_class_kind(p.kind()));
                 let in_function = || {
                     let mut at = capture.node.parent();
                     while let Some(n) = at {
@@ -5946,7 +6144,9 @@ fn query_locals<'a>(
                     defs.push(capture.node);
                 }
             }
-            "local.reference" => refs.push(capture.node),
+            "local.reference" if jsx_tag(source, capture.node) != Some(false) => {
+                refs.push(capture.node)
+            }
             _ => {}
         }
     }
@@ -5975,12 +6175,28 @@ fn query_locals<'a>(
                 node,
                 from: scope.start_byte(),
                 to: scope.end_byte(),
-                named: false,
+                named: is_parameter_property(node),
                 gaps: Vec::new(),
             }
         })
         .collect();
     (sites, refs)
+}
+
+/// The name of a TypeScript parameter property, `constructor(private admin: Guard)`, which the
+/// whole class reads as `this.admin`.
+fn is_parameter_property(node: Node<'_>) -> bool {
+    let mut sibling = node.prev_sibling();
+    while let Some(s) = sibling {
+        if matches!(
+            s.kind(),
+            "accessibility_modifier" | "override_modifier" | "readonly"
+        ) {
+            return true;
+        }
+        sibling = s.prev_sibling();
+    }
+    false
 }
 
 /// A name inside type syntax, a tuple label or a parameter of a function type, which binds
@@ -6086,7 +6302,16 @@ fn rust_locals<'a>(
                         );
                     }
                 }
-                "identifier" if is_rust_reference(field, parent) => refs.push(node),
+                "identifier" if is_rust_reference(field, parent) => {
+                    match parent.map_or(MacroName::Local, |p| macro_name(source, node, p)) {
+                        MacroName::Member => return true,
+                        MacroName::Read => {
+                            captured.extend(node.utf8_text(source.as_bytes()).map(str::to_string));
+                        }
+                        MacroName::Local => {}
+                    }
+                    refs.push(node)
+                }
                 "shorthand_field_identifier"
                     if parent.is_some_and(|p| p.kind() == "shorthand_field_initializer") =>
                 {
@@ -6227,7 +6452,7 @@ fn python_locals<'a>(
                     .iter()
                     .position(|p| p.kind() == "positional_separator");
                 for (at, param) in params.into_iter().enumerate() {
-                    // § k6rfj5k37.d@gzmaq
+                    // § k6rfj5k37.j@q87n1
                     // A caller may bind a parameter by its name, so the name is part of the
                     // signature: only one before `/`, or a `*args` or `**kwargs`, is numbered.
                     let splat = |n: Node<'_>| {
@@ -6287,14 +6512,12 @@ fn python_locals<'a>(
             if nonlocal.contains(&(scope.id(), name)) {
                 return None;
             }
-            // A name bound in a class body is an attribute of the class.
             let class = scope.kind() == "class_definition";
-            let named = keyword.contains(&node.id()) || class;
             Some(Site {
                 node,
                 from: scope.start_byte(),
                 to: scope.end_byte(),
-                named,
+                named: keyword.contains(&node.id()),
                 gaps: if class { class_gaps(scope) } else { Vec::new() },
             })
         })
@@ -6399,11 +6622,7 @@ fn punch_holding(node: Node<'_>, punch: &[(usize, usize)]) -> Option<usize> {
 }
 
 fn punched_out(node: Node<'_>, punch: &[(usize, usize)]) -> bool {
-    let start = node.start_byte();
-    let end = node.end_byte();
-    punch
-        .iter()
-        .any(|(ps, pe)| start >= *ps && end <= *pe && end > start)
+    punch_holding(node, punch).is_some()
 }
 
 pub(crate) fn line_to_byte(source: &str, line: usize) -> Option<usize> {
@@ -6857,6 +7076,16 @@ mod placement_reads {
             let callers = result_callers(lang, &source, &tree, span, &[]);
             assert_eq!(lines(&source, &callers), [5], "{source}");
         }
+    }
+
+    #[test]
+    fn a_rust_call_with_type_arguments_is_a_caller() {
+        let source =
+            "fn cap<T>(a: T) -> bool {\n    a > 5\n}\nfn one() {\n    let x = cap::<u32>(1);\n}\n";
+        let tree = parse_source(&RUST, source).unwrap();
+        let span = span_of(source, "    a > 5", "    a > 5");
+        let callers = result_callers(&RUST, source, &tree, span, &[]);
+        assert_eq!(lines(source, &callers), [5]);
     }
 
     #[test]

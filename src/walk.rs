@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use unicode_normalization::UnicodeNormalization;
+
 /// Set by a run whose own writes are the only ones to its tree and each goes through `forget`:
 /// between two writes every walk of one directory lists the same files, so each listing is
 /// read once.
@@ -60,6 +62,13 @@ fn walked(
     let found = walk()?;
     *slot = Some(found.clone());
     Ok(found)
+}
+
+/// `path` with `/` between its directories on every system. Elsewhere than on Windows a backslash
+/// is a character of a name, as systemd escapes one in the name of a unit.
+pub fn slashed(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -237,7 +246,7 @@ impl Project {
     /// The project at `root` as revision `rev` holds it: the block it held and the nested
     /// projects it held, nothing read from the worktree.
     pub fn at_rev(root: &Path, rev: &str) -> Result<Self> {
-        // § f46qcnawn.g@v1khg
+        // § f46qcnawn.g@z1jx4
         let agents = crate::published::agents_at(root, rev)?;
         let mut project = Self::configured(
             root,
@@ -350,14 +359,14 @@ impl Patterns {
     /// The patterns of `list`, the value of the attribute `attr`. A list that includes no path is
     /// `Ok` only when it is empty, and then matches nothing.
     pub fn parse(attr: &str, list: &str) -> Result<Self> {
-        // § r40mp2y8s.a@h6dqf
+        // § r40mp2y8s.a@ngn7n
         let mut patterns = Vec::new();
         for raw in list.split_whitespace() {
             let (include, body) = match raw.strip_prefix('!') {
                 Some(rest) => (false, rest),
                 None => (true, raw),
             };
-            // § r40mp2y8s.c@577q1
+            // § r40mp2y8s.c@4qgqh
             if body.starts_with(['/', '\\']) || Path::new(body).is_absolute() {
                 bail!("the `{attr}` pattern `{raw}` is an absolute path: write it relative to the project");
             }
@@ -369,7 +378,7 @@ impl Patterns {
                 bail!("the `{attr}` pattern `{raw}` leaves the project through `..`: write it inside the project");
             }
             // § end r40mp2y8s.c
-            // § r40mp2y8s.f@xv518
+            // § r40mp2y8s.f@pyhy0
             let (mut depth, mut class) = (0usize, false);
             for c in body.chars() {
                 match c {
@@ -411,7 +420,7 @@ impl Patterns {
 
     /// Whether the list matches `rel`, relative to the project root.
     pub fn matches(&self, rel: &Path) -> bool {
-        let rel = rel.to_string_lossy().replace('\\', "/");
+        let rel = slashed(rel);
         let rel = Path::new(&rel);
         self.patterns
             .iter()
@@ -487,7 +496,7 @@ impl Notes {
 }
 
 pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § r40mp2y8s@q088w
+    // § r40mp2y8s@d9qx4
     walked("notes", root, || {
         let project = Project::at(root)?;
         let mut out = Vec::new();
@@ -499,7 +508,7 @@ pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@tfc2n
+    // § xs2e8kj86.f@s9ngn
     let project = Project::at(root)?;
     Ok(code_files(root)?
         .into_iter()
@@ -508,7 +517,7 @@ pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub fn code_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@xs16h
+    // § xs2e8kj86.f@1rrh6
     walked("code", root, || {
         read_each(code_candidates(root)?, ReadAs::Text)
     })
@@ -649,25 +658,75 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Res
     if !crate::side::is_dir(dir) {
         return Ok(());
     }
-    let listed = git_listed(dir)?;
-    descend(dir, out, &|path| {
-        keep(path) && listed.as_ref().is_none_or(|files| files.contains(path))
-    })?;
+    let mut listed = git_listed(dir)?;
+    let mut stops = Vec::new();
+    let mut meet = |path: &Path| listed.as_mut().is_none_or(|files| files.remove(path));
+    descend(
+        dir,
+        out,
+        &mut |path| meet(path) && keep(path),
+        &mut |stop| stops.push(stop),
+    )?;
     out.sort();
+    // § r4dndth75.c@9qajv
+    let mut unmet: Vec<PathBuf> = listed
+        .into_iter()
+        .flatten()
+        .filter(|path| !stops.iter().any(|stop| path.starts_with(stop)) && keep(path))
+        .collect();
+    unmet.sort();
+    // Such a file reads under the name git lists. When git lists both names, the disk holds the
+    // file of one alone, which the walk met.
+    let met = out.len();
+    for path in unmet {
+        let Some(spelled) = respelled(dir, &path)?.map(|rel| dir.join(rel)) else {
+            continue;
+        };
+        let stopped = stops.iter().any(|stop| spelled.starts_with(stop));
+        if !stopped && out[..met].binary_search(&spelled).is_err() {
+            out.push(path);
+        }
+    }
+    out.sort();
+    // § end r4dndth75.c
     Ok(())
+}
+
+/// The name under `dir` the disk gives the file `path`, when it differs from it only by case or
+/// by Unicode composition: a disk that reads both names as one opens the file by either, and
+/// git keeps the one it was added under.
+fn respelled(dir: &Path, path: &Path) -> Result<Option<PathBuf>> {
+    let regular = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file());
+    if !regular {
+        return Ok(None);
+    }
+    let real = std::fs::canonicalize(path)?;
+    let (Ok(real), Ok(name)) = (
+        real.strip_prefix(std::fs::canonicalize(dir)?),
+        path.strip_prefix(dir),
+    ) else {
+        return Ok(None);
+    };
+    let fold = |path: &Path| {
+        path.to_string_lossy()
+            .nfc()
+            .collect::<String>()
+            .to_lowercase()
+    };
+    Ok((real != name && fold(real) == fold(name)).then(|| real.to_path_buf()))
 }
 
 /// The files under `dir` that git tracks or that are untracked and not ignored, none outside
 /// git, where every file counts.
 fn git_listed(dir: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@xsv55
+    // § r4dndth75.c@ekbxs
     git_ls_files(dir, &["--cached", "--others", "--exclude-standard"])
 }
 
 /// Every directory at or below `root` that holds a file git tracks or does not ignore, `None`
 /// outside a git repository git can read, where every directory counts.
 pub fn listed_dirs(root: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@t0eyn
+    // § r4dndth75.c@wc3ya
     if !crate::side::in_git(root) {
         return Ok(None);
     }
@@ -731,34 +790,25 @@ fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
     }
     // From the root: a hook gets GIT_INDEX_FILE relative to the root, which a nested project
     // directory would resolve wrongly.
-    let out = crate::git::git(&root)
-        .args(["ls-files", "-z"])
-        .args(which)
-        .args(["--full-name", "--"])
-        .arg(match dir.strip_prefix(&root) {
-            Ok(rel) if !rel.as_os_str().is_empty() => rel.to_path_buf(),
-            _ => PathBuf::from("."),
-        })
-        .output()?;
-    if !out.status.success() {
-        bail!(
-            "git ls-files in {}: {}",
-            dir.display(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(Some(
-        out.stdout
-            .split(|&b| b == 0)
-            .filter(|rel| !rel.is_empty())
-            .map(|rel| root.join(String::from_utf8_lossy(rel).as_ref()))
-            .collect(),
-    ))
+    let under = match dir.strip_prefix(&root) {
+        Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy(),
+        _ => ".".into(),
+    };
+    let files = crate::git::ls_files(&root, None, &[which, &["--", &under]].concat())?;
+    let files = files.iter().map(|rel| root.join(rel.as_str()));
+    Ok(Some(files.collect()))
 }
 
-fn descend(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
+/// Adds to `out` each regular file below `dir` that `keep` holds, and names each directory it
+/// stops at.
+fn descend(
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+    keep: &mut dyn FnMut(&Path) -> bool,
+    stop: &mut dyn FnMut(PathBuf),
+) -> Result<()> {
     for entry in crate::side::read_dir(dir)? {
-        // § d1bc2zca5.d@9ehsr
+        // § d1bc2zca5.d@vemea
         let entry = entry?;
         let path = entry.path();
         if entry.file_name() == ".git" {
@@ -771,9 +821,10 @@ fn descend(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> 
         }
         if kind.is_dir() {
             if is_boundary(&path) || skips_dir(&path)? {
+                stop(path);
                 continue;
             }
-            descend(&path, out, keep)?;
+            descend(&path, out, keep, stop)?;
         } else if kind.is_file() && keep(&path) {
             out.push(path);
         }
@@ -784,6 +835,51 @@ fn descend(dir: &Path, out: &mut Vec<PathBuf>, keep: &dyn Fn(&Path) -> bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A disk that ignores case or composition opens a file by a name git lists and the walk
+    /// never meets: it is read under that name, once.
+    #[test]
+    fn a_file_the_disk_spells_otherwise_than_git_reads_under_the_name_git_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            crate::git::run(dir.path(), args).unwrap();
+        };
+        git(&["init", "-q"]);
+        for file in ["Util.py", "gone.py", "caf\u{e9}.py"] {
+            std::fs::write(dir.path().join(file), "x = 1\n").unwrap();
+        }
+        git(&["add", "-A"]);
+        std::fs::remove_file(dir.path().join("gone.py")).unwrap();
+        let read = || {
+            let mut out = Vec::new();
+            walk(dir.path(), &mut out, &|_| true).unwrap();
+            out
+        };
+        let listed = read();
+        assert_eq!(listed.len(), 2);
+        if !dir.path().join("UTIL.PY").exists() {
+            return;
+        }
+        for (from, to) in [("Util.py", "util.py"), ("caf\u{e9}.py", "cafe\u{301}.py")] {
+            std::fs::rename(dir.path().join(from), dir.path().join(to)).unwrap();
+            assert_eq!(read(), listed);
+            std::fs::rename(dir.path().join(to), dir.path().join(from)).unwrap();
+        }
+        // Git holds both names, of which the disk holds one file.
+        let blob = crate::git::run(dir.path(), &["rev-parse", ":Util.py"]).unwrap();
+        git(&[
+            "-c",
+            "core.ignoreCase=false",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+        ]
+        .iter()
+        .copied()
+        .chain([format!("100644,{blob},util.py").as_str()])
+        .collect::<Vec<_>>());
+        assert_eq!(read(), listed);
+    }
 
     #[test]
     fn a_decisions_pattern_outside_the_project_or_not_a_glob_is_refused() {
@@ -858,12 +954,7 @@ mod tests {
         let rels = |files: Vec<PathBuf>| -> Vec<String> {
             files
                 .iter()
-                .map(|p| {
-                    p.strip_prefix(dir.path())
-                        .unwrap()
-                        .to_string_lossy()
-                        .replace('\\', "/")
-                })
+                .map(|p| slashed(p.strip_prefix(dir.path()).unwrap()))
                 .collect()
         };
         std::fs::write(dir.path().join("AGENTS.md"), "<silcrow>\n</silcrow>\n").unwrap();

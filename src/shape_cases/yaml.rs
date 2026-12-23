@@ -185,7 +185,7 @@ fn a_duplicate_key_in_a_mapping_that_holds_or_encloses_a_span_fails() {
     let elsewhere = "a:\n  x: 1\n  x: 2\nb:\n  # pin\n  y: 1\n";
     assert!(dupes(elsewhere).is_empty());
     let marked = after.replace("# pin", "# § abcdefgh1");
-    let checked = crate::span::verify_file(Path::new("k.yaml"), &marked, SERIALIZATION);
+    let checked = crate::span::verify_file(Path::new("k.yaml"), &marked);
     assert!(
         checked
             .errors
@@ -529,4 +529,43 @@ fn a_marker_line_inside_a_block_scalar_of_a_partial_is_text() {
     let literal = literal_lines(&HELM, &marked, &tree);
     let lines: Vec<usize> = (0..literal.len()).filter(|&i| literal[i]).collect();
     assert_eq!(lines, [6], "only the line inside `notes: |`");
+}
+
+/// The action lines below an entry that stand deeper than it render its value.
+#[test]
+fn a_template_entry_holds_the_deeper_actions_below_it() {
+    let src = "spec:\n  # pin\n  resources:\n    {{- toYaml .Values.resources | nindent 4 }}\n  {{- if .Values.on }}\n  # pin\n  labels:\n    app: shop\n    # why\n    {{- include \"shop.labels\" . | nindent 4 }}\n  {{- end }}\n";
+    let span = |line: usize| {
+        let tree = parse(&HELM, src).expect("parse");
+        let (s, e) = span_range(&HELM, src, &tree, line).expect("span");
+        &src[s..e]
+    };
+    assert_eq!(
+        span(2),
+        "resources:\n    {{- toYaml .Values.resources | nindent 4 }}"
+    );
+    assert!(span(6).contains("nindent 4 }}"), "{}", span(6));
+    for (from, to, line) in [
+        ("toYaml .Values.resources", "toYaml .Values.limits", 2),
+        ("shop.labels", "shop.name", 6),
+    ] {
+        moves(&HELM, src, &src.replace(from, to), line);
+    }
+    stays(
+        &HELM,
+        src,
+        &src.replace("if .Values.on", "if .Values.off"),
+        2,
+    );
+    let whole = "# pin\na: 1\nb:\n  {{- toYaml .Values.b | nindent 2 }}\n";
+    moves(&HELM, whole, &whole.replace(".Values.b", ".Values.c"), 1);
+}
+
+/// Only double quotes read an escape an action may render.
+#[test]
+fn the_quotes_around_a_template_action_move() {
+    let entry = |value: &str| format!("a:\n  # pin\n  b: {value}\n");
+    moves(&HELM, &entry("'{{ .x }}'"), &entry("\"{{ .x }}\""), 2);
+    stays(&HELM, &entry("'x'"), &entry("\"x\""), 2);
+    stays(&YAML, &entry("'${{ x }}'"), &entry("\"${{ x }}\""), 2);
 }

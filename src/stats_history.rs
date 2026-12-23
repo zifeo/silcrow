@@ -104,12 +104,30 @@ struct FilePatch {
 }
 
 impl FilePatch {
+    /// `file` with its paths relative to the project at `here`, none when it holds neither.
+    fn of(file: &crate::git::FilePatch, here: &str) -> Option<Self> {
+        let paths = file.paths.each_ref().map(|path| {
+            let path = path.as_ref()?.under(here)?;
+            Some(path.to_string_lossy().into_owned())
+        });
+        paths.iter().flatten().next()?;
+        let mut lines: [BTreeSet<usize>; 2] = Default::default();
+        for (side, line, _) in file.lines() {
+            lines[side].insert(line);
+        }
+        let patch = file.text();
+        Some(Self {
+            paths,
+            lines,
+            patch,
+        })
+    }
+
     /// Whether every line the patch removes or adds is blank, a marker, an end or a follow mark.
     fn annotations_only(&self) -> bool {
-        // § bx4hdwv3s.f@311vr
+        // § bx4hdwv3s.f@vvxq4
         self.patch
             .lines()
-            .skip_while(|line| !line.starts_with("@@ "))
             .filter(|line| line.starts_with('-') || line.starts_with('+'))
             .map(|line| line[1..].trim())
             .all(|line| line.is_empty() || crate::follow::is_annotation(line))
@@ -201,7 +219,7 @@ pub fn run(
     // § bx4hdwv3s@nn4dm
     let mut history = read(root, end, &range.rev, since)?;
     history.rev = range.shown.clone();
-    // § v0nc7pmm7@dsh4n
+    // § v0nc7pmm7@ytpkt
     if json {
         println!("{}", serde_json::to_string_pretty(&history.json())?);
     } else {
@@ -219,23 +237,27 @@ pub struct Range {
 }
 
 fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Result<History> {
-    // § bx4hdwv3s@10wkm
+    // § bx4hdwv3s@qage0
     let since_arg = since.map(|date| format!("--since={date}"));
     let mut args = vec![
+        "log",
+        "--reverse",
+        "--no-renames",
         "--first-parent",
         "--diff-merges=first-parent",
-        "--relative",
         "--format=%x01%H%x00%P%x00%cd",
         "--date=format:%G-W%V",
     ];
     args.extend(since_arg.as_deref());
     args.extend([rev, "--"]);
-    let commits = parse_walk(&crate::meta::patch_walk(root, &args)?)?;
+    let top = crate::workspace::root_of(root);
+    let here = crate::published::locate(root, "HEAD")?.here;
+    let commits = parse_walk(&crate::git::history(&top, &args)?, &here)?;
     let mut weeks: BTreeMap<String, Week> = BTreeMap::new();
     let mut repins: Vec<Repin> = Vec::new();
     let mut renamed: BTreeMap<String, String> = BTreeMap::new();
     for (commit, facts) in commits.iter().zip(weigh_all(root, &commits)?) {
-        // § bx4hdwv3s.c@e7k15
+        // § bx4hdwv3s.c@3a4yy
         let week = weeks.entry(commit.week.clone()).or_default();
         week.commits += 1;
         week.governed += usize::from(facts.governed);
@@ -252,7 +274,7 @@ fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Resu
         renamed.extend(facts.renamed);
         repins.extend(facts.repins);
     }
-    // § bx4hdwv3s.e@bgvj0
+    // § bx4hdwv3s.e@pysb1
     let current = |addr: &MarkerAddr| {
         let mut addr = addr.clone();
         // A remint never names an id twice, and the bound guards a hand-written cycle.
@@ -269,7 +291,7 @@ fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Resu
     let mut touched: BTreeSet<(String, Option<String>)> = BTreeSet::new();
     for repin in &repins {
         let addr = current(&repin.addr);
-        // § bx4hdwv3s.b@0pysf
+        // § bx4hdwv3s.b@h29jn
         let counts = addresses.entry(addr.display()).or_default();
         counts.causes.add(repin.cause);
         counts.with_test += usize::from(repin.with_test);
@@ -280,7 +302,7 @@ fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Resu
             touched.insert((addr.id.clone(), addr.letter.clone()));
         }
     }
-    // § bx4hdwv3s.f@ntaea
+    // § bx4hdwv3s.f@4fh6f
     let floor = Floor {
         repins: repins.iter().filter(|r| r.cause != Cause::Remint).count(),
         unedited: repins.iter().filter(|r| r.unedited).count(),
@@ -302,8 +324,9 @@ fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Resu
     })
 }
 
-/// The commits of a walk `patch_walk` read with the format of `read`.
-fn parse_walk(out: &str) -> Result<Vec<Commit>> {
+/// The commits of a walk read with the format of `read`, each with the files it changed in the
+/// project at `here`, from the repository root.
+fn parse_walk(out: &str, here: &str) -> Result<Vec<Commit>> {
     let mut commits = Vec::new();
     for record in crate::meta::log_records(out) {
         let (head, patch) = record.split_once('\n').unwrap_or((record, ""));
@@ -315,55 +338,13 @@ fn parse_walk(out: &str) -> Result<Vec<Commit>> {
             sha: sha.to_string(),
             parent: parents.split_whitespace().next().map(str::to_string),
             week: week.to_string(),
-            files: file_patches(patch)?,
+            files: crate::git::files(patch)?
+                .iter()
+                .filter_map(|file| FilePatch::of(file, here))
+                .collect(),
         });
     }
     Ok(commits)
-}
-
-fn file_patches(patch: &str) -> Result<Vec<FilePatch>> {
-    let mut out: Vec<FilePatch> = Vec::new();
-    // A removed `-- §` line reads `--- §`, so a header line is read only before the first hunk.
-    let mut header = false;
-    let mut at = [0usize; 2];
-    for line in patch.lines() {
-        if line.starts_with("diff --git ") {
-            out.push(FilePatch {
-                paths: [None, None],
-                lines: Default::default(),
-                patch: String::new(),
-            });
-            header = true;
-        }
-        let Some(file) = out.last_mut() else {
-            continue;
-        };
-        file.patch.push_str(line);
-        file.patch.push('\n');
-        if header {
-            if let Some(path) = line.strip_prefix("--- ") {
-                file.paths[0] = crate::log::patch_path(path, "a/")?;
-            } else if let Some(path) = line.strip_prefix("+++ ") {
-                file.paths[1] = crate::log::patch_path(path, "b/")?;
-            } else if let Some(range) = line.strip_prefix("@@ ") {
-                header = false;
-                at = crate::log::hunk_starts(range)?;
-            }
-            continue;
-        }
-        if let Some(range) = line.strip_prefix("@@ ") {
-            at = crate::log::hunk_starts(range)?;
-            continue;
-        }
-        let side = match line.as_bytes().first() {
-            Some(b'-') => 0,
-            Some(b'+') => 1,
-            _ => continue,
-        };
-        file.lines[side].insert(at[side]);
-        at[side] += 1;
-    }
-    Ok(out)
 }
 
 /// What one commit did to the pins, the markers and the laws.
@@ -586,7 +567,7 @@ fn weigh(root: &Path, commit: &Commit, last: &mut Option<(String, Tree)>) -> Res
     if repinned.is_empty() {
         return Ok(facts);
     }
-    // § bx4hdwv3s.a@hv1pe
+    // § bx4hdwv3s.a@gr2t6
     let scheme = crate::log::is_scheme_remint(root, &commit.sha)?;
     let needs_trees = !scheme && repinned.iter().any(|(old, new)| old.addr.id == new.addr.id);
     let trees = match (needs_trees, &commit.parent) {
@@ -941,7 +922,7 @@ impl History {
                 counts.neither
             );
         }
-        // § bx4hdwv3s.f@vt880
+        // § bx4hdwv3s.f@1zrhg
         let _ = writeln!(
             out,
             "\nFalse-positive floor: {} of {} re-pins other than remints ({}) followed no edit of the code or law text their pin reads and gave it no code it had not read",

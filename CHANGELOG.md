@@ -4,6 +4,38 @@ Run `silcrow upgrade` for the latest release. Each **Upgrade** section targets t
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+### Upgrade
+
+Run `silcrow upgrade --version 0.5.0`, then `silcrow fix --remint` (add `--all` in a monorepo). Commit the migration separately. The scheme moved for Rust, JavaScript, TypeScript, Python, Bash and Helm: only pins in those languages needed new digests. Read and accept each drift the remint named. No reinstall was needed.
+
+Run `silcrow check` next. A strike of only part of a sentence now failed as a form error, and so did a marker inside a string of a file with no tested grammar, which pinned nothing before.
+
+### Added
+
+- A law of conservation bound every command that writes: a pin that held still held, a pin that had drifted stayed drifted, and only `accept` approved a drift.
+- The theory named four statements, reading, conservation, completeness and context, that an audit can check.
+
+### Changed
+
+- `fix --remint` settled each pin that read what it had read at the first commit that wrote its digest. It had asked a person to accept any pin whose file had changed at all since then.
+- `check` failed a strike of part of a sentence, and named the successor to write.
+
+### Fixed
+
+- A renamed module setting, exported constant, exported route handler, class or class field drifted the pins that read it. The digest had numbered some of those names as local ones, or dropped them as types.
+- A pin followed a method called on `self` to the class around the call when another class had the same name, and followed constants built from other constants, calls on `self` inside a Rust macro, and swapped members of a call cycle.
+- Bash expansions kept their whitespace and operators, and a Helm entry held the template actions below it. A field or a method inside a Rust macro, and an HTML tag in JSX, were no longer read as a local of the same name.
+- `list --path` and reviews printed exactly the lines a pin read.
+- `fix`, `accept`, `squash`, `compress` and `eject` no longer approved an unread edit beside the marker they rewrote, and no longer made a pin drift by their own writes. Struck text kept its wording, CRLF files kept their line endings, and strings and inline code that looked like pointers stayed as written.
+- Reviews and hooks read files marked `-diff`, names that git prints between quotes, and a project moved in the same commit as its settings. A git configuration no longer changed what a review printed.
+- A review numbered a changed line as the file holds it when that line stood right below a marker `accept` had re-pinned. `diff` and `log` read a file whose name holds a backslash, as systemd escapes one.
+- A file whose name on disk differed from its name in git only by case or accents was read under the name in git. It had left every report in silence. A decision note that was not UTF-8 failed with its path.
+- A nested project moved to the root of its repository kept its laws.
+
+[0.5.0]: https://github.com/zifeo/silcrow/compare/v0.4.4...v0.5.0
+
 ## [0.4.4] - 2026-12-13
 
 ### Upgrade

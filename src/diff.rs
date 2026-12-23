@@ -1,10 +1,9 @@
 use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use crate::follow::FollowIndex;
+use crate::git;
 use crate::list_tty;
 use crate::marker;
 use crate::parse::{self, PointerKind, Scan, Target};
@@ -94,7 +93,7 @@ fn gather(
     laws: &[String],
     verbose: bool,
 ) -> Result<review::Review> {
-    // § cme63msgx.b@tjsxr
+    // § cme63msgx.b@0dr79
     let Some(first) = projects.first() else {
         bail!("silcrow diff found no project to read");
     };
@@ -104,7 +103,7 @@ fn gather(
     for project in projects {
         pieces.push(project_piece(ws, project, &base_ref, laws, verbose)?);
     }
-    // § cme63msgx.d@kd3ng
+    // § cme63msgx.d@e7bnk
     let mut declared: BTreeSet<String> = pieces
         .iter()
         .flat_map(|piece| piece.declared.iter().cloned())
@@ -152,7 +151,7 @@ fn gather(
     }
     // § end cme63msgx.d
     if !all {
-        // § n4fbh9vd4.f@7544j
+        // § n4fbh9vd4.f@g3c2b
         let unread: BTreeSet<&String> = pieces
             .iter()
             .flat_map(|piece| &piece.unread)
@@ -302,7 +301,7 @@ fn project_piece(
     laws: &[String],
     verbose: bool,
 ) -> Result<Piece> {
-    // § n4fbh9vd4.d@axe2w
+    // § n4fbh9vd4.d@nwvy5
     let root = project.dir.as_path();
     let key = (project.key != ".").then(|| project.key.clone());
     let kept = |change: &Change| {
@@ -434,7 +433,7 @@ fn nested_touched(
     paths: &[Touched],
     owners: &Owners,
 ) -> BTreeSet<String> {
-    // § n4fbh9vd4.f@rdwse
+    // § n4fbh9vd4.f@4bpqv
     paths
         .iter()
         .flat_map(|touched| {
@@ -460,7 +459,7 @@ fn qualify(key: &Option<String>, address: &str) -> String {
 
 /// What a path relative to `root` is prefixed with to read from the workspace root.
 fn shown_prefix(ws: &crate::workspace::Workspace, root: &Path) -> String {
-    // § t0jfkh0n1@8k151
+    // § t0jfkh0n1@5wq1p
     match root.strip_prefix(&ws.root) {
         Ok(rel) if !rel.as_os_str().is_empty() => format!("{}/", path_of(rel)),
         _ => String::new(),
@@ -474,7 +473,7 @@ pub fn folded_pins(
     root: &Path,
     base: &str,
 ) -> Result<BTreeMap<(PathBuf, usize), String>> {
-    // § n4fbh9vd4.d@6zfyr
+    // § n4fbh9vd4.d@c2j23
     let paths = changed_paths(root, base)?;
     let (_, _, markers, files) = scan_sides(ws, root, base, &paths)?;
     let (_, folded, _) = sort_markers(ws, root, base, markers, &files, false)?;
@@ -533,7 +532,7 @@ fn collect_stable_markers(
     changes: &[Change],
     listed: &[Change],
 ) -> Result<Vec<Change>> {
-    // § yjrm4q97t.a@xnb5n
+    // § yjrm4q97t.a@p1jxx
     // A recall is context: the law it names gains no unchanged pin from it.
     let addresses: BTreeSet<String> = changes
         .iter()
@@ -617,24 +616,16 @@ pub fn listed_at(root: &Path, rev: &str) -> Result<Vec<(String, PathBuf)>> {
     // A project `rev` holds in another directory, one moved since, is listed where `rev` holds
     // it, the directory its files are read from: listed at its present path, it would hold no
     // file and no pin there.
-    let (top, dir) = crate::published::located(root, rev)?;
-    let (at, dir) = match dir {
-        Some(dir) => (top, dir),
-        None => (root.to_path_buf(), String::new()),
-    };
-    let spec = if dir.is_empty() { "." } else { dir.as_str() };
-    // Each entry as `<mode> <type> <blob>\t<path>`.
-    Ok(git_stdout(&at, &["ls-tree", "-r", "-z", rev, "--", spec])?
-        .split('\0')
-        .filter_map(|entry| {
-            let (meta, path) = entry.split_once('\t')?;
-            let mut fields = meta.split(' ');
-            let (mode, blob) = (fields.next()?, fields.nth(1)?);
-            let blob = matches!(mode, "100644" | "100755").then(|| blob.to_string());
-            Some((
-                blob.unwrap_or_default(),
-                PathBuf::from(path.strip_prefix(&dir)?),
-            ))
+    let at = crate::published::locate(root, rev)?;
+    let dir = at.dir.as_deref().unwrap_or(&at.here);
+    Ok(git::tree(&at.top, rev, dir)?
+        .into_iter()
+        .filter_map(|([mode, _, blob], path)| {
+            let id = match mode.as_str() {
+                "100644" | "100755" => blob,
+                _ => String::new(),
+            };
+            Some((id, path.under(dir)?))
         })
         .collect())
 }
@@ -642,7 +633,7 @@ pub fn listed_at(root: &Path, rev: &str) -> Result<Vec<(String, PathBuf)>> {
 /// The code files of the compared side, relative to `root`: those of the worktree, or those
 /// the right end of a range holds.
 fn new_side_paths(project: &walk::Project, new_rev: Option<&str>) -> Result<Vec<PathBuf>> {
-    // § cme63msgx.b@xnvt6
+    // § cme63msgx.b@68v92
     let root = project.root.as_path();
     let Some(rev) = new_rev else {
         return Ok(walk::code_files(root)?
@@ -650,8 +641,7 @@ fn new_side_paths(project: &walk::Project, new_rev: Option<&str>) -> Result<Vec<
             .map(|path| path.strip_prefix(root).unwrap_or(path).to_path_buf())
             .collect());
     };
-    let listed = git_lines(root, &["ls-tree", "-r", "--name-only", rev, "--", "."])?;
-    Ok(listed
+    Ok(crate::published::files_at(root, rev)?
         .into_iter()
         .filter(|rel| walk::walks_to(project, rel))
         .collect())
@@ -768,19 +758,17 @@ pub fn range_end(rev: Option<&str>) -> Option<String> {
 /// as the commit it names in the repository at `root`, so a checkout of its end reads the same
 /// commits.
 pub fn pinned(root: &Path, rev: &str) -> Result<String> {
-    // § cme63msgx.e@kt878
+    // § cme63msgx.e@xcd2z
     let sep = match rev.contains("...") {
         true => "...",
         false => "..",
     };
     let commit = |end: &str| -> Result<String> {
         let end = if end.is_empty() { "HEAD" } else { end };
-        Ok(git_stdout(
+        git::run(
             root,
             &["rev-parse", "--verify", &format!("{end}^{{commit}}")],
-        )?
-        .trim()
-        .to_string())
+        )
     };
     let Some((a, b)) = rev.split_once(sep) else {
         return commit(rev);
@@ -807,12 +795,12 @@ pub fn revision(revs: &[String]) -> Result<Option<String>> {
 /// else with git's own message and the arguments `diff` takes. Outside git, `ensure_git` names
 /// the repository it needs.
 pub fn refuse_unresolved(root: &Path, rev: Option<&str>) -> Result<()> {
-    // § cme63msgx.a@svz7r
+    // § cme63msgx.a@6da5m
     crate::side::require_history(root)?;
     for end in rev.into_iter().flat_map(|r| r.split("..")) {
         let end = end.trim_start_matches('.');
         let commit = format!("{end}^{{commit}}");
-        if end.is_empty() || git_ok(root, &["rev-parse", "--verify", "--quiet", &commit]) {
+        if end.is_empty() || git::ok(root, &["rev-parse", "--verify", "--quiet", &commit]) {
             continue;
         }
         let id = end.split_once('.').map_or(end, |(id, _)| id);
@@ -821,17 +809,11 @@ pub fn refuse_unresolved(root: &Path, rev: Option<&str>) -> Result<()> {
                 "`{end}` names no revision, and reads as a law address: run `silcrow diff --law {end}` to keep one law or clause"
             );
         }
-        let out = crate::git::git(root)
-            .args(["log", "-1", "--format=", end, "--"])
-            .output()
-            .context("git log")?;
+        let out = git::output(root, &["log", "-1", "--format=", end, "--"])?;
         let mut says = crate::side::git_says(&out.stderr);
         // `git log` reads a range form such as `HEAD^!` without a word, where one commit was due.
         if says.is_empty() {
-            let out = crate::git::git(root)
-                .args(["rev-parse", "--verify", &commit])
-                .output()
-                .context("git rev-parse")?;
+            let out = git::output(root, &["rev-parse", "--verify", &commit])?;
             says = crate::side::git_says(&out.stderr);
         }
         bail!(
@@ -861,96 +843,78 @@ struct Touched {
     deleted: bool,
 }
 
-/// A project the comparison point held in another directory than the compared side: its paths
-/// are read from the repository root and each side made relative to its own directory.
-pub(super) struct ProjectMove {
+/// Where each side of a comparison holds the project, the comparison point first, each directory
+/// from the repository root and `""` or ending in `/`. A path is read from that root and made
+/// relative to the directory of its side, so a project that moved pairs its files.
+pub(super) struct Sides {
     pub(super) top: PathBuf,
-    /// Where the point held the project, ending in `/`.
-    pub(super) was: String,
-    /// Where the compared side holds it, ending in `/`, or `""` at the root.
-    pub(super) now: String,
+    dirs: [String; 2],
 }
 
-impl ProjectMove {
-    /// The move of the project at `root` since the point of `base`, or `None` when it stayed.
-    pub(super) fn read(root: &Path, base: &str) -> Result<Option<ProjectMove>> {
-        // § n4fbh9vd4.j@6w14q
-        let old_rev = diff_ends(root, base)?.old_rev;
-        let (top, was) = crate::published::located(root, &old_rev)?;
-        let now = path_of(root.strip_prefix(&top).unwrap_or(Path::new("")));
-        let now = if now.is_empty() {
-            now
-        } else {
-            format!("{now}/")
+impl Sides {
+    /// The sides `base` compares for the project at `root`. One that holds no such project reads
+    /// the directory the project has now.
+    pub(super) fn read(root: &Path, base: &str) -> Result<Sides> {
+        // § n4fbh9vd4.j@e8668
+        let ends = diff_ends(root, base)?;
+        let old = crate::published::locate(root, &ends.old_rev)?;
+        let new = match &ends.new_rev {
+            Some(rev) => crate::published::locate(root, rev)?.dir,
+            None => None,
         };
-        Ok(was
-            .filter(|was| *was != now)
-            .map(|was| ProjectMove { top, was, now }))
+        let now = new.unwrap_or(old.here);
+        Ok(Sides {
+            top: old.top,
+            dirs: [old.dir.unwrap_or_else(|| now.clone()), now],
+        })
     }
 
-    /// `path`, from the repository root, relative to the project on the point's side.
-    pub(super) fn at_point(&self, path: &str) -> Option<PathBuf> {
-        path.strip_prefix(&self.was).map(PathBuf::from)
+    /// The arguments of the `git diff` that compares the two directories.
+    pub(super) fn args(&self, root: &Path, base: &str) -> Result<Vec<String>> {
+        let mut args = vec!["diff".to_string(), "--find-renames".to_string()];
+        args.extend(compared(root, base)?);
+        args.push("--".to_string());
+        args.extend(self.dirs.iter().map(|dir| match dir.as_str() {
+            "" => ".".to_string(),
+            dir => dir.to_string(),
+        }));
+        Ok(args)
     }
 
-    /// `path`, from the repository root, relative to the project on the compared side.
-    pub(super) fn in_tree(&self, path: &str) -> Option<PathBuf> {
-        path.strip_prefix(&self.now).map(PathBuf::from)
+    /// `path` relative to the project on a side, 0 the comparison point.
+    pub(super) fn inner(&self, side: usize, path: &git::TopPath) -> Option<PathBuf> {
+        path.under(&self.dirs[side])
     }
 }
 
-// § one cme63msgx.b@9mqad, cme63msgx.c@eprcn
+// § one cme63msgx.b@xnaw4, cme63msgx.c@31gqd
 fn changed_paths(root: &Path, base: &str) -> Result<Vec<Touched>> {
-    // A project below the toplevel reads its own paths, relative to its own directory, and one
-    // the point held elsewhere reads its old side relative to where the point held it.
-    let moved = ProjectMove::read(root, base)?;
-    let ends = compared(root, base)?;
-    let ends: Vec<&str> = ends.iter().map(String::as_str).collect();
-    let mut args = vec![
-        "diff",
-        "--name-status",
-        "--find-renames",
-        "--diff-filter=ACDMR",
-    ];
-    if moved.is_none() {
-        args.push("--relative");
-    }
-    args.extend(&ends);
-    let status = match &moved {
-        None => git_stdout(root, &args)?,
-        Some(moved) => {
-            args.extend(["--", moved.was.as_str(), moved.now.as_str()]);
-            git_stdout(&moved.top, &args)?
-        }
-    };
+    let sides = Sides::read(root, base)?;
+    let args = sides.args(root, base)?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut paths = Vec::new();
-    for line in status.lines().filter(|l| !l.is_empty()) {
-        let fields: Vec<&str> = line.split('\t').collect();
-        let touched = match (&fields[..], &moved) {
-            (&[kind, old, new], None) if kind.starts_with('R') || kind.starts_with('C') => {
-                Some((PathBuf::from(old), PathBuf::from(new)))
-            }
-            (&[kind, old, new], Some(moved)) if kind.starts_with('R') || kind.starts_with('C') => {
-                moved.at_point(old).zip(moved.in_tree(new))
-            }
-            (&[_, path], None) => Some((PathBuf::from(path), PathBuf::from(path))),
+    for change in git::changes(&sides.top, &args)? {
+        let (old, new) = (sides.inner(0, &change.old), sides.inner(1, &change.new));
+        let deleted = change.status == 'D';
+        let touched = match change.status {
+            'R' => old.zip(new),
             // A deleted path is read where the point held its project, which may nest in the
             // directory the project holds now.
-            (&["D", path], Some(moved)) => moved
-                .at_point(path)
-                .or_else(|| moved.in_tree(path))
-                .map(|path| (path.clone(), path)),
-            (&[_, path], Some(moved)) => moved
-                .in_tree(path)
-                .or_else(|| moved.at_point(path))
-                .map(|path| (path.clone(), path)),
-            _ => bail!("git diff --name-status: malformed line {line:?}"),
+            'D' => old.map(|path| (path.clone(), path)),
+            _ => new.or(old).map(|path| (path.clone(), path)),
         };
-        if let Some((old, new)) = touched {
-            let deleted = fields[0] == "D";
-            paths.push(Touched { old, new, deleted });
-        }
+        paths.extend(touched.map(|(old, new)| Touched { old, new, deleted }));
     }
+    // Each file of a project that moved without git pairing it is gone from one directory and
+    // new in the other.
+    let held: BTreeSet<Touched> = paths.iter().filter(|t| !t.deleted).cloned().collect();
+    paths.retain(|t| {
+        let kept = Touched {
+            deleted: false,
+            ..t.clone()
+        };
+        !t.deleted || !held.contains(&kept)
+    });
     paths.sort();
     paths.dedup();
     Ok(paths)
@@ -1009,7 +973,7 @@ impl Owners {
             .find(|project| project.dir == root)
             .map(|project| project.key.clone())
             .with_context(|| format!("{} is no project of the workspace", root.display()))?;
-        // § n4fbh9vd4.j@h390v
+        // § n4fbh9vd4.j@8mhtf
         let mut moved = Vec::new();
         for dir in &new {
             let Some(was) = crate::published::dir_at(&root.join(dir), &ends.old_rev)? else {
@@ -1090,79 +1054,15 @@ impl Owners {
 /// the files the `notes` list of its own `AGENTS.md` matches on that side, outside every
 /// project nested in it, each with its text.
 fn side_notes(root: &Path, rev: Option<&str>, dir: &Path) -> Result<Vec<(PathBuf, String)>> {
-    // § n4fbh9vd4.f@ks9gc
-    let read = |rels: &[PathBuf]| match rev {
-        Some(rev) => git_show_all(root, rev, rels),
-        None => Ok(rels.iter().map(|rel| read_worktree(root, rel)).collect()),
-    };
-    let agents = read(&[dir.join("AGENTS.md")])?.pop().flatten();
-    let notes = match rev {
-        Some(_) => walk::Notes::at_commit(agents.as_deref()),
-        None => walk::Notes::from_agents(agents.as_deref()),
+    // § n4fbh9vd4.f@31nm0
+    if let Some(rev) = rev {
+        return crate::published::notes_in(root, rev, dir);
     }
-    .map_err(|e| anyhow::anyhow!("{}: {e}", dir.join("AGENTS.md").display()))?;
-    let dir: PathBuf = dir
-        .components()
-        .filter(|c| !matches!(c, std::path::Component::CurDir))
-        .collect();
-    let listed: Vec<PathBuf> = match rev {
-        Some(rev) => {
-            // § r4dndth75.b@sw50e
-            // The project is listed where `rev` held it, which a move of the project changes.
-            let (top, at) = crate::published::located(root, rev)?;
-            let Some(at) = at else {
-                return Ok(Vec::new());
-            };
-            let spec = match path_of(&dir) {
-                dir if dir.is_empty() && at.is_empty() => ".".to_string(),
-                dir => format!("{at}{dir}"),
-            };
-            let listed: Vec<PathBuf> = git_lines(
-                &top,
-                &[
-                    "ls-tree",
-                    "-r",
-                    "--name-only",
-                    "--full-tree",
-                    rev,
-                    "--",
-                    &spec,
-                ],
-            )?
-            .into_iter()
-            .filter_map(|path| path.strip_prefix(&at).ok().map(Path::to_path_buf))
-            .collect();
-            let own = dir.join("AGENTS.md");
-            let agents: Vec<PathBuf> = listed
-                .iter()
-                .filter(|rel| rel.file_name().is_some_and(|n| n == "AGENTS.md") && **rel != own)
-                .cloned()
-                .collect();
-            let nested: Vec<PathBuf> = agents
-                .iter()
-                .zip(read(&agents)?)
-                .filter(|(_, text)| text.as_deref().is_some_and(crate::scheme::has_block))
-                .filter_map(|(rel, _)| rel.parent().map(Path::to_path_buf))
-                .collect();
-            listed
-                .into_iter()
-                .filter(|rel| !nested.iter().any(|n| rel.starts_with(n)))
-                .collect()
-        }
-        None => walk::decision_files(&root.join(&dir))?
-            .into_iter()
-            .map(|path| path.strip_prefix(root).unwrap_or(&path).to_path_buf())
-            .collect(),
-    };
-    let rels: Vec<PathBuf> = listed
+    let notes = walk::decision_files(&root.join(dir))?;
+    Ok(notes
         .into_iter()
-        .filter(|rel| rel.strip_prefix(&dir).is_ok_and(|rel| notes.holds(rel)))
-        .collect();
-    let texts = read(&rels)?;
-    Ok(rels
-        .into_iter()
-        .zip(texts)
-        .filter_map(|(rel, text)| Some((rel, text?)))
+        .map(|path| path.strip_prefix(root).unwrap_or(&path).to_path_buf())
+        .filter_map(|rel| Some((rel.clone(), read_worktree(root, &rel)?)))
         .collect())
 }
 
@@ -1226,14 +1126,17 @@ fn scan_sides(
     read_side(ends.new_rev.as_deref(), Path::new(""), Owner::Own, true)?;
     // § end n4fbh9vd4.f
     let remint = reminted(&old, &new);
-    // § cme63msgx.c@0m3gs
+    // § cme63msgx.c@vwpaw
     let mut marker_changes = Vec::new();
     let mut files = FileMap::new();
     let old_paths: Vec<PathBuf> = paths.iter().map(|touched| touched.old.clone()).collect();
     let new_paths: Vec<PathBuf> = paths.iter().map(|touched| touched.new.clone()).collect();
-    let olds = git_show_all(root, &ends.old_rev, &old_paths)?;
+    let olds = crate::published::blobs_at(root, &ends.old_rev, &old_paths)?;
     let news = read_new_sides(root, ends.new_rev.as_deref(), &new_paths)?;
     for ((touched, old_text), new_text) in paths.iter().zip(olds).zip(news) {
+        // The compared side is what git holds of the worktree: a file git now ignores is still
+        // on the disk, and deleted.
+        let new_text = new_text.filter(|_| !touched.deleted);
         let old_owner = owners.of(&touched.old, false);
         let new_owner = owners.of(&touched.new, true);
         let old_text = old_text
@@ -1275,14 +1178,14 @@ struct DiffEnds {
 }
 
 fn diff_ends(root: &Path, base: &str) -> Result<DiffEnds> {
-    // § cme63msgx.b@xz3hb
+    // § cme63msgx.b@xcwdx
     let end = |side: &str| match side.trim() {
         "" => "HEAD".to_string(),
         side => side.to_string(),
     };
     if let Some(pos) = base.find("...") {
         let (left, right) = (end(&base[..pos]), end(&base[pos + 3..]));
-        let old_rev = git_stdout(root, &["merge-base", &left, &right])?;
+        let old_rev = git::run(root, &["merge-base", &left, &right])?;
         return Ok(DiffEnds {
             old_rev,
             new_rev: Some(right),
@@ -1311,10 +1214,14 @@ pub(super) fn compared(root: &Path, base: &str) -> Result<Vec<String>> {
 
 /// The compared side of each of `rels`: the worktree, or the right end of a range.
 fn read_new_sides(root: &Path, rev: Option<&str>, rels: &[PathBuf]) -> Result<Vec<Option<String>>> {
-    // § cme63msgx.b@406fy
+    // § cme63msgx.b@bfdgc
     match rev {
-        None => Ok(rels.iter().map(|rel| read_worktree(root, rel)).collect()),
-        Some(rev) => git_show_all(root, rev, rels),
+        // Git holds a link as its target, and no walk follows one.
+        None => Ok(rels
+            .iter()
+            .map(|rel| read_worktree(root, rel).filter(|_| !root.join(rel).is_symlink()))
+            .collect()),
+        Some(rev) => crate::published::blobs_at(root, rev, rels),
     }
 }
 
@@ -1429,7 +1336,7 @@ fn collect_law_changes<'a>(old: &'a Scan, new: &'a Scan) -> Vec<Change> {
     ids.extend(new_laws.keys().copied());
     let mut out = Vec::new();
     for id in ids {
-        // § n4fbh9vd4.a@xc2jr
+        // § n4fbh9vd4.a@0dta1
         // A struck law is read as absent, so a strike is a retirement.
         let live =
             |laws: &BTreeMap<&str, &'a parse::Law>| laws.get(id).copied().filter(|l| !l.struck);
@@ -1463,7 +1370,7 @@ fn collect_law_changes<'a>(old: &'a Scan, new: &'a Scan) -> Vec<Change> {
             (None, Some(n), None) => {
                 let mut law = whole_law(id, n, None);
                 if let Some(struck) = old_laws.get(id) {
-                    // § sh08cg85f.g@f4sj1
+                    // § sh08cg85f.g@cajrh
                     law[0] = Change {
                         kind: Kind::Reused,
                         old_path: Some(path_of(&struck.loc.path)),
@@ -1548,7 +1455,7 @@ fn collect_law_changes<'a>(old: &'a Scan, new: &'a Scan) -> Vec<Change> {
 /// draft, no longer one, or new as one, with its text on each side. A struck law at the point
 /// holds no state.
 fn draft_changes(id: &str, old: Option<&parse::Law>, new: &parse::Law) -> Vec<Change> {
-    // § n4fbh9vd4.g@7nyc0
+    // § n4fbh9vd4.g@64tcc
     let old = old.filter(|law| !law.struck);
     let change = |address: String, was: Option<(bool, &str)>, is: (bool, &str), path: &Path| {
         let why = match (was.map(|w| w.0), is.0) {
@@ -1598,7 +1505,7 @@ fn draft_changes(id: &str, old: Option<&parse::Law>, new: &parse::Law) -> Vec<Ch
 /// The head of `new` whose `!` the comparison point, holding `old` active, did not write: made a
 /// public promise, or made plain.
 fn public_change(id: &str, old: &parse::Law, new: &parse::Law) -> Option<Change> {
-    // § n4fbh9vd4.h@44sr8
+    // § n4fbh9vd4.h@7fxxt
     let why = match (old.public, new.public) {
         (false, true) => PUBLIC_MADE,
         (true, false) => PUBLIC_DROPPED,
@@ -1626,7 +1533,7 @@ fn context_change(
     new: &parse::Law,
     recall: bool,
 ) -> Vec<Change> {
-    // § n4fbh9vd4.i@tca8x
+    // § n4fbh9vd4.i@85kdf
     let was = old.map_or("", |law| law.context.as_str());
     if !attached_moved(was, &new.context) {
         return Vec::new();
@@ -1753,7 +1660,7 @@ fn as_reminted(rel: &Path, text: String, remint: &BTreeMap<String, String>) -> S
 /// the comparison point, as `gone` names, or declared on the compared side when it is `None`.
 /// A deleted law shows its full last text, and every clause it held.
 fn whole_law(id: &str, law: &parse::Law, gone: Option<Kind>) -> Vec<Change> {
-    // § n4fbh9vd4.a@nddp1
+    // § n4fbh9vd4.a@44vpr
     let side = |path: &Path, text: &str| {
         let (path, text) = (Some(path_of(path)), Some(text.to_string()));
         if gone.is_some() {
@@ -1832,7 +1739,7 @@ fn clause_last_text(clause: &parse::Clause) -> String {
     }
 }
 
-// § one n4fbh9vd4.b@j51ec, sh08cg85f.l@14mke
+// § one n4fbh9vd4.b@ykx0w, sh08cg85f.l@72et5
 /// What the comparison point wrote and the compared side deleted, beyond the active laws and
 /// clauses `collect_law_changes` retires or deletes: a struck law, a struck or tombstoned
 /// clause, and an alias anchor no law carries any more. What the comparison point held struck
@@ -1921,7 +1828,7 @@ fn clause_changes<'a>(id: &str, old: &'a parse::Law, new: &'a parse::Law) -> Vec
     letters.extend(new_map.keys().copied());
     let mut out = Vec::new();
     for letter in letters {
-        // § n4fbh9vd4.a@d18jh
+        // § n4fbh9vd4.a@4z71m
         let address = format!("{id}.{letter}");
         let live = |clauses: &BTreeMap<&str, &'a parse::Clause>| {
             clauses.get(letter).copied().filter(|c| !c.struck)
@@ -1952,7 +1859,7 @@ fn clause_changes<'a>(id: &str, old: &'a parse::Law, new: &'a parse::Law) -> Vec
                 lines: [None, None],
                 why: None,
             }),
-            // § n4fbh9vd4.b@8dab3
+            // § n4fbh9vd4.b@pymwt
             (Some(o), None) if !new_map.contains_key(letter) => out.push(Change {
                 address,
                 kind: Kind::Deleted,
@@ -1979,7 +1886,7 @@ fn clause_changes<'a>(id: &str, old: &'a parse::Law, new: &'a parse::Law) -> Vec
             (Some(o), Some(n))
                 if o.text != n.text || attached_moved(&o.pin_body(), &n.pin_body()) =>
             {
-                // § n4fbh9vd4.c@9bbjv
+                // § n4fbh9vd4.c@7zp3y
                 // A row clause reads under its header with its letter cell, so it aligns with it.
                 let shown = |clause: &parse::Clause| {
                     match attached_moved(&o.pin_body(), &n.pin_body()) {
@@ -2015,7 +1922,7 @@ fn attached_moved(old: &str, new: &str) -> bool {
 }
 
 fn collect_pointer_changes(old: &Scan, new: &Scan) -> Vec<Change> {
-    // § n4fbh9vd4@yhmkr
+    // § n4fbh9vd4@9ggbc
     let remint = reminted(old, new);
     // A pointer the remint rewrote in place moved nothing for the reviewer.
     let old_set: BTreeSet<PointerKey> = pointer_keys(old)
@@ -2088,10 +1995,6 @@ fn pointer_keys(scan: &Scan) -> BTreeSet<PointerKey> {
                     letter: Some(letter),
                 } => format!("{id}.{letter}"),
                 Target::Stable { id, letter: None } => id.clone(),
-                Target::Display { clause, .. } => match clause {
-                    Some(letter) => format!("{}.{}", ptr.name, letter),
-                    None => ptr.name.clone(),
-                },
             };
             let address = match &ptr.project {
                 Some(project) => format!("{project}:{local}"),
@@ -2114,7 +2017,7 @@ fn marker_diff(
     [old, new]: [Option<&str>; 2],
     [old_key, new_key]: [Option<&str>; 2],
 ) -> Vec<Change> {
-    // § n4fbh9vd4@5jhdf
+    // § n4fbh9vd4@gb8y6
     let old_map = marker_pins(path, old.unwrap_or(""), old_key);
     let new_map = marker_pins(path, new.unwrap_or(""), new_key);
     let rel = path_of(path);
@@ -2293,7 +2196,7 @@ fn index_clauses(art: &parse::Law) -> BTreeMap<&str, &parse::Clause> {
 }
 
 fn path_of(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+    crate::walk::slashed(path)
 }
 
 /// How a project's paths and addresses read from the workspace root.
@@ -2552,116 +2455,6 @@ fn read_worktree(root: &Path, rel: &Path) -> Option<String> {
     crate::side::read_to_string(root.join(rel)).ok()
 }
 
-fn git_show(top: &Path, spec: &str) -> Option<String> {
-    let out = crate::git::git(top).args(["show", spec]).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
-}
-
-/// The text of each of `rels` at `rev`, through one `git cat-file --batch` rather than one
-/// process per file. A project `rev` held elsewhere is read there, and one it did not hold reads
-/// as holding nothing.
-fn git_show_all(root: &Path, rev: &str, rels: &[PathBuf]) -> Result<Vec<Option<String>>> {
-    let (top, dir) = crate::published::located(root, rev).with_context(|| {
-        format!(
-            "cannot read where revision `{rev}` holds the project at `{}`",
-            root.display()
-        )
-    })?;
-    let Some(dir) = dir else {
-        return Ok(vec![None; rels.len()]);
-    };
-    let specs: Vec<String> = rels
-        .iter()
-        .map(|rel| format!("{rev}:{dir}{}", rel.to_string_lossy()))
-        .collect();
-    Ok(show_specs(&top, &specs))
-}
-
-/// The blob each of `specs` names, read from the repository at `top`.
-fn show_specs(top: &Path, specs: &[String]) -> Vec<Option<String>> {
-    let one_by_one = || specs.iter().map(|spec| git_show(top, spec)).collect();
-    // The batch protocol is one name per line.
-    if specs.is_empty() || specs.iter().any(|spec| spec.contains('\n')) {
-        return one_by_one();
-    }
-    let batch = crate::git::git(top)
-        .args(["cat-file", "--batch"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = batch else {
-        return one_by_one();
-    };
-    let input: String = specs.iter().map(|spec| format!("{spec}\n")).collect();
-    let mut stdin = child.stdin.take().expect("piped stdin");
-    // Written from another thread: git answers as it reads, and a full pipe would block both.
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let out = child.wait_with_output();
-    let wrote = writer.join().is_ok_and(|wrote| wrote.is_ok());
-    let out = match out {
-        Ok(out) if wrote && out.status.success() => out.stdout,
-        _ => return one_by_one(),
-    };
-    let mut rest = out.as_slice();
-    specs
-        .iter()
-        .map(|spec| {
-            let nl = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
-            let header = String::from_utf8_lossy(&rest[..nl]).into_owned();
-            rest = rest.get(nl + 1..).unwrap_or_default();
-            // `<oid> <type> <size>`, or `<name> missing` when `rev` holds no such path.
-            let mut fields = header.rsplitn(3, ' ');
-            let size: usize = fields.next()?.parse().ok()?;
-            let kind = fields.next()?;
-            let body = rest.get(..size)?;
-            rest = rest.get(size + 1..).unwrap_or_default();
-            if kind != "blob" {
-                return git_show(top, spec);
-            }
-            String::from_utf8(body.to_vec()).ok()
-        })
-        .collect()
-}
-
-fn git_ok(root: &Path, args: &[&str]) -> bool {
-    crate::git::git(root)
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-fn git_stdout(root: &Path, args: &[&str]) -> Result<String> {
-    // § cme63msgx.a@fvcn5
-    let out = crate::git::git(root)
-        .args(args)
-        .output()
-        .with_context(|| format!("git {}", args.join(" ")))?;
-    if !out.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-fn git_lines(root: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
-    let text = git_stdout(root, args)?;
-    Ok(text
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(PathBuf::from)
-        .collect())
-}
-
 /// The changes kept, the pins folded, and both sides when they were read.
 type Sorted = (Vec<Change>, Vec<Change>, Option<[Side; 2]>);
 
@@ -2679,7 +2472,7 @@ fn sort_markers(
     files: &FileMap,
     verbose: bool,
 ) -> Result<Sorted> {
-    // § n4fbh9vd4.d@xy112
+    // § n4fbh9vd4.d@fr7gr
     // A pin in a file the comparison did not touch drifts only through a followed callee, which
     // a touched file holds, or through the law or clause text it is pinned to.
     let reworded = changes
@@ -2698,7 +2491,7 @@ fn sort_markers(
         &project.tests,
         None,
     );
-    // § cme63msgx.c@eda5r
+    // § cme63msgx.c@xqcxe
     // The comparison point reads a file it held at the path it held it: one moved away that
     // holds no pin, weighed in place only when it has one, and one deleted since.
     let touched = changed_paths(root, base_ref)?;
@@ -2751,7 +2544,7 @@ fn sort_markers(
         .into_iter()
         .filter(|rel| !have.contains(rel) && !renamed_from.contains(rel))
         .collect();
-    let read = git_show_all(root, &ends.old_rev, &missing)?;
+    let read = crate::published::blobs_at(root, &ends.old_rev, &missing)?;
     old_sources.extend(
         missing
             .into_iter()
@@ -2765,7 +2558,7 @@ fn sort_markers(
     let mut kept = Vec::new();
     let mut folded = Vec::new();
     for change in changes {
-        // § n4fbh9vd4.c@927s3
+        // § n4fbh9vd4.c@kyj2e
         if !weighed_pin(&change) {
             kept.push(change);
             continue;
@@ -2934,7 +2727,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@sfgsk
+        // § n4fbh9vd4.d@7w5fh
         let (
             Some(old_path),
             Some(new_path),
@@ -2963,7 +2756,7 @@ impl<'a> SchemeReads<'a> {
     /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
     /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@9te7p
+        // § n4fbh9vd4.d@jjygm
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -3028,14 +2821,14 @@ impl<'a> AddressTexts<'a> {
 
     /// Whether `address`, `[<projectpath>:]<id>[.<letter>]`, reads the same text on both sides.
     fn unchanged(&self, address: &str) -> Result<bool> {
-        // § n4fbh9vd4.d@yhzh4
+        // § n4fbh9vd4.d@hcmt6
         let (project, local) = match address.rsplit_once(':') {
             Some((project, local)) => (project, local),
             None => ("", address),
         };
         let mut read = self.read.borrow_mut();
         if !read.contains_key(project) {
-            let top = PathBuf::from(git_stdout(self.root, &["rev-parse", "--show-toplevel"])?);
+            let top = PathBuf::from(git::run(self.root, &["rev-parse", "--show-toplevel"])?);
             let dir = match project {
                 "" => self.root.to_path_buf(),
                 "." => top.clone(),
@@ -3153,7 +2946,7 @@ impl Tree {
                 .filter(|(_, text)| text.is_none())
                 .map(|(rel, _)| rel.clone())
                 .collect();
-            let mut read = git_show_all(root, rev, &missing)?.into_iter();
+            let mut read = crate::published::blobs_at(root, rev, &missing)?.into_iter();
             for text in texts.iter_mut().filter(|text| text.is_none()) {
                 *text = read.next().flatten();
             }
@@ -3163,7 +2956,7 @@ impl Tree {
             .into_iter()
             .filter(|rel| project.owns(rel) && project.is_note(rel))
             .collect();
-        let read = git_show_all(root, rev, &notes)?;
+        let read = crate::published::blobs_at(root, rev, &notes)?;
         let notes: Vec<(PathBuf, String)> = notes
             .into_iter()
             .zip(read)
@@ -3299,7 +3092,7 @@ pub fn fallback_moved(
 
 /// What moved under the pin of `address` from `old` to `new`.
 pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<Moved> {
-    // § bx4hdwv3s.a@zgyjg
+    // § bx4hdwv3s.a@b6z47
     let side = |(tree, pin): &(&Tree, PinAt)| {
         span_side(pin.path, pin.text, (Some(pin.line), pin.bit), &tree.side)
     };
@@ -3323,7 +3116,7 @@ pub fn moved(address: &str, old: (&Tree, PinAt), new: (&Tree, PinAt)) -> Result<
     let above = reads.iter().any(is_above);
     let import = imports(&then) != imports(&now);
     let text = text(old.0) != text(new.0);
-    // § bx4hdwv3s.f@p0g2z
+    // § bx4hdwv3s.f@gxtk7
     let code = |side: &SpanSide| {
         let mut out: BTreeMap<String, usize> = BTreeMap::new();
         let shown = side.reads.iter().map(|(_, shown, _)| shown.as_str());
@@ -3380,7 +3173,7 @@ fn drift_of(
     new: &Side,
     text_moved: bool,
 ) -> Result<Option<Change>> {
-    // § n4fbh9vd4.d@8q9nv
+    // § n4fbh9vd4.d@j20e1
     let (Some(old_path), Some(new_path), Some(old_bit), Some(new_bit)) = (
         change.old_path.as_deref(),
         change.new_path.as_deref(),
@@ -3389,7 +3182,7 @@ fn drift_of(
     ) else {
         bail!("§ {} cannot be weighed: a side has no pin", change.address);
     };
-    // § yjrm4q97t.a@19esj
+    // § yjrm4q97t.a@qk09a
     let old_span = span_side(
         old_path,
         side_text(files, old, old_path, true)?,
@@ -3405,7 +3198,7 @@ fn drift_of(
     let (mut reads, reads_why) = read_diffs(new_path, &old_span.reads, &new_span.reads);
     let mut callees = callee_diffs(&old_span, &new_span, new_path, &new.follow);
     // § end yjrm4q97t.a
-    // § t0jfkh0n1.k@30081
+    // § t0jfkh0n1.k@xtx9s
     for callee in callees.iter_mut().filter(|d| d.old.is_none()) {
         let path = Path::new(&callee.path);
         let Some(after) = new.files.get(path) else {
@@ -3436,7 +3229,7 @@ fn drift_of(
     }
     // § end t0jfkh0n1.k
     let same_span = strip_digests(&old_span.span) == strip_digests(&new_span.span);
-    // § n4fbh9vd4.c@bygpf
+    // § n4fbh9vd4.c@a3jga
     // A followed body or constant edited moves the hash its call writes in `names` too, so
     // only names that move while every body shown reads alike are a rebinding.
     let renamed = if !callees.is_empty() {
@@ -3463,7 +3256,7 @@ fn drift_of(
     }
     // § end n4fbh9vd4.c
     reads.extend(callees);
-    // § kp6eeyee6@68fdh
+    // § kp6eeyee6@7ra55
     // `weighed_pin` already holds the two pins equal but for their digests.
     let moved = match (&old_span.binding, &new_span.binding) {
         (Some(then), Some(now)) if then != now => Some(format!(
@@ -3500,7 +3293,7 @@ fn callee_drifts(
     new: &Side,
     texts: &AddressTexts,
 ) -> Result<Vec<Change>> {
-    // § n4fbh9vd4.c@sp5as
+    // § n4fbh9vd4.c@0g58k
     let mut out = Vec::new();
     for (rel, file) in &new.files {
         let path = path_of(rel);
@@ -3610,7 +3403,7 @@ fn read_stretches_of(
     start: usize,
     end: usize,
 ) -> Vec<(span_lang::Read, String, String)> {
-    // § n4fbh9vd4.c@hd6z9
+    // § n4fbh9vd4.c@cfm1r
     let (Some(lang), Some(tree)) = (file.lang, file.tree()) else {
         return Vec::new();
     };
@@ -3710,7 +3503,7 @@ fn span_side(
     (at, bit): (Option<usize>, &str),
     side: &Side,
 ) -> Result<SpanSide> {
-    // § n4fbh9vd4.e@rj4mt
+    // § n4fbh9vd4.e@2ked9
     let rel = Path::new(path);
     let written = |idx: usize| text.lines().nth(idx).is_some_and(|line| line.trim() == bit);
     let line = match at {
@@ -3902,7 +3695,7 @@ fn left_cone(name: &str, decl: &str, caller: &str) -> String {
 
 /// Why the compared side, whose follow index is `follow`, follows no function `name` any more.
 fn unfollowed(name: &str, follow: &FollowIndex) -> String {
-    // § n4fbh9vd4.c@sznb4
+    // § n4fbh9vd4.c@95vg0
     let mut paths: Vec<String> = follow
         .declarations_of(name)
         .iter()
@@ -3934,7 +3727,7 @@ fn recalls(scan: &Scan, marked: &BTreeSet<String>, changes: &[Change]) -> Vec<Ch
         .collect();
     let mut out = Vec::new();
     for law in &scan.laws {
-        // § n4fbh9vd4.c@n36f8
+        // § n4fbh9vd4.c@zdra2
         let mut recall = |address: String, path: &Path, text: &str| {
             if marked.contains(&address) && !recalled.contains(address.as_str()) {
                 out.push(Change {

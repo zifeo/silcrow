@@ -304,7 +304,7 @@ fn row(mark: &str, cells: &[String]) -> String {
 
 /// A changed table as a table, a first column marking each row that changed, came or went.
 fn marked_table(old: &[String], new: &[String]) -> String {
-    // § t0jfkh0n1.c@wc5qd
+    // § t0jfkh0n1.c@9ysfj
     let (old_head, old_body) = split_header(old);
     let (new_head, new_body) = split_header(new);
     let head: Vec<String> = match (old_head.first(), new_head.first()) {

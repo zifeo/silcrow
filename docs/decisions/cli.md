@@ -50,6 +50,10 @@ Asked by the owner on 2026-11-30, and on 2026-12-06 for `:/`, since an agent cop
 
 - (d) A bare marker takes only the digest of a pin of its address that the file no longer keeps and `HEAD` held in it, or the last commit that held one when `HEAD` holds it bare, read at its old path after a rename git detects. Otherwise it drifted: `fix` and the pre-commit hook fail, and `check` names `accept`.
 
+- (e) A digest held at `HEAD` when what its pin reads there is what it read at the first commit, other than a merge, that wrote that digest.
+
+A remint once asked that no file a pin reads had changed at all since the commit that wrote its digest. Rehearsed on two hosts, that left 60 of 179 pins and 252 of 351 for a person to accept, none of which had moved.
+
 A conflict that only marker digests make is resolved by `fix` as [fcknw57x1.c](git.md#fcknw57x1) says.
 
 ## Check output

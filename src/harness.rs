@@ -55,29 +55,21 @@ pub struct Drift {
     pub ours: bool,
 }
 
-// § one jktfe2atw@w3v2d, qmvyyezgg.f@9k7ex
+// § one jktfe2atw@whyfs, qmvyyezgg.f@j5g2r
 /// The `AGENTS.md` block of one project, when it differs. Reads and writes nothing else.
 pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
-    let Some(branch) = default_branch_attr(project) else {
-        return Ok(Some(Drift {
-            path: project.join("AGENTS.md"),
-            versioned: true,
-            foreign: false,
-            install_in: None,
-            manager: None,
-            ours: false,
-        }));
+    let path = match default_branch_attr(project) {
+        None => Some(project.join("AGENTS.md")),
+        Some(branch) => agents_restore(project, &branch, false)?.map(|(path, _)| path),
     };
-    Ok(
-        agents_restore(project, &branch, false)?.map(|(path, _)| Drift {
-            path,
-            versioned: true,
-            foreign: false,
-            install_in: None,
-            manager: None,
-            ours: false,
-        }),
-    )
+    Ok(path.map(|path| Drift {
+        path,
+        versioned: true,
+        foreign: false,
+        install_in: None,
+        manager: None,
+        ours: false,
+    }))
 }
 
 /// The `default-branch` the block of `project` reads, its default when it omits it. `None`
@@ -204,7 +196,7 @@ pub fn install_branch(ws_root: &Path, project: &Path) -> Result<String> {
     // § yymjgaqr0.k@9cbbm
     Ok(match default_branch_attr(project) {
         Some(branch) => branch,
-        // § one qmvyyezgg.a@3066k
+        // § one qmvyyezgg.a@239yt
         None => crate::published::default_branch(ws_root)?,
     })
     // § end yymjgaqr0.k
@@ -228,7 +220,7 @@ pub fn install_block_and_hooks(
 /// The path and the text `AGENTS.md` should hold, when it differs. `record` writes this binary's
 /// scheme in a block that records none while the project holds no pin, which no scheme wrote.
 fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(PathBuf, String)>> {
-    // § yymjgaqr0.j@q70an
+    // § yymjgaqr0.j@pfkv4
     let path = root.join("AGENTS.md");
     let notes = agents_notes(&path);
     let policy = match crate::policy::ProjectPolicy::from_root(root) {
@@ -243,7 +235,7 @@ fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(Pat
         .map(crate::scheme::attr_names)
         .unwrap_or_default();
     // § end qmvyyezgg.b
-    // § one sz5rb62rg.b@0etsx, qmvyyezgg.b@xtnwm
+    // § one sz5rb62rg.b@84xm1, qmvyyezgg.b@d2jv3
     let scheme = match current.and_then(|text| crate::scheme::attr_from_agents(&text, "scheme")) {
         Some(found) => Some(found),
         None if record && !holds_a_pin(root)? => Some(crate::scheme::Scheme::binary().to_string()),
@@ -391,7 +383,7 @@ fn canonical_block(
         .collect();
     // The text names the `notes` list without writing it, so a change of the list leaves the
     // block current.
-    // § one yymjgaqr0.m@4z195, ptdmqhab4.a@6m25b
+    // § one yymjgaqr0.m@k3h3e, ptdmqhab4.a@yj120
     format!(
         "<silcrow{attrs}>\n\
          This repo follows [Silcrow](https://github.com/zifeo/silcrow).\n\
@@ -446,7 +438,7 @@ mod tests {
 
     #[test]
     fn a_new_block_writes_only_what_is_not_its_default() {
-        // § yymjgaqr0.k@67cb4
+        // § yymjgaqr0.k@by0tn
         let block = canonical_block(
             crate::walk::DEFAULT_NOTES,
             "master",

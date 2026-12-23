@@ -86,6 +86,10 @@ The example is context only.
 
 - (d) ~~A law that the comparison point held struck and the other side declares active reads in `diff` as revived.~~
 
+- (e) A strike retires the whole of a sentence or a text, and one of a part of it is a form error.
+
+Read as a strike, a part would retire words that stay, and read as active it would bind words its writer took out. The wording that stays is a successor.
+
 What a strike does next is written in the models: a struck law retires every clause under it ([sh08cg85f.f](model.md#sh08cg85f), [pxb8k3rpp.e](model.md#pxb8k3rpp)), a marker on a retired address fails ([tavfa9ps9.d](model.md#tavfa9ps9)), and a strike the comparison point holds is terminal: removing its tildes fails a comparing `check`, for a law ([sh08cg85f.g](model.md#sh08cg85f)) as for a clause ([pxb8k3rpp.o](model.md#pxb8k3rpp)), and `diff` shows it revived. A decision reversed is a successor law, reworded. A strike only the branch holds is an edit its writer may undo ([sh08cg85f.h](model.md#sh08cg85f), [pxb8k3rpp.l](model.md#pxb8k3rpp)).
 
 ## Contradictions
@@ -162,11 +166,13 @@ The state each step leaves is a row of a model: `accept` of a struck address is 
 
 - (a) It acts alike on a branch and on the default branch, whatever the published tree holds.
 
-- (b) A pin that held before, and whose span or followed callee a deleted marker moved, is re-pinned in the same run. A pin that had drifted stays drifted.
+- (b) ~~A pin that held before, and whose span or followed callee a deleted marker moved, is re-pinned in the same run. A pin that had drifted stays drifted.~~
 
 - (c) What it unmarks reads struck in its note: a struck law, a struck clause, or a clause of a struck law.
 
 - (d) It strikes in place each mention of that address in the Markdown and MDX documentation of every project, `~~§ <address>~~`, leaves a mention in any other file as written, where it warns, and leaves a cite in the text of a law as written.
+
+What (b) said of one verb, [pzfzza8xe](model/markers.md#pzfzza8xe) says of each.
 
 **§ <a id="wt9yvd3gw">wt9yvd3gw</a> `compress <address>...` abrogates each struck law or clause it names whose strike the published tree holds.**
 

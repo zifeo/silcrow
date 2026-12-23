@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::address::{self, Address};
+use crate::conserve;
 use crate::hash;
 use crate::marker::MarkerAddr;
 use crate::parse;
@@ -28,7 +29,7 @@ pub fn run(ws: &Workspace, here: &ProjectRef, addrs: &[Address], dry_run: bool) 
     });
     // A remint is accepted alone, so several addresses read as several in every project.
     let several = unique.len() > 1;
-    // § xnsbksxv6.l@eh468
+    // § xnsbksxv6.l@7v2d2
     let mut by_project: Vec<(&ProjectRef, Vec<&Address>)> = Vec::new();
     for addr in unique {
         let at = match addr.project.external {
@@ -42,7 +43,6 @@ pub fn run(ws: &Workspace, here: &ProjectRef, addrs: &[Address], dry_run: bool) 
     }
     // An address names one law wherever its markers sit: a project that pins the law of another
     // re-pins those markers with it, as that project's `accept` of the qualified address does.
-    let locals = ws.local();
     let mut scans: BTreeMap<String, parse::Scan> = BTreeMap::new();
     let mut pinned_elsewhere: Vec<(&ProjectRef, &Address)> = Vec::new();
     for (project, addrs) in by_project.iter().filter(|(p, _)| !p.external) {
@@ -56,19 +56,8 @@ pub fn run(ws: &Workspace, here: &ProjectRef, addrs: &[Address], dry_run: bool) 
             if !repins {
                 continue;
             }
-            for other in locals.iter().filter(|q| q.key != project.key) {
-                if !scans.contains_key(&other.key) {
-                    scans.insert(other.key.clone(), parse::scan_root(&other.dir)?);
-                }
-                let pins = scans[&other.key].pointers.iter().any(|p| {
-                    p.kind == crate::model::PointerKind::Implements
-                        && p.project.as_deref() == Some(project.key.as_str())
-                        && matches!(&p.target, crate::model::Target::Stable { id, .. } if *id == addr.id)
-                });
-                if pins {
-                    pinned_elsewhere.push((other, addr));
-                }
-            }
+            let others = pinning(ws, project, &addr.id, &mut scans)?;
+            pinned_elsewhere.extend(others.into_iter().map(|other| (other, *addr)));
         }
     }
     for (other, addr) in pinned_elsewhere {
@@ -100,6 +89,31 @@ pub fn run(ws: &Workspace, here: &ProjectRef, addrs: &[Address], dry_run: bool) 
     }
     // § end xnsbksxv6.l
     Ok(())
+}
+
+/// Each other project that is not external and pins the law `id` of `project`, `scans` keeping
+/// what it read of each.
+fn pinning<'a>(
+    ws: &'a Workspace,
+    project: &ProjectRef,
+    id: &str,
+    scans: &mut BTreeMap<String, parse::Scan>,
+) -> Result<Vec<&'a ProjectRef>> {
+    let mut out = Vec::new();
+    for other in ws.local().into_iter().filter(|q| q.key != project.key) {
+        if !scans.contains_key(&other.key) {
+            scans.insert(other.key.clone(), parse::scan_root(&other.dir)?);
+        }
+        let pins = scans[&other.key].pointers.iter().any(|p| {
+            p.kind == crate::model::PointerKind::Implements
+                && p.project.as_deref() == Some(project.key.as_str())
+                && matches!(&p.target, crate::model::Target::Stable { id: of, .. } if of == id)
+        });
+        if pins {
+            out.push(other);
+        }
+    }
+    Ok(out)
 }
 
 /// `written`, with each re-pin step tagged with `key`, the project it writes in, as every other
@@ -141,7 +155,7 @@ fn run_many(
     addrs: &[&Address],
     dry_run: bool,
 ) -> Result<()> {
-    // § xnsbksxv6.k@nv5fk
+    // § xnsbksxv6.k@7v96j
     let scan = parse::scan_root(&project.dir)?;
     let typed: Vec<String> = addrs.iter().map(|addr| addr.from(here)).collect();
     let mut repins = Vec::new();
@@ -187,7 +201,7 @@ fn run_many(
     if !targets.is_empty() {
         remove::unmark_struck_in(&sandbox.ws, &here, &scan, &targets, None, dry_run, true)?;
     }
-    // § zrsmexfjm.g@ccz7k
+    // § zrsmexfjm.g@fp14y
     // A struck address of another project is accepted as its declaring project accepts it.
     for (declaring, local, addr) in &declared {
         // An external project is read where it is: the copy holds only local ones, and
@@ -241,14 +255,14 @@ pub fn run_drifted(
     label: Option<&str>,
     dry_run: bool,
 ) -> Result<()> {
-    // § xnsbksxv6.h@v3hfm
+    // § xnsbksxv6.h@2xdgr
     let tagged = projects.len() > 1;
     let mut plans = Vec::new();
     for project in projects {
         let mut addrs = BTreeSet::new();
         let mut lines = BTreeSet::new();
         for (drift, reads) in crate::check::drifted_pins(ws, project)? {
-            // § xnsbksxv6.i@j2g12
+            // § xnsbksxv6.i@46te3
             if !paths.is_empty() && !reads.iter().any(|read| paths.contains(read)) {
                 continue;
             }
@@ -300,7 +314,7 @@ pub fn run_drifted(
         (true, Some(label)) => format!("--drifted --all {label}"),
         (false, Some(label)) => format!("--drifted {label}"),
     };
-    // § xnsbksxv6.j@6q46z
+    // § xnsbksxv6.j@h5p45
     let mut planned = Vec::new();
     for (project, addrs, lines) in plans {
         let repins = match (addrs.is_empty(), paths.is_empty()) {
@@ -413,7 +427,7 @@ fn step<'a>(
 /// Refuses a struck law reworded as it was struck, or whose published strike reads otherwise,
 /// as `check` fails it.
 fn refuse_reworded(ws: &Workspace, project: &ProjectRef, law: &parse::Law) -> Result<()> {
-    // § sh08cg85f.p@0aq6y
+    // § sh08cg85f.p@zz8qj
     if !law.struck {
         return Ok(());
     }
@@ -426,8 +440,8 @@ fn refuse_reworded(ws: &Workspace, project: &ProjectRef, law: &parse::Law) -> Re
         true => anyhow::anyhow!("[{}] {refusal}", project.key),
         false => anyhow::anyhow!("{refusal}"),
     };
-    // § sh08cg85f.o@hperb
-    if let Some(refusal) = held.and_then(|held| resolve::struck_text_moved(held, law)) {
+    // § sh08cg85f.o@jcwyf
+    if let Some(refusal) = held.and_then(|held| resolve::struck_text_moved(held, law, "the base")) {
         return Err(refuse(refusal));
     }
     // § end sh08cg85f.o
@@ -447,14 +461,14 @@ fn run_one(
     resolved: &Address,
     dry_run: bool,
 ) -> Result<()> {
-    // § xnsbksxv6.b@mfwbg
+    // § xnsbksxv6.b@wfcne
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let addr = resolved.from(here);
     let addr = addr.as_str();
     let law = match step(ws, project, &scan, resolved)? {
         Step::Repin(at) => return repin(ws, project, &at, addr, dry_run),
-        // § one a74wk4ecd@wvjwv, sh08cg85f.i@f757n, pxb8k3rpp.f@wn9zw
+        // § one a74wk4ecd@41s8j, sh08cg85f.i@azeya, pxb8k3rpp.f@adx59
         Step::Unmark(law, letter) => {
             return remove::unmark_struck(
                 ws,
@@ -465,7 +479,7 @@ fn run_one(
                 dry_run,
             )
         }
-        // § one a74wk4ecd@p97hc, zrsmexfjm.g@1ybw6
+        // § one a74wk4ecd@r65xf, zrsmexfjm.g@hq5ye
         Step::Declared(declaring, local) => {
             let theirs = parse::scan_root(&declaring.dir)?;
             let own = address::resolve(ws, Some(&declaring), &local)?;
@@ -488,64 +502,21 @@ fn run_one(
     };
     let id = law.id.as_str();
     let new_id = hash::mint_id(&law.name);
-    let old_sentences = head_sentences(root, std::iter::once(law))?;
-    let names = |q: &ProjectRef, of_id: &str, p: &MarkerAddr| {
-        let here = match p.project.as_deref() {
-            None => q.key == project.key,
-            Some(key) => key == project.key,
-        };
-        // A law pin of this project re-pins with the accepted law below, one of another
-        // project only here.
-        here && (p.letter.is_some() || q.key != project.key) && p.id == of_id
-    };
     if new_id == id {
-        let held = sentence_held(ws, project, project, &old_sentences, &|p| {
-            names(project, id, p)
-        })?;
-        if held.is_empty() {
-            return repin(ws, project, id, addr, dry_run);
-        }
-        // Two steps, the second reading what the first wrote: a dry run runs both on a copy.
-        let sandbox = if dry_run {
-            Some(write::Sandbox::of(ws)?)
-        } else {
-            None
-        };
-        let target = sandbox.as_ref().map_or(ws, |s| &s.ws);
-        let here = match &sandbox {
-            Some(s) => s.project(project)?.clone(),
-            None => project.clone(),
-        };
-        let texts = resolve::project_pin_texts(target, &here)?;
-        let plan = span::repin_at(&here.dir, texts, &held, &|p| names(project, id, p))?;
-        for (rel, _) in &plan.writes {
-            crate::say!(
-                "  {} {} § {id} clauses, the carrying sentence they hash moved",
-                repin_word(dry_run),
-                rel.display()
-            );
-        }
-        write::apply(&plan, &here.dir, false)?;
-        let mode = if dry_run { Mode::Sandbox } else { Mode::Write };
-        let result = repin_in(target, &here, &[id.to_string()], mode);
-        if let Some(sandbox) = &sandbox {
-            sandbox.show(ws)?;
-            nothing_written(addr);
-        }
-        return result;
+        return repin(ws, project, id, addr, dry_run);
     }
-    // § sh08cg85f.o@24srw
+    // § sh08cg85f.o@vr1hk
     if let Some(base) = published_base(ws)? {
         let tree = crate::published::at(root, &base)?;
         if let Some(refusal) = tree
             .law_of(law)
-            .and_then(|held| resolve::struck_text_moved(held, law))
+            .and_then(|held| resolve::struck_text_moved(held, law, "the base"))
         {
             bail!("{refusal}");
         }
     }
     // § end sh08cg85f.o
-    // § cmx8g7zp2.a@nz767
+    // § cmx8g7zp2.a@c9jtq
     if let Some(other) = scan.laws.iter().find(|other| other.id == new_id) {
         bail!(
             "§ {id} would remint to {new_id}, which the law at {}:{} already carries: a duplicate id is refused. Reword one of the two carrying sentences.",
@@ -554,7 +525,7 @@ fn run_one(
         );
     }
     // § end cmx8g7zp2.a
-    // § cmx8g7zp2.d@ng877
+    // § cmx8g7zp2.d@ym608
     if let Some(keeper) = scan
         .laws
         .iter()
@@ -569,7 +540,7 @@ fn run_one(
     }
     // § end cmx8g7zp2.d
     if !law.aliases.contains(&new_id) {
-        // § cmx8g7zp2.b@7ym03
+        // § cmx8g7zp2.b@gbskz
         let frozen = ws.frozen(root, &BTreeSet::from([new_id.clone()]))?;
         if frozen.contains(&new_id) {
             bail!(
@@ -578,11 +549,15 @@ fn run_one(
         }
     }
     refuse_unhashable(root, &[id.to_string()])?;
-    // § sh08cg85f.e@92wwy
+    let pinning = pinning(ws, project, id, &mut BTreeMap::new())?;
+    for other in &pinning {
+        refuse_unhashable(&other.dir, &[format!("{}:{id}", project.key)])?;
+    }
+    // § sh08cg85f.e@a5j9s
     let mut remap = BTreeMap::new();
     remap.insert(id.to_string(), new_id.clone());
     let mut own = resolve::plan_remap(root, remap.clone())?;
-    // § z75jh6fxe@f5g0c
+    // § z75jh6fxe@7h31e
     let mut others = Vec::new();
     for other in ws
         .local()
@@ -595,7 +570,7 @@ fn run_one(
     }
     // § end z75jh6fxe
     if law.aliases.contains(&new_id) {
-        // § n78k6apjw.e@69q4b
+        // § n78k6apjw.e@0rww2
         let Some((_, text)) = own
             .plan
             .writes
@@ -611,11 +586,11 @@ fn run_one(
         *text = drop_alias(text, law.loc.line, &new_id)?;
     }
     // A cite left in another law's carrying sentence resolves through the alias anchor.
-    // § one n78k6apjw.d@qqhp5
+    // § one n78k6apjw.d@889ez
     let alias = is_published(ws, root, id)? || own.kept.contains(id);
-    // § one n78k6apjw.c@c18dk
+    // § one n78k6apjw.c@qcr6w
     if alias {
-        // § b73qzqyt9@ww4cd
+        // § b73qzqyt9@nqh7g
         let Some((_, text)) = own
             .plan
             .writes
@@ -630,22 +605,13 @@ fn run_one(
         };
         *text = add_alias(text, law.loc.line, &new_id, id)?;
     }
-    // A clause pin of the law hashes its address: the ones that held before the remint
-    // re-pin with it, since nothing they bind but the id moved.
-    // § xnsbksxv6.e@5erky
-    let citing = citing_addresses(ws, project, &scan, id)?;
-    let cites = |q: &ProjectRef, p: &MarkerAddr| {
-        let key = p.project.as_deref().unwrap_or(&q.key);
-        let letter = p.letter.as_ref().map_or(String::new(), |l| format!(".{l}"));
-        citing.contains(&format!("{key}:{}{letter}", p.id))
-    };
-    let mut held = Vec::new();
-    for q in std::iter::once(project).chain(others.iter().map(|(other, _)| *other)) {
-        let at = sentence_held(ws, project, q, &old_sentences, &|p| {
-            names(q, id, p) || cites(q, p)
-        })?;
-        held.push((q, at));
-    }
+    // § xnsbksxv6.e@1wzd7
+    let old = head_sentences(root, std::iter::once(law))?;
+    let held = conserve::Held::before(
+        ws,
+        &ws.local(),
+        Some(&conserve::sentences(&project.key, &old)),
+    )?;
     for action in &own.plan.actions {
         crate::say!("  {}", crate::out::step(dry_run, action));
     }
@@ -656,7 +622,7 @@ fn run_one(
         let line = format!("ALIAS {} keeps #{id}", law.loc.path.display());
         crate::say!("  {}", crate::out::step(dry_run, &line));
     }
-    // § z50y8eyxx.e@t7kpq
+    // § z50y8eyxx.e@7qatg
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
@@ -676,34 +642,29 @@ fn run_one(
         }
         write::apply(&plan.writes, &at(other)?.dir, false)?;
     }
-    for (q, held_at) in &held {
-        let q = at(q)?;
-        let texts = resolve::project_pin_texts(target, &q)?;
-        let plan = span::repin_at(&q.dir, texts, held_at, &|p| {
-            names(&q, &new_id, p) || cites(&q, p)
-        })?;
-        for (rel, next) in &plan.writes {
-            let old = crate::side::read_to_string(q.dir.join(rel))?;
-            for pin in repinned(&old, next) {
-                let what = if names(&q, &new_id, &pin) && pin.letter.is_none() {
-                    format!("the law § {new_id}")
-                } else if names(&q, &new_id, &pin) {
-                    format!("a clause of § {new_id}")
-                } else {
-                    format!("a law that cites § {new_id}")
-                };
-                crate::say!(
-                    "  {} {} § {}, {what}: only the id moved",
-                    repin_word(dry_run),
-                    rel.display(),
-                    pin.display()
-                );
-            }
-        }
-        write::apply(&plan, &q.dir, false)?;
-    }
+    let reads = held.reads(target, &conserve::in_place)?;
+    conserve::repin(target, reads, dry_run, &|q, pin| {
+        let declaring = pin.project.as_deref().unwrap_or(&q.key);
+        let what = match (declaring == project.key && pin.id == new_id, &pin.letter) {
+            (true, None) => format!("the law § {new_id}"),
+            (true, Some(_)) => format!("a clause of § {new_id}"),
+            (false, _) => format!("a law that cites § {new_id}"),
+        };
+        format!(", {what}: only the id moved")
+    })?;
     let mode = if dry_run { Mode::Sandbox } else { Mode::Write };
-    let result = repin_in(target, &at(project)?, std::slice::from_ref(&new_id), mode);
+    let result = std::iter::once((project, new_id.clone()))
+        .chain(
+            pinning
+                .into_iter()
+                .map(|other| (other, format!("{}:{new_id}", project.key))),
+        )
+        .try_for_each(|(q, addr)| {
+            let q = at(q)?;
+            let (result, written) = crate::out::held(|| repin_in(target, &q, &[addr], mode));
+            crate::out::release(tag_repins(&written, &q.key).as_bytes());
+            result
+        });
     if let Some(sandbox) = &sandbox {
         sandbox.show(ws)?;
         nothing_written(addr);
@@ -711,7 +672,7 @@ fn run_one(
     // § end z50y8eyxx.e
     // § end xnsbksxv6.e
     // § end sh08cg85f.e
-    // § xnsbksxv6.f@e2srs
+    // § xnsbksxv6.f@xx1x2
     match (dry_run, result) {
         (false, Ok(())) => {
             crate::say!("✓ {id} -> {new_id}");
@@ -738,46 +699,13 @@ fn repinned(old: &str, next: &str) -> Vec<MarkerAddr> {
         .collect()
 }
 
-/// Every address, `<projectpath>:<id>[.<letter>]`, of a law other than `id` whose pinned text
-/// names `id`: the remint rewrites that cite and nothing else they hash.
-fn citing_addresses(
-    ws: &Workspace,
-    project: &ProjectRef,
-    own: &parse::Scan,
-    id: &str,
-) -> Result<BTreeSet<String>> {
-    let cite = regex::Regex::new(&format!(r"\b{id}\b"))?;
-    let scans = ws.law_scans(&project.key)?;
-    let mut out = BTreeSet::new();
-    for (key, scan) in std::iter::once((&project.key, own)).chain(&scans.scans) {
-        for law in scan.laws.iter().filter(|law| law.id != id) {
-            if cite.is_match(&law.pin_text()) {
-                out.insert(format!("{key}:{}", law.id));
-            }
-            for clause in &law.clauses {
-                if let Some(letter) = clause
-                    .letter
-                    .as_ref()
-                    .filter(|_| cite.is_match(&clause.body))
-                {
-                    out.insert(format!("{key}:{}.{letter}", law.id));
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 /// The carrying sentence `HEAD` holds for each of `laws` whose sentence the tree changed, by
 /// id: what its clause pins hashed until the sentence moved.
 pub(crate) fn head_sentences<'a>(
     root: &Path,
     laws: impl Iterator<Item = &'a crate::model::Law>,
 ) -> Result<BTreeMap<String, String>> {
-    let born = crate::git::git(root)
-        .args(["rev-parse", "--verify", "-q", "HEAD"])
-        .output()?;
-    if !born.status.success() {
+    if !crate::side::has_commit(root) {
         return Ok(BTreeMap::new());
     }
     let head = published::at(root, "HEAD")?;
@@ -789,35 +717,22 @@ pub(crate) fn head_sentences<'a>(
         .collect())
 }
 
-// § one xnsbksxv6.e@z2sqw, t01d8tt8q.f@04gz7
-/// The pins of project `q` that `of` accepts and that hold, under the texts of the tree or
-/// under those with each law of `owner` that `old` keys read with the sentence it maps to:
-/// nothing they bind but that carrying sentence, or the id it mints, moved.
-pub(crate) fn sentence_held(
-    ws: &Workspace,
-    owner: &ProjectRef,
-    q: &ProjectRef,
-    old: &BTreeMap<String, String>,
-    of: &dyn Fn(&MarkerAddr) -> bool,
-) -> Result<BTreeSet<(std::path::PathBuf, usize)>> {
-    let mut held = span::held_pins(&q.dir, resolve::project_pin_texts(ws, q)?, of)?;
-    if !old.is_empty() {
-        let texts = span::PinTexts::with_sentences(
-            &parse::scan_root(&q.dir)?,
-            &ws.law_scans(&q.key)?,
-            &owner.key,
-            old,
-        );
-        held.extend(span::held_pins(&q.dir, texts, of)?);
+/// Whether a pin is one of `addrs`: a law takes every pin of it, its clause markers included.
+fn covers(addrs: &[String]) -> impl Fn(&MarkerAddr) -> bool + '_ {
+    |pin| {
+        let law = MarkerAddr {
+            letter: None,
+            ..pin.clone()
+        };
+        addrs.contains(&pin.display()) || addrs.contains(&law.display())
     }
-    Ok(held)
 }
 
 /// Fails, naming each parse error, when a pin of `addrs` cannot be hashed: a re-pin would
 /// otherwise leave its old digest and report it as matching.
 fn refuse_unhashable(root: &Path, addrs: &[String]) -> Result<()> {
-    // § d1bc2zca5.c@w3fvz
-    let errors = span::unhashable(root, &|p| addrs.contains(&p.display()))?;
+    // § d1bc2zca5.c@1k8a6
+    let errors = span::unhashable(root, &covers(addrs))?;
     if errors.is_empty() {
         return Ok(());
     }
@@ -874,7 +789,6 @@ fn repin_qualified(
     })
 }
 
-/// An id the base does not hold is provisional, so its remint keeps no alias anchor.
 /// The comparison point `accept` reads what is published from: none outside git, where nothing
 /// is.
 fn published_base(ws: &Workspace) -> Result<Option<String>> {
@@ -890,8 +804,9 @@ fn base_of(ws: &Workspace, project: &ProjectRef) -> Result<Option<String>> {
     }
 }
 
+/// An id the base does not hold is provisional, so its remint keeps no alias anchor.
 fn is_published(ws: &Workspace, root: &Path, id: &str) -> Result<bool> {
-    // § b73qzqyt9.a@c6ksr
+    // § b73qzqyt9.a@g3g1g
     let Some(base) = published_base(ws)? else {
         return Ok(false);
     };
@@ -978,29 +893,12 @@ struct Repins {
 
 /// The re-pins of every marker of `addrs` in the project, a law taking each of its clauses.
 fn plan_as(ws: &Workspace, project: &ProjectRef, addrs: &[String], mode: Mode) -> Result<Repins> {
-    // § xnsbksxv6.m@9xers
+    // § xnsbksxv6.m@patnk
     let root = project.dir.as_path();
     refuse_unhashable(root, addrs)?;
     let texts = resolve::project_pin_texts(ws, project)?;
     let addrs = &with_aliases(ws, project, addrs)?;
-    // A law takes every pin of it, its clause markers included.
-    let laws: BTreeSet<&str> = addrs
-        .iter()
-        .map(String::as_str)
-        .filter(|addr| {
-            !addr
-                .rsplit_once(':')
-                .map_or(*addr, |(_, local)| local)
-                .contains('.')
-        })
-        .collect();
-    let of = |p: &crate::marker::MarkerAddr| {
-        let shown = p.display();
-        addrs.contains(&shown)
-            || shown
-                .rsplit_once('.')
-                .is_some_and(|(law, _)| laws.contains(law))
-    };
+    let of = covers(addrs);
     let plan = span::repin_where(root, &texts, &of)?;
     let mut named = Vec::new();
     for (rel, next) in &plan.writes {
@@ -1069,17 +967,41 @@ fn write_repins(
     again: &str,
     done: &str,
 ) -> Result<()> {
-    // § xnsbksxv6.f@y7qjy
+    // § xnsbksxv6.f@m52jm
     for line in &repins.named {
         crate::say!("{line}");
     }
-    // § t01d8tt8q.e@e76af
+    // § t01d8tt8q.e@cg80x
     if repins.plan.writes.is_empty() {
         crate::say!("✓ Every pin of {} already matches.", shown(addrs));
         return Ok(());
     }
-    // § xnsbksxv6.j@hsr15
-    write::apply(&repins.plan, &project.dir, mode == Mode::DryRun).with_context(|| {
+    // A marker pinned for the first time cuts its span out of the pin around it.
+    let mut fresh = false;
+    for (rel, next) in &repins.plan.writes {
+        let text = crate::side::read_to_string(project.dir.join(rel))?;
+        fresh |= text.lines().zip(next.lines()).any(|(was, now)| {
+            was != now
+                && crate::marker::markers_in_line(was)
+                    .iter()
+                    .any(|pin| pin.digest.is_none())
+        });
+    }
+    let sandbox = match fresh && mode == Mode::DryRun {
+        true => Some(write::Sandbox::of(ws)?),
+        false => None,
+    };
+    let (target, here) = match &sandbox {
+        Some(sandbox) => (&sandbox.ws, sandbox.project(project)?),
+        None => (ws, project),
+    };
+    let held = match fresh {
+        true => Some(conserve::Held::before(ws, &[project], None)?),
+        false => None,
+    };
+    // § xnsbksxv6.j@me3y4
+    let show = mode == Mode::DryRun && sandbox.is_none();
+    write::apply(&repins.plan, &here.dir, show).with_context(|| {
         format!(
             "[{}] {}",
             project.key,
@@ -1087,6 +1009,17 @@ fn write_repins(
         )
     })?;
     // § end xnsbksxv6.j
+    // § one pzfzza8xe@mw36s
+    if let Some(held) = held {
+        let reads = held.reads(target, &conserve::in_place)?;
+        let dry_run = matches!(mode, Mode::DryRun | Mode::Sandbox);
+        conserve::repin(target, reads, dry_run, &|_, _| {
+            ": it held, and only a marker pinned inside it moved what it reads".to_string()
+        })?;
+    }
+    if let Some(sandbox) = &sandbox {
+        sandbox.show(ws)?;
+    }
     // § end t01d8tt8q.e
     match mode {
         Mode::DryRun => nothing_written(again),
@@ -1105,7 +1038,7 @@ fn plan_lines(
     lines: &BTreeSet<(PathBuf, usize)>,
     mode: Mode,
 ) -> Result<Repins> {
-    // § xnsbksxv6.i@m7r6t
+    // § xnsbksxv6.i@smhsb
     let root = project.dir.as_path();
     let texts = resolve::project_pin_texts(ws, project)?;
     let of = |p: &MarkerAddr| addrs.contains(&p.display());

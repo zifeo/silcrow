@@ -1,13 +1,13 @@
 //! The changes of a comparison that no marker covers and no pin reads: what a reviewer judges
 //! for a rule that lacks a law or a marker.
 
-use anyhow::{bail, Context, Result};
+use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::{byte_line, path_of, FileMap, Side};
+use super::{path_of, FileMap, Side};
 use crate::parse::Scan;
-use crate::{fallback, span, span_lang};
+use crate::{fallback, git, span, span_lang};
 
 /// One line range of a hunk: its first line and how many lines it holds.
 type Range = (usize, usize);
@@ -18,6 +18,14 @@ pub(super) struct Hunk {
     pub(super) new: Range,
     /// Each removed line `-`, then each added line `+`, as git writes them.
     pub(super) lines: Vec<String>,
+}
+
+impl Hunk {
+    fn of(hunk: &git::Hunk) -> Self {
+        let [old, new] = hunk.ranges;
+        let lines = hunk.lines.iter().map(|line| line.to_string()).collect();
+        Self { old, new, lines }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -90,7 +98,7 @@ pub(super) fn ungoverned(
     texts: &FileMap,
     sides: Option<&[Side; 2]>,
 ) -> Result<Vec<FileHunks>> {
-    // § gtp41g8tf@162qg
+    // § gtp41g8tf@9g8yz
     let files = git_hunks(root, base)?;
     // § gtp41g8tf.b@9mg0k
     let rows = test_rows(texts, sides);
@@ -121,7 +129,7 @@ struct Read {
 impl Read {
     /// `tests` the 0-based inclusive rows of the side's test code.
     fn of(rel: &Path, text: &str, tests: &[(usize, usize)]) -> Self {
-        // § gtp41g8tf.b@t9h0p
+        // § gtp41g8tf.b@3mvd5
         let file = span::CodeFile::new(rel.to_path_buf(), text.to_string());
         let tests = tests
             .iter()
@@ -345,152 +353,30 @@ fn drop_governed(file: &mut FileHunks, governed: &[Lines; 2], reads: &[Read; 2])
 
 /// The hunks git reads between `base` and the compared side, with no context line.
 fn git_hunks(root: &Path, base: &str) -> Result<Vec<FileHunks>> {
-    let moved = super::ProjectMove::read(root, base)?;
-    let mut args = vec![
-        "-c",
-        "core.quotepath=off",
-        "diff",
-        "-U0",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--find-renames",
-        "--diff-filter=ACDMR",
-    ];
-    let ends = super::compared(root, base)?;
-    args.extend(ends.iter().map(String::as_str));
-    // A project the point held elsewhere is read from the repository root over both of its
-    // directories, so its files pair across the move.
-    match &moved {
-        None => args.push("--relative"),
-        Some(moved) => args.extend(["--", moved.was.as_str(), moved.now.as_str()]),
-    }
-    let dir = moved.as_ref().map_or(root, |moved| moved.top.as_path());
-    let out = crate::git::git(dir)
-        .args(&args)
-        .output()
-        .with_context(|| format!("git {}", args.join(" ")))?;
-    if !out.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
-    let mut files = parse_hunks(&String::from_utf8_lossy(&out.stdout))?;
-    if let Some(moved) = &moved {
-        let rel = |path: &PathBuf| path.to_string_lossy().into_owned();
-        for file in &mut files {
-            file.old_path = file
-                .old_path
-                .as_deref()
-                .and_then(|p| moved.at_point(p))
-                .map(|p| rel(&p));
-            file.new_path = file
-                .new_path
-                .as_deref()
-                .and_then(|p| moved.in_tree(p))
-                .map(|p| rel(&p));
-            if let Some(path) = file.new_path.as_ref().or(file.old_path.as_ref()) {
-                file.path = path.clone();
-            }
-        }
-    }
-    Ok(files)
-}
-
-/// The files and hunks of a `git diff -U0` patch.
-fn parse_hunks(patch: &str) -> Result<Vec<FileHunks>> {
-    let unquote = |path: &str| path.trim_matches('"').to_string();
-    // Git ends a `---` or `+++` header with a tab when its path holds a space; a path that
-    // itself holds a tab is quoted.
-    let named = |line: &str, prefix: &str| match line.strip_suffix('\t').unwrap_or(line) {
-        "/dev/null" => None,
-        path => {
-            let path = unquote(path);
-            Some(path.strip_prefix(prefix).unwrap_or(&path).to_string())
-        }
-    };
-    let mut out: Vec<FileHunks> = Vec::new();
-    let mut in_hunk = false;
-    for line in patch.lines() {
-        if let Some(rest) = line.strip_prefix("diff --git ") {
-            let (old, new) = rest
-                .split_once(" b/")
-                .map(|(old, new)| {
-                    (
-                        {
-                            let old = unquote(old);
-                            old.strip_prefix("a/").unwrap_or(&old).to_string()
-                        },
-                        unquote(new),
-                    )
-                })
-                .unwrap_or_else(|| (rest.to_string(), rest.to_string()));
-            out.push(FileHunks {
-                path: new.clone(),
-                old_path: Some(old),
-                new_path: Some(new),
-                ..FileHunks::default()
-            });
-            in_hunk = false;
-            continue;
-        }
-        let Some(file) = out.last_mut() else {
-            continue;
-        };
-        if let Some(range) = line.strip_prefix("@@ ") {
-            file.hunks.push(
-                parse_range(range).with_context(|| format!("git diff: malformed hunk {line:?}"))?,
-            );
-            in_hunk = true;
-            continue;
-        }
-        if in_hunk {
-            if line.starts_with('+') || line.starts_with('-') {
-                if let Some(hunk) = file.hunks.last_mut() {
-                    hunk.lines.push(line.to_string());
-                }
-            }
-            continue;
-        }
-        if let Some(path) = line.strip_prefix("--- ") {
-            file.old_path = named(path, "a/");
-        } else if let Some(path) = line.strip_prefix("+++ ") {
-            file.new_path = named(path, "b/");
-        } else if let Some(path) = line.strip_prefix("rename from ") {
-            file.old_path = Some(unquote(path));
-        } else if let Some(path) = line.strip_prefix("rename to ") {
-            file.new_path = Some(unquote(path));
-        } else if line.starts_with("new file mode") {
-            file.old_path = None;
-        } else if line.starts_with("deleted file mode") {
-            file.new_path = None;
-        } else if line.starts_with("Binary files ") {
-            file.binary = true;
-        }
-        if let Some(path) = file.new_path.as_ref().or(file.old_path.as_ref()) {
-            file.path = path.clone();
-        }
-    }
-    Ok(out)
-}
-
-/// `-a[,b] +c[,d] @@...` as its two ranges, a missing count reading 1.
-fn parse_range(range: &str) -> Option<Hunk> {
-    let mut fields = range.split_whitespace();
-    let side = |field: Option<&str>, sign: char| -> Option<Range> {
-        let field = field?.strip_prefix(sign)?;
-        let (start, len) = field.split_once(',').unwrap_or((field, "1"));
-        Some((start.parse().ok()?, len.parse().ok()?))
-    };
-    let old = side(fields.next(), '-')?;
-    let new = side(fields.next(), '+')?;
-    Some(Hunk {
-        old,
-        new,
-        lines: Vec::new(),
-    })
+    let sides = super::Sides::read(root, base)?;
+    let args = sides.args(root, base)?;
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let patch = git::patch(&sides.top, &args)?;
+    let files = git::files(&patch)?.into_iter();
+    Ok(files
+        .filter_map(|file| {
+            let path = |side: usize| {
+                let path = sides.inner(side, file.paths[side].as_ref()?)?;
+                Some(path_of(&path))
+            };
+            let (old_path, new_path) = (path(0), path(1));
+            // Git reads as binary what holds a NUL, which no reviewer reads as lines.
+            let binary = file.lines().any(|(_, _, line)| line.contains('\0'));
+            let hunks = file.hunks.iter().filter(|_| !binary);
+            Some(FileHunks {
+                path: new_path.clone().or(old_path.clone())?,
+                old_path,
+                new_path,
+                binary,
+                hunks: hunks.map(Hunk::of).collect(),
+            })
+        })
+        .collect())
 }
 
 /// The lines of each decision note a law, a clause or a cite of a side stands on, a note
@@ -531,7 +417,7 @@ pub(super) fn governed(
     notes: [Lines; 2],
     renamed: &BTreeMap<String, String>,
 ) -> [Lines; 2] {
-    // § gtp41g8tf.a@ybacw
+    // § gtp41g8tf.a@s6w0r
     let mut out = notes;
     for (path, texts) in files {
         for (side, text) in [&texts.0, &texts.1].into_iter().enumerate() {
@@ -544,108 +430,48 @@ pub(super) fn governed(
                 lines.insert(row.idx + 1);
             }
             let file = span::CodeFile::new(rel, text.clone());
-            for marker in file.span_markers() {
-                lines.extend(byte_lines(text, marker.start, marker.end));
-                for (from, to, _) in file.prefix(marker.start, marker.end) {
-                    lines.extend(byte_lines(text, from, to));
-                }
-                for (from, to, punch) in file.above(marker.start, marker.end) {
-                    let mut at = from;
-                    for (hole, past) in punch.into_iter().chain([(to, to)]) {
-                        let kept = &text[at..hole.max(at)];
-                        let lead = kept.len() - kept.trim_start().len();
-                        if !kept.trim().is_empty() {
-                            lines.extend(byte_lines(text, at + lead, at + kept.trim_end().len()));
-                        }
-                        at = at.max(past);
-                    }
-                }
+            let markers = file.span_markers();
+            let mut read: Vec<(usize, usize)> = Vec::new();
+            for marker in &markers {
+                read.push((marker.start, marker.end));
+                let punch = span::punch_of(&markers, marker.line);
+                let around = file.pin_reads(marker.start, marker.end, &punch);
+                read.extend(around.into_iter().map(|(_, bytes)| bytes));
             }
+            lines.extend(read.into_iter().flat_map(lines_of(text)));
         }
     }
     let Some(sides) = sides else {
         return out;
     };
     for (at, side) in sides.iter().enumerate() {
-        for (rel, file) in &side.files {
-            let Some(markers) = side.markers.get(rel) else {
+        let shown = |path: &Path| {
+            let path = path_of(path);
+            let path = renamed.get(&path).cloned().unwrap_or(path);
+            files.contains_key(&path).then_some(path)
+        };
+        let file_at = |path: &Path| side.files.get(path).filter(|_| shown(path).is_some());
+        for (rel, read) in side.follow.all_reads(side.files.values(), &file_at) {
+            let Some((file, path)) = file_at(rel).zip(shown(rel)) else {
                 continue;
             };
-            for marker in markers {
-                let punch = span::punch_of(markers, marker.line);
-                let prefix = file.prefix(marker.start, marker.end);
-                let callees =
-                    side.follow
-                        .followed_callees(rel, marker.start, marker.end, &punch, &prefix);
-                for callee in callees {
-                    let path = path_of(&callee.path);
-                    let path = renamed.get(&path).cloned().unwrap_or(path);
-                    let Some(text) = side.files.get(&callee.path).map(|f| f.text.as_str()) else {
-                        continue;
-                    };
-                    if files.contains_key(&path) {
-                        out[at].entry(path).or_default().extend(byte_lines(
-                            text,
-                            callee.start,
-                            callee.end,
-                        ));
-                    }
-                }
-            }
+            let lines = out[at].entry(path).or_default();
+            lines.extend(read.into_iter().flat_map(lines_of(&file.text)));
         }
     }
     out
 }
 
-/// The 1-based lines the bytes `start..end` of `text` stand on.
-fn byte_lines(text: &str, start: usize, end: usize) -> std::ops::RangeInclusive<usize> {
-    byte_line(text, start)..=byte_line(text, end.saturating_sub(1).max(start))
+/// The 1-based lines of `text` a range of its bytes stands on.
+fn lines_of(text: &str) -> impl Fn((usize, usize)) -> std::ops::RangeInclusive<usize> {
+    let breaks: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+    let line = move |at: usize| breaks.partition_point(|&b| b < at) + 1;
+    move |(start, end)| line(start)..=line(end.saturating_sub(1).max(start))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_patch_reads_as_its_files_and_hunks() {
-        let patch = "diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -2 +2 @@ fn\n-  return a;\n+  return b;\n@@ -9,0 +10,2 @@\n+--- not a header\n+x\ndiff --git a/old.md b/new.md\nsimilarity index 100%\nrename from old.md\nrename to new.md\ndiff --git a/gone.rs b/gone.rs\ndeleted file mode 100644\n--- a/gone.rs\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\ndiff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n";
-        let files = parse_hunks(patch).unwrap();
-        assert_eq!(files.len(), 4, "{files:?}");
-        assert_eq!(files[0].hunks.len(), 2);
-        assert_eq!(files[0].hunks[0].old, (2, 1));
-        assert_eq!(files[0].hunks[1].new, (10, 2));
-        assert_eq!(files[0].hunks[1].lines, ["+--- not a header", "+x"]);
-        assert_eq!(files[0].counts(), "+3 -1");
-        assert_eq!(
-            (files[1].old_path.as_deref(), files[1].path.as_str()),
-            (Some("old.md"), "new.md")
-        );
-        assert_eq!(
-            (files[2].new_path.as_deref(), files[2].path.as_str()),
-            (None, "gone.rs")
-        );
-        assert!(files[2]
-            .patch()
-            .contains("+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n"));
-        assert!(files[3].binary);
-        assert_eq!(files[3].counts(), "binary");
-    }
-
-    /// gtp41g8tf.b: git writes one `a/` or `b/` before a path, so a top-level `a/` or `b/`
-    /// directory stays in the path.
-    #[test]
-    fn a_path_under_a_top_level_a_or_b_keeps_its_directory() {
-        let patch = "diff --git a/a/f.rs b/a/f.rs\n--- a/a/f.rs\n+++ b/a/f.rs\n@@ -1 +1 @@\n-1\n+2\ndiff --git a/b/f.rs b/b/f.rs\n--- a/b/f.rs\n+++ b/b/f.rs\n@@ -1 +1 @@\n-1\n+2\n";
-        let files = parse_hunks(patch).unwrap();
-        let paths: Vec<_> = files
-            .iter()
-            .map(|f| (f.old_path.as_deref(), f.path.as_str()))
-            .collect();
-        assert_eq!(
-            paths,
-            [(Some("a/f.rs"), "a/f.rs"), (Some("b/f.rs"), "b/f.rs")]
-        );
-    }
 
     #[test]
     fn a_blank_line_of_layout_splits_a_run_under_no_law() {

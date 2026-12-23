@@ -17,8 +17,6 @@ pub fn spawn<'scope, T: Send + 'scope>(
         .expect("a thread spawns")
 }
 
-/// `items.map(f)` on every core, in input order. The heaviest items by `weight` start
-/// first, so a large file does not start last and hold the run up alone.
 /// `items.map(f)` on every core, in input order, for many items of about one cost each: each
 /// worker takes a run of them at once rather than one at a time.
 pub fn map_many<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
@@ -39,6 +37,8 @@ pub fn map_many<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) -> V
     .collect()
 }
 
+/// `items.map(f)` on every core, in input order. The heaviest items by `weight` start
+/// first, so a large file does not start last and hold the run up alone.
 pub fn map<T: Send, R: Send>(
     items: Vec<T>,
     weight: impl Fn(&T) -> usize,

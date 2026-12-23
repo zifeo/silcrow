@@ -16,7 +16,7 @@ A marker is the one place where the tree says which code or which documentation 
 
 - (f) A file the `docs` list matches is documentation, in any language with a comment syntax, whatever `code` matches, and a marker in any other Markdown file that is not a decision note fails `check`.
 
-- (g) In a file with no tested grammar whose string rules Silcrow does not know, a line that opens like a marker below a quote left open fails `check`, since it may lie inside a string.
+- (g) ~~In a file with no tested grammar whose string rules Silcrow does not know, a line that opens like a marker below a quote left open fails `check`, since it may lie inside a string.~~
 
 - (h) A `§ one` marker reads `§ one` and a comma-separated list of such addresses, each with its own digest, and it fails `check` when its list names an address twice or a law beside one of its own clauses.
 
@@ -30,13 +30,15 @@ A marker is the one place where the tree says which code or which documentation 
 
 - (m) In TSX and JSX a marker is also the comment of an expression container, `{/* */}`, the one comment JSX children hold.
 
-- (n) In a file of a tested grammar other than Markdown, a line that opens like a marker inside a string, a heredoc or a YAML block scalar fails `check`, named by its line, since the grammar reads it as text and it pins nothing.
+- (n) ~~In a file of a tested grammar other than Markdown, a line that opens like a marker inside a string, a heredoc or a YAML block scalar fails `check`, named by its line, since the grammar reads it as text and it pins nothing.~~
 
 - (o) `code` and `docs` are lists of patterns read as `notes` is.
 
 - (p) Under `test-markers="error"`, the default, a marker in test code fails `check`, named with the attribute. Under `warn` it pays the code duty with a warning, and under `allow` without one.
 
-A marker in a YAML `source: |` block carried a digest nothing verified, and `check` passed.
+- (q) In a file other than Markdown, a line that opens like a marker inside a string, a heredoc or a YAML block scalar fails `check`, named by its line, since it reads as text and pins nothing. With no tested grammar, a quote left open above it opens such a string.
+
+A marker in a YAML `source: |` block carried a digest nothing verified, and `check` passed. An apostrophe in the prose of a PHP page, or a quote in a Ruby pattern, did the same to every marker below it, so one rule covers each language.
 
 A large host keeps a conformance suite, where a test is the one carrier of a law its compiled module decides, beside unit tests that carry none. One value per project forced it to fail that suite or to admit a marker in every test. Path rules keep one attribute, so the block stays the one place that sets the policy, and `install` keeps them as written.
 

@@ -117,3 +117,26 @@ fn a_type_or_name_drifts_and_a_doc_comment_or_layout_does_not() {
     stays(&WIT, WORLD, &documented, 1);
     every_byte_reaches_the_walk(&WIT, WORLD, 9);
 }
+
+#[test]
+fn the_sides_of_a_result_and_a_gate_move() {
+    let item = |i: &str| format!("interface a {{\n  // pin\n  {i}\n}}\n");
+    for (one, two) in [
+        ("f: func() -> result<a, b>;", "f: func() -> result<b, a>;"),
+        ("f: func() -> result<_, b>;", "f: func() -> result<b>;"),
+        ("f: func(a: borrow<r>);", "f: func(a: r);"),
+        (
+            "@since(version = 1.0.0)\n  f: func();",
+            "@since(version = 2.0.0)\n  f: func();",
+        ),
+        ("record r { a: u8, b: u8 }", "record r { b: u8, a: u8 }"),
+    ] {
+        moves(&WIT, &item(one), &item(two), 2);
+    }
+    stays(
+        &WIT,
+        &item("record r { a: u8, b: u8 }"),
+        &item("record r { a: u8, b: u8, }"),
+        2,
+    );
+}

@@ -1,6 +1,6 @@
 //! The modules that read the disk or start a program directly, past the `disallowed-methods` of
 //! `clippy.toml`. The list only shrinks: a new module reads project files through `side` and
-//! starts git through `git::git`.
+//! starts git through `git`.
 use std::path::Path;
 
 const ALLOWED: [&str; 7] = [

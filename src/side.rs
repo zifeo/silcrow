@@ -5,9 +5,10 @@
 //! does not know.
 #![allow(clippy::disallowed_methods)]
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
+use crate::git;
 use crate::workspace::{ProjectRef, Workspace};
 
 /// The text an earlier step of this run resolved for a worktree file and has not written yet.
@@ -74,31 +75,22 @@ pub fn is_dir(path: impl AsRef<Path>) -> bool {
 
 /// Whether `root` is in a git worktree.
 pub fn in_git(root: &Path) -> bool {
-    crate::git::git(root)
-        .args(["rev-parse", "--is-inside-work-tree"])
-        .output()
-        .is_ok_and(|out| out.status.success())
+    git::ok(root, &["rev-parse", "--is-inside-work-tree"])
 }
 
 /// Whether `HEAD` names a commit: false outside git and on a branch with no commit yet.
 pub fn has_commit(root: &Path) -> bool {
-    crate::git::git(root)
-        .args(["rev-parse", "--verify", "-q", "HEAD"])
-        .output()
-        .is_ok_and(|out| out.status.success())
+    git::ok(root, &["rev-parse", "--verify", "-q", "HEAD^{commit}"])
 }
 
 pub(crate) fn is_shallow(root: &Path) -> bool {
-    crate::git::git(root)
-        .args(["rev-parse", "--is-shallow-repository"])
-        .output()
-        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "true")
+    git::run(root, &["rev-parse", "--is-shallow-repository"]).is_ok_and(|out| out == "true")
 }
 
 /// The history reads fail outside git, and in a shallow clone rather than read a cut history as
 /// the whole.
 pub fn require_history(root: &Path) -> Result<()> {
-    // § f46qcnawn.e@z6fnf
+    // § f46qcnawn.e@x1vr5
     if !in_git(root) {
         bail!(
             "silcrow reads git history here, and `{}` is in no git repository",
@@ -141,18 +133,11 @@ pub fn git_says(stderr: &[u8]) -> String {
 /// The commit `rev` names.
 pub fn commit(root: &Path, rev: &str) -> Result<String> {
     require_commits(root)?;
-    let out = crate::git::git(root)
-        .args([
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("{rev}^{{commit}}"),
-        ])
-        .output()?;
-    if !out.status.success() {
-        bail!("`{rev}` names no commit this clone holds");
+    let named = format!("{rev}^{{commit}}");
+    match git::run(root, &["rev-parse", "--verify", "--quiet", &named]) {
+        Ok(commit) => Ok(commit),
+        Err(_) => bail!("`{rev}` names no commit this clone holds"),
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// The tree the worktree of the repository holding `root` commits after `git add -A`: `HEAD`
@@ -160,66 +145,38 @@ pub fn commit(root: &Path, rev: &str) -> Result<String> {
 /// scratch index, so what is staged never shows (g4vqb5q5m.o) and git pairs a moved file
 /// whether or not its new path is tracked. Read anew each time: a verb may write in between.
 pub fn worktree_tree(root: &Path) -> Result<String> {
-    let run = |cmd: &mut std::process::Command, what: &str| -> Result<String> {
-        let out = cmd.output()?;
-        if !out.status.success() {
-            bail!(
-                "cannot read the worktree ({what}): {}",
-                git_says(&out.stderr)
-            );
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    };
-    let top = PathBuf::from(run(
-        crate::git::git(root).args(["rev-parse", "--show-toplevel"]),
-        "rev-parse",
-    )?);
+    built_tree(root).context("cannot read the worktree")
+}
+
+fn built_tree(root: &Path) -> Result<String> {
+    let top = PathBuf::from(git::run(root, &["rev-parse", "--show-toplevel"])?);
     let scratch = tempfile::tempdir()?;
     let index = scratch.path().join("index");
-    let git = |args: &[&str]| {
-        let mut cmd = crate::git::git(&top);
-        cmd.env("GIT_INDEX_FILE", &index).args(args);
-        cmd
-    };
+    let on = |args: &[&str]| git::run_on(&index, &top, args);
     if has_commit(&top) {
         // The real index lends its stat data alone, so unchanged files are not hashed again.
-        let real = run(
-            crate::git::git(&top).args([
-                "rev-parse",
-                "--path-format=absolute",
-                "--git-path",
-                "index",
-            ]),
-            "rev-parse",
-        )?;
+        let real = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+        let real = git::run(&top, &real)?;
         let seeded = copy_dated(Path::new(&real), &index).is_ok()
-            && git(&["read-tree", "-m", "HEAD"]).output()?.status.success();
+            && on(&["read-tree", "-m", "HEAD"]).is_ok();
         if !seeded {
-            run(&mut git(&["read-tree", "HEAD"]), "read-tree")?;
+            on(&["read-tree", "HEAD"])?;
         }
     }
-    // § r4dndth75.g@6kfmw
+    // § r4dndth75.g@tnafh
     // Git lists an untracked nested checkout as its directory, and no verb reads behind its
     // `.git`: the tree leaves it out.
-    let nested: Vec<String> = run(
-        &mut git(&[
-            "ls-files",
-            "--others",
-            "--exclude-standard",
-            "--full-name",
-            ":/",
-        ]),
-        "ls-files",
-    )?
-    .lines()
-    .filter(|rel| rel.ends_with('/'))
-    .map(|rel| format!(":(exclude,top){rel}"))
-    .collect();
+    let untracked = ["--others", "--exclude-standard"];
+    let nested: Vec<String> = git::ls_files(&top, Some(&index), &untracked)?
+        .iter()
+        .filter(|rel| rel.as_str().ends_with('/'))
+        .map(|rel| format!(":(exclude,literal){}", rel.as_str()))
+        .collect();
     // § end r4dndth75.g
-    let mut add = git(&["add", "-A", "--", ":/"]);
-    add.args(&nested);
-    run(&mut add, "add")?;
-    run(&mut git(&["write-tree"]), "write-tree")
+    let mut add = vec!["--no-literal-pathspecs", "add", "-A", "--", "."];
+    add.extend(nested.iter().map(String::as_str));
+    on(&add)?;
+    on(&["write-tree"])
 }
 
 /// Copies the index at `from` to `to` with its modification time. Git hashes again a file whose
@@ -249,18 +206,12 @@ impl Tree {
     pub fn at(root: &Path, rev: &str) -> Result<Tree> {
         let commit = commit(root, rev)?;
         let dir = tempfile::tempdir()?;
-        let added = crate::git::git(root)
-            .args(["-c", "core.hooksPath=/dev/null", "worktree", "add"])
-            .args(["--no-checkout", "--detach"])
-            .arg(dir.path())
-            .arg(&commit)
-            .output()?;
-        if !added.status.success() {
-            bail!(
-                "cannot read `{rev}` as a checkout: {}",
-                git_says(&added.stderr)
-            );
-        }
+        let unread = || format!("cannot read `{rev}` as a checkout");
+        let path = dir.path().to_string_lossy();
+        let mut add = vec!["-c", "core.hooksPath=/dev/null", "worktree", "add"];
+        add.extend(["--no-checkout", "--detach", &path, &commit]);
+        git::run(root, &add).with_context(unread)?;
+        drop(path);
         let mut tree = Tree {
             ws: Workspace {
                 root: dir.path().to_path_buf(),
@@ -269,15 +220,7 @@ impl Tree {
             repo: root.to_path_buf(),
             dir,
         };
-        let read = crate::git::git(tree.dir.path())
-            .args(["read-tree", &commit])
-            .output()?;
-        if !read.status.success() {
-            bail!(
-                "cannot read `{rev}` as a checkout: {}",
-                git_says(&read.stderr)
-            );
-        }
+        git::run(tree.dir.path(), &["read-tree", &commit]).with_context(unread)?;
         crate::published::write_tree(root, &commit, tree.dir.path())?;
         tree.ws = Workspace::at(tree.dir.path().to_path_buf())?;
         Ok(tree)
@@ -335,10 +278,8 @@ impl Tree {
 impl Drop for Tree {
     fn drop(&mut self) {
         // The repository keeps no trace of the checkout: its admin directory goes with it.
-        let _ = crate::git::git(&self.repo)
-            .args(["worktree", "remove", "--force"])
-            .arg(self.dir.path())
-            .output();
+        let dir = self.dir.path().to_string_lossy();
+        let _ = git::run(&self.repo, &["worktree", "remove", "--force", &dir]);
     }
 }
 
@@ -358,7 +299,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let git = |args: &[&str]| {
-            let out = crate::git::git(root)
+            let out = crate::test_git()
+                .current_dir(root)
                 .args(args)
                 .env("GIT_AUTHOR_NAME", "t")
                 .env("GIT_AUTHOR_EMAIL", "t@t")

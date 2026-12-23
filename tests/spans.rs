@@ -538,6 +538,23 @@ fn a_tpl_file_outside_templates_reads_with_the_fallback() {
         )));
 }
 
+/// The directory a checkout sits in picks no grammar: `fix` and `check` read one path alike.
+#[test]
+fn a_checkout_under_a_directory_named_templates_reads_as_any_other() {
+    let (dir, fee, _) = tree(&REST.replacen('\n', "", 1));
+    write(
+        dir.path(),
+        "conf/a.yaml",
+        &format!("shop:\n  # § {fee}\n  cap: 5\n"),
+    );
+    write(dir.path(), "lib/a.tpl", &format!("# § {fee}\nvalue: 1\n"));
+    let home = tempdir().unwrap();
+    let root = home.path().join("templates");
+    fs::rename(dir.path(), &root).unwrap();
+    run(&root, &["fix", "--write"]).success();
+    run(&root, &["check"]).success();
+}
+
 /// A KCL marker above a module-level assignment pins it, and one among the entries of a config
 /// literal pins the entry below it. A pinned marker left with no entry below it is named, as a
 /// bare one is, as outside every span with its repair.

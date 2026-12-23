@@ -272,7 +272,7 @@ fn a_nested_function_reads_the_outermost_function_before_it() {
 /// span, or swapping two, still does.
 #[test]
 fn a_local_bound_in_a_nested_span_keeps_its_number_in_the_outer_span() {
-    // § k6rfj5k37.d@7phpe
+    // § k6rfj5k37.j@df1k6
     let ts = "function pay(r: R) {\n  // pin\n  const approvers = load(r);\n  const others = load(r);\n  if (approvers.length < 2) {\n    go(approvers, others);\n  }\n}\n";
     let py = "def pay(r):\n    # pin\n    approvers = load(r)\n    others = load(r)\n    if len(approvers) < 2:\n        go(approvers, others)\n";
     let rs = "fn pay(r: R) {\n    // pin\n    let approvers = load(r);\n    let others = load(r);\n    if approvers.len() < 2 {\n        go(approvers, others);\n    }\n}\n";

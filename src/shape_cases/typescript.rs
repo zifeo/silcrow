@@ -458,3 +458,65 @@ fn a_labelled_tuple_type_parses_and_its_labels_are_technical() {
         pair(&TYPESCRIPT, &labelled("id", "2"), 3).shape
     );
 }
+
+fn shape_of(src: &str) -> String {
+    let tree = parse(&TYPESCRIPT, src).expect("parse");
+    pin_shape(&TYPESCRIPT, src, &tree, (0, src.len()), &[], &|_| None)
+}
+
+/// The grammar reads the name of a class as a type, and the class is a value.
+#[test]
+fn a_class_name_is_no_type() {
+    let errors = |a: &str, b: &str| {
+        format!("export class {a} extends HttpError {{ status = 404 }}\nexport abstract class {b} extends HttpError {{ status = 403 }}\n")
+    };
+    assert_ne!(
+        shape_of(&errors("NotFound", "Forbidden")),
+        shape_of(&errors("Forbidden", "NotFound"))
+    );
+    let interface = |name: &str| format!("interface {name} {{ a: string }}\n");
+    assert_eq!(shape_of(&interface("A")), shape_of(&interface("B")));
+}
+
+#[test]
+fn a_parameter_property_keeps_its_name() {
+    let class = |a: &str, b: &str| {
+        format!("class Reports {{\n  constructor(private {a}: AdminGuard, readonly {b}: GuestGuard) {{}}\n}}\n")
+    };
+    assert_ne!(
+        shape_of(&class("admin", "guest")),
+        shape_of(&class("guest", "admin"))
+    );
+    let plain =
+        |a: &str| format!("class Reports {{\n  constructor({a}: AdminGuard) {{ go({a}); }}\n}}\n");
+    assert_eq!(shape_of(&plain("admin")), shape_of(&plain("guest")));
+}
+
+#[test]
+fn a_namespace_constant_keeps_its_name() {
+    let space = |a: &str, b: &str| {
+        format!("export namespace N {{\n  export const {a} = 1;\n  export const {b} = 2;\n}}\n")
+    };
+    assert_ne!(shape_of(&space("A", "B")), shape_of(&space("B", "A")));
+}
+
+/// A `!` does nothing at run time, and the parentheses under it still end an optional chain.
+#[test]
+fn parentheses_under_a_non_null_assertion_end_an_optional_chain() {
+    let f = |b: &str| format!("function f(u) {{\n  return {b};\n}}\n");
+    for (one, two) in [
+        ("(u?.profile)!.name", "u?.profile!.name"),
+        ("(u?.profile)!.name", "u?.profile.name"),
+        ("(u?.run)!(1)", "u?.run!(1)"),
+        ("(u?.items)!!.length", "u?.items.length"),
+    ] {
+        moves(&TYPESCRIPT, &f(one), &f(two), 1);
+    }
+    stays(
+        &TYPESCRIPT,
+        &f("(u?.profile)!.name"),
+        &f("(u?.profile).name"),
+        1,
+    );
+    stays(&TYPESCRIPT, &f("go((u)!)"), &f("go(u!)"), 1);
+}

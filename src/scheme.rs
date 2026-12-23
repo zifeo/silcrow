@@ -4,18 +4,18 @@ use std::path::Path;
 /// Each part of the hashing scheme and the version this binary hashes it with, in the order the
 /// `scheme` attribute of a Silcrow block names them.
 pub const PARTS: [(&str, u32); 22] = [
-    // § d1bc2zca5.h@bdhey
+    // § d1bc2zca5.h@j645x
     ("core", 26),
     ("md", 25),
-    ("rust", 26),
-    ("js", 26),
-    ("python", 26),
+    ("rust", 27),
+    ("js", 27),
+    ("python", 27),
     ("html", 25),
     ("css", 25),
     ("hcl", 25),
-    ("bash", 25),
+    ("bash", 26),
     ("yaml", 26),
-    ("helm", 27),
+    ("helm", 28),
     ("cedar", 25),
     ("dockerfile", 25),
     ("prisma", 25),
@@ -28,7 +28,6 @@ pub const PARTS: [(&str, u32); 22] = [
     ("wit", 26),
     ("fallback", 25),
 ];
-pub const SERIALIZATION: &str = "tree-ts-v23";
 
 /// The version of each part of `PARTS`, as a binary hashes or a block records them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +54,7 @@ impl Scheme {
     /// The scheme a `scheme` attribute writes. A part this binary does not know concerns none of
     /// its pins and is passed over.
     pub fn parse(value: &str) -> anyhow::Result<Self> {
-        // § sz5rb62rg.d@qzzza
+        // § sz5rb62rg.d@4ffmb
         let bad = || {
             anyhow::anyhow!(
                 "`scheme=\"{value}\"` is not a hashing scheme: a version, then `<part>=<version>` for each part at another"
@@ -97,7 +96,7 @@ impl Scheme {
 
 impl std::fmt::Display for Scheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // § sz5rb62rg.d@wtj6b
+        // § sz5rb62rg.d@3aj11
         let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
         let base = self
             .0
@@ -191,7 +190,7 @@ pub fn recorded_in(dir: &Path) -> anyhow::Result<Option<Scheme>> {
 
 /// The hashing scheme the block of the project at `dir` records at `rev`, read from its tree.
 pub fn recorded_at(dir: &Path, rev: &str) -> anyhow::Result<Option<Scheme>> {
-    // § sz5rb62rg.e@cc5g5
+    // § sz5rb62rg.e@vx7qw
     match crate::published::agents_at(dir, rev)? {
         Some(text) => recorded(&text),
         None => Ok(None),

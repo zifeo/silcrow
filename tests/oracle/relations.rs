@@ -239,17 +239,19 @@ pub fn units() -> Vec<Unit> {
         });
     }
     for (at, s) in SIGMAS.iter().enumerate() {
-        let probes: &[Probe] = if s.row == 19 {
-            &[
+        let probes: &[Probe] = match s.row {
+            19 => &[
                 Probe::Check,
                 Probe::Fix,
                 Probe::Squash,
                 Probe::Diff,
                 Probe::Log,
                 Probe::History,
-            ]
-        } else {
-            &[Probe::Check, Probe::Fix, Probe::Squash]
+            ],
+            49 => &[Probe::Diff, Probe::Log, Probe::History],
+            // `stats --history` counts a nested project from the commit that moved it.
+            51 => &[Probe::Squash, Probe::Diff, Probe::NestedLog],
+            _ => &[Probe::Check, Probe::Fix, Probe::Squash],
         };
         out.push(Unit {
             name: format!("MR2 row {}", s.row),
@@ -564,6 +566,12 @@ pub fn sigma_nest(s: &Scene, at: usize, probe: Probe) -> Option<Vec<Failure>> {
     sigma_compare(at, probe, oa, ob, &a_args, &undo)
 }
 
+fn sigma_commit(repo: &Repo) {
+    git(repo, &["add", "-A"]);
+    let args = ["commit", "-q", "--no-verify", "--allow-empty", "-m"];
+    git(repo, &[&args[..], &["sigma"]].concat());
+}
+
 fn sigma_committed(
     s: &Scene,
     at: usize,
@@ -576,20 +584,8 @@ fn sigma_committed(
     if !change(&p) {
         return None;
     }
-    for repo in [&r, &p] {
-        git(repo, &["add", "-A"]);
-        git(
-            repo,
-            &[
-                "commit",
-                "-q",
-                "--no-verify",
-                "--allow-empty",
-                "-m",
-                "sigma",
-            ],
-        );
-    }
+    sigma_commit(&r);
+    sigma_commit(&p);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let (a, b) = (
         observe(&r, &Ctx::default(), &refs),
@@ -601,22 +597,71 @@ fn sigma_committed(
 
 /// Row (m) of the run: every note and code file renamed with a space and a letter outside ASCII.
 pub fn sigma_spaces(s: &Scene, at: usize, probe: Probe) -> Option<Vec<Failure>> {
-    let change = |p: &Repo| {
-        let mut moved = false;
-        for (rel, _) in p.tree() {
-            let to = if rel.ends_with("docs/decisions/n.md") {
-                rel.replace("n.md", "n é x.md")
-            } else if rel.contains("src/") && rel.ends_with(".rs") {
-                rel.replace(".rs", " é x.rs")
-            } else {
-                continue;
-            };
-            moved |= git(p, &["mv", &rel, &to]);
-        }
-        moved
-    };
+    let change = |p: &Repo| renamed(p, " é x");
     let undo = |l: &str| l.replace("n é x.md", "n.md").replace(" é x.rs", ".rs");
     sigma_committed(s, at, probe, &change, &undo)
+}
+
+/// Every note and code file of the index renamed, `with` at the end of its stem.
+fn renamed(p: &Repo, with: &str) -> bool {
+    let mut moved = false;
+    for (rel, _) in p.tree() {
+        let to = if rel.ends_with("docs/decisions/n.md") {
+            rel.replace("n.md", &format!("n{with}.md"))
+        } else if rel.contains("src/") && rel.ends_with(".rs") {
+            rel.replace(".rs", &format!("{with}.rs"))
+        } else {
+            continue;
+        };
+        moved |= git(p, &["mv", &rel, &to]);
+    }
+    moved
+}
+
+/// Row (+quoted) of the repository: every note and code file renamed in the last commit, to a
+/// name git prints between quotes against one it prints as it is.
+pub fn sigma_quoted(s: &Scene, at: usize, probe: Probe) -> Option<Vec<Failure>> {
+    let args = probe.args(&s.facts)?;
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let side = |with: &str| {
+        let repo = s.copy();
+        renamed(&repo, with).then(|| {
+            sigma_commit(&repo);
+            observe(&repo, &Ctx::default(), &refs)
+        })
+    };
+    let undo = |l: &str| l.replace("\\\"-x.", "--x.").replace("\"-x.", "--x.");
+    sigma_compare(at, probe, side("--x")?, side("\"-x")?, &args, &undo)
+}
+
+/// Row (+moved) of the repository: the nested project's block names a new branch as its default
+/// one in a commit of that branch, which moves the project too or leaves it where it is.
+pub fn sigma_moved(s: &Scene, at: usize, probe: Probe) -> Option<Vec<Failure>> {
+    let sub = s.facts.nested.as_deref()?;
+    let mut args = probe.args(&s.facts)?;
+    args.retain(|arg| !matches!(arg.as_str(), "--all" | "--on-default-branch"));
+    let local = |arg: &String| arg.replace(&format!("{sub}:"), "");
+    let args: Vec<String> = args.iter().map(local).collect();
+    let side = |dir: &str| {
+        let repo = s.copy();
+        git(&repo, &["checkout", "-q", "-b", "oracle-moved"]).then_some(())?;
+        for rel in ["AGENTS.md", &format!("{sub}/AGENTS.md")] {
+            let text = repo
+                .try_read(rel)?
+                .replacen(" default-branch=\"trunk\"", "", 1);
+            let named = "<silcrow default-branch=\"oracle-moved\"";
+            repo.write(rel, &text.replacen("<silcrow", named, 1));
+        }
+        if dir != sub {
+            git(&repo, &["mv", sub, dir]).then_some(())?;
+        }
+        sigma_commit(&repo);
+        let mut run = vec!["-C", dir];
+        run.extend(args.iter().map(String::as_str));
+        Some(observe(&repo, &Ctx::default(), &run))
+    };
+    let undo = |l: &str| l.replace("oracle-dir", sub);
+    sigma_compare(at, probe, side(sub)?, side("oracle-dir")?, &args, &undo)
 }
 
 /// Row (p) of the run: every text file written with CRLF line breaks.

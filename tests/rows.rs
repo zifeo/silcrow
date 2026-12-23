@@ -1449,7 +1449,7 @@ fn ids(r: &Repo, rel: &str) -> Vec<String> {
         .collect()
 }
 
-/// t01d8tt8q.j, a74wk4ecd.b: an `accept` that moves one peer of a `§ one` line re-pins that
+/// t01d8tt8q.j: an `accept` that moves one peer of a `§ one` line re-pins that
 /// peer alone, and a peer that had drifted stays drifted, though it moved elsewhere.
 #[test]
 fn a_removal_leaves_a_drifted_peer_of_a_one_line_drifted() {
@@ -2286,4 +2286,151 @@ fn history_reads_each_commit_under_its_own_block() {
         stats.contains("Never re-pinned: 0") && stats.contains(&format!("  {second}  ")),
         "{stats}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writes that keep what a strike holds, and what a string or a fence shows
+
+/// sh08cg85f.o, pxb8k3rpp.n, n78k6apjw.d: a published strike keeps the text and the cite paths it
+/// was struck with when the note it cites moves and when the law it cites is reminted, the old id
+/// staying as an anchor, so a comparing `check` passes with no restoring by hand.
+#[test]
+fn a_published_strike_keeps_its_cite_through_a_move_and_a_remint() {
+    let r = fresh(&[]);
+    let note = "docs/decisions/x.md";
+    r.write(
+        "docs/decisions/a.md",
+        "# A\n\n**§ +cited A name is trimmed.**\n",
+    );
+    r.write(
+        note,
+        "# X\n\n**§ +old A law reads [+cited](a.md#+cited).**\n\n**§ +law A law stands.**\n\n- (a) A clause reads [+cited](a.md#+cited).\n- (b) A clause stands.\n",
+    );
+    r.write("src/lib.rs", "// § one +cited, +law.b\npub fn f() {}\n");
+    r.ok("", &["fix", "--write"]);
+    let cited = id_of(&r, "docs/decisions/a.md", "A name is trimmed.");
+    let cite = format!("[{cited}](a.md#{cited})");
+    r.strike_law(note, &format!("A law reads {cite}."));
+    r.strike_clause(note, &format!("A clause reads {cite}."));
+    r.commit("main");
+    r.git(&["checkout", "-q", "-b", "br"]);
+    let struck = r.read(note);
+    std::fs::create_dir_all(r.path("docs/decisions/core")).unwrap();
+    r.git(&["mv", "docs/decisions/a.md", "docs/decisions/core/a.md"]);
+    r.ok("", &["fix", "--write"]);
+    assert_eq!(r.read(note), struck);
+    r.ok("", &["check", "--base", "main"]);
+    let moved = "docs/decisions/core/a.md";
+    r.replace(moved, "A name is trimmed.", "A name is cut.");
+    r.ok("", &["accept", &cited, "--write"]);
+    assert_eq!(r.read(note), struck);
+    let anchor = format!("<a id=\"{cited}\"></a>");
+    assert!(r.read(moved).contains(&anchor), "{}", r.read(moved));
+    let o = r.ok("", &["check", "--base", "main"]);
+    assert!(!o.contains("WRN"), "{o}");
+}
+
+/// b73qzqyt9.a, eh0rt4jyr: `fix` links an id and repairs a cite path in the prose of a note and in a
+/// comment, and leaves both as written in a string, in inline code and in a `~~~` fence.
+#[test]
+fn fix_leaves_the_ids_and_paths_a_string_or_a_fence_shows() {
+    let (r, tpl) = single();
+    let id = tpl.id("law");
+    let shown =
+        format!("~~~\nSee {id} in [{id}](gone.md#{id}).\n~~~\n\nThe text `{id}` is shown.\n");
+    r.append(NOTE, &format!("\n{shown}\nSee {id} here.\n"));
+    let string = format!("TEXT = \"\"\"\nSee [{id}](gone.md#{id}).\n\"\"\"\n");
+    r.write("src/m.py", &string);
+    r.ok("", &["fix", "--write"]);
+    let note = r.read(NOTE);
+    assert!(note.contains(&shown), "{note}");
+    assert!(note.contains(&format!("See [{id}](")), "{note}");
+    assert_eq!(r.read("src/m.py"), string);
+}
+
+/// zrj8yeg6g.a: a head, an item or a row struck in part is a form error of every verb, and a
+/// published one is completed with no text to restore.
+#[test]
+fn a_strike_of_a_part_is_a_form_error() {
+    let r = fresh(&[]);
+    let note = "docs/decisions/x.md";
+    r.write(
+        note,
+        "# X\n\n**§ +head A head stands. And goes on.**\n\n**§ +law A law stands.**\n\n- (a) An item stands. And goes on.\n\n**§ +tbl A table stands.**\n\n| row | when | then |\n|---|---|---|\n| (a) | one | two |\n",
+    );
+    r.write(
+        "src/lib.rs",
+        "// § one +head, +law.a, +tbl.a\npub fn f() {}\n",
+    );
+    r.ok("", &["fix", "--write"]);
+    r.commit("main");
+    let whole = r.read(note);
+    for (from, to) in [
+        ("A head stands.", "~~A head stands.~~"),
+        ("An item stands.", "~~An item stands.~~"),
+        ("| (a) | one |", "| (a) | ~~one~~ |"),
+    ] {
+        r.write(note, &whole);
+        r.replace(note, from, to);
+        for verb in [&["check"][..], &["fix", "--write"]] {
+            let o = r.sx("", verb);
+            assert!(o.text.contains("struck in part"), "{}", o.text);
+        }
+        assert!(!r.sx("", &["check"]).ok);
+    }
+}
+
+/// A conflict on a digest alone is resolved with the line breaks the file is written with.
+#[test]
+fn a_digest_conflict_in_a_crlf_file_stays_crlf() {
+    let (r, tpl) = single();
+    let id = tpl.id("other");
+    let code = r.read("src/lib.rs");
+    let pin = code.split(&format!("{id}@")).nth(1).unwrap()[..5].to_string();
+    let line = |digest: &str| format!("// § {id}@{digest}\n");
+    let conflict = format!(
+        "<<<<<<< ours\n{}=======\n{}>>>>>>> theirs\n",
+        line(&pin),
+        line("zzzzz")
+    );
+    let code = code.replace(&line(&pin), &conflict).replace('\n', "\r\n");
+    r.write("src/lib.rs", &code);
+    let o = r.sx("", &["fix", "--write"]);
+    assert!(o.text.contains("RESOLVE src/lib.rs"), "{}", o.text);
+    let text = r.read("src/lib.rs");
+    assert!(!text.contains("<<<<<<<"), "{text}");
+    assert_eq!(text.matches('\n').count(), text.matches("\r\n").count());
+}
+
+/// A write the system refuses names the file it is refused on.
+#[cfg(unix)]
+#[test]
+fn a_refused_write_names_its_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let (r, _) = single();
+    r.append(NOTE, "\n**§ +born A law born on the branch.**\n");
+    let mode = |path: &str, mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(r.path(path), mode).unwrap();
+    };
+    mode(NOTE, 0o444);
+    mode("docs/decisions", 0o555);
+    let o = r.sx("", &["fix", "--write"]);
+    mode("docs/decisions", 0o755);
+    assert!(!o.ok && o.text.contains("cannot write"), "{}", o.text);
+    assert!(o.text.contains("a.md"), "{}", o.text);
+}
+
+/// nk4k8tqpr: a head that cites a law minted in the same run hashes the id written there, whatever
+/// the order of the two, so the graph is closed after one `fix`.
+#[test]
+fn a_head_mints_after_the_one_it_cites() {
+    let r = fresh(&[]);
+    r.write(
+        "docs/decisions/x.md",
+        "# X\n\n**§ +first A law reads [+second](x.md#+second).**\n\n**§ +second A name is trimmed.**\n",
+    );
+    r.write("src/lib.rs", "// § one +first, +second\npub fn f() {}\n");
+    r.ok("", &["fix", "--write"]);
+    r.ok("", &["check"]);
 }

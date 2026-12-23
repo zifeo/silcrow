@@ -1,9 +1,9 @@
 use anyhow::{bail, Result};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 
+use crate::git::{changes, log_changes, objects, ok, run as git, Batch, Change, Object, TopPath};
 use crate::hash;
 use crate::model::Law;
 use crate::parse;
@@ -18,7 +18,7 @@ pub struct Published {
 /// The branch every project in `projects` names in the `default-branch` attribute of its
 /// `AGENTS.md` block. One workspace publishes to one branch, so they must agree.
 pub fn branch(projects: &[&Path]) -> Result<String> {
-    // § f46qcnawn.f@ed0nf
+    // § f46qcnawn.f@njr6w
     let mut named: Vec<(PathBuf, String)> = Vec::new();
     for dir in projects {
         let path = dir.join("AGENTS.md");
@@ -129,7 +129,7 @@ pub fn merge_target(env: impl Fn(&str) -> Option<String>) -> Option<MergeTarget>
 /// The merge-base of `HEAD` and `target` in the clone at `root`, which fails and names the
 /// fetch when the clone does not hold the target or the history that joins it to `HEAD`.
 pub fn merge_point(root: &Path, target: &MergeTarget) -> Result<String> {
-    // § j44p1s9z8.j@vb2r4
+    // § j44p1s9z8.j@zv95g
     match target {
         MergeTarget::Commit { var, sha } => {
             git(root, &["rev-parse", "--verify", "--quiet", &format!("{sha}^{{commit}}")])
@@ -142,7 +142,7 @@ pub fn merge_point(root: &Path, target: &MergeTarget) -> Result<String> {
         MergeTarget::Branch { var, name } => {
             let remote = format!("origin/{name}");
             let held = format!("refs/remotes/{remote}");
-            if git(root, &["rev-parse", "--verify", "--quiet", &held]).is_err() {
+            if !ok(root, &["rev-parse", "--verify", "--quiet", &held]) {
                 bail!(
                     "`{var}` names the merge target `{name}`, and this clone does not hold `{remote}`. Fetch it, `git fetch origin {name}`, or the whole history, `fetch-depth: 0` for actions/checkout, then run `silcrow check` again."
                 );
@@ -167,7 +167,7 @@ pub struct Held {
 /// `HEAD` is the branch the projects publish to, with a commit on it, or a detached `HEAD` at
 /// that branch's tip.
 pub fn on_default_branch(root: &Path, projects: &[&Path]) -> Result<bool> {
-    if git(root, &["rev-parse", "--verify", "HEAD"]).is_err() {
+    if !crate::side::has_commit(root) {
         return Ok(false);
     }
     let published = held_branch(root, projects)?.name;
@@ -181,7 +181,7 @@ pub fn on_default_branch(root: &Path, projects: &[&Path]) -> Result<bool> {
     }
 }
 
-// § one f46qcnawn.d@geqej, qmvyyezgg.e@kh6e1
+// § one f46qcnawn.d@4dcbb, qmvyyezgg.e@6rsnn
 /// The default branch as the published side holds it. The tree names a branch in
 /// `default-branch`, and the first-parent history of `HEAD` and the worktree may each have changed
 /// that value. A change is landed when the branch named before it holds it at its tip. The oldest
@@ -223,7 +223,7 @@ fn unlanded(dir: &Path, head: Option<&str>) -> Result<Option<(String, String)>> 
     let now = crate::side::read_to_string(dir.join("AGENTS.md"))
         .ok()
         .and_then(|text| crate::policy::attr_or_default(&text, "default-branch"));
-    // § faq86xmas.j@fh22w
+    // § faq86xmas.j@hc4a7
     let kept = head.and_then(|head| {
         crate::cache::memo(dir, head, &"default-branch history", || {
             branch_history(dir).ok()
@@ -246,7 +246,7 @@ fn unlanded(dir: &Path, head: Option<&str>) -> Result<Option<(String, String)>> 
         };
         let landed = match (commit.as_deref(), find_branch_ref(dir, &before)?) {
             (Some(commit), Some(target)) => {
-                git(dir, &["merge-base", "--is-ancestor", commit, &target]).is_ok()
+                ok(dir, &["merge-base", "--is-ancestor", commit, &target])
             }
             _ => false,
         };
@@ -259,95 +259,68 @@ fn unlanded(dir: &Path, head: Option<&str>) -> Result<Option<(String, String)>> 
 }
 
 /// The value of `default-branch` in the block of the project at `dir` at `HEAD`, and each commit
-/// of the first-parent history of `HEAD` that changed that `AGENTS.md`, with the value before it
-/// and after it.
+/// of the first-parent history of `HEAD` that changed that `AGENTS.md`, wherever it held the
+/// project, with the value before it and after it.
 fn branch_history(dir: &Path) -> Result<BranchHistory> {
-    let mut batch = Batch::start(dir)?;
-    let mut value_at = |rev: &str| -> Result<Option<String>> {
-        Ok(match batch.read(&format!("{rev}:./AGENTS.md"))? {
-            Some(object) if object.kind == "blob" => crate::policy::attr_or_default(
-                &crate::scheme::at_commit(&String::from_utf8_lossy(&object.body)),
-                "default-branch",
-            ),
-            _ => None,
-        })
+    let at = locate(dir, "HEAD")?;
+    let Some(agents) = at.path(Path::new("AGENTS.md")) else {
+        return Ok((None, Vec::new()));
     };
-    let at_head = value_at("HEAD")?;
-    let log = git(
-        dir,
-        &[
-            "log",
-            "--first-parent",
-            "--format=%H",
-            "HEAD",
-            "--",
-            "AGENTS.md",
-        ],
-    )?;
-    let mut commits = Vec::new();
-    for commit in log.lines().filter(|l| !l.is_empty()) {
-        let after = value_at(commit)?;
-        let before = value_at(&format!("{commit}^1"))?;
-        commits.push((commit.to_string(), before, after));
-    }
-    batch.finish()?;
-    Ok((at_head, commits))
+    let commits = agents_changes(&at.top, "HEAD", &agents, &FIRST_PARENT)?;
+    objects(&at.top, |git| {
+        let mut value_at = |rev: &str, path: &TopPath| -> Result<Option<String>> {
+            Ok(git.at(rev, path)?.and_then(Object::text).and_then(|text| {
+                crate::policy::attr_or_default(&crate::scheme::at_commit(&text), "default-branch")
+            }))
+        };
+        let at_head = value_at("HEAD", &agents)?;
+        let mut out = Vec::new();
+        for (commit, change) in commits {
+            let after = value_at(&commit, &change.new)?;
+            let before = match change.status {
+                'A' | 'C' => None,
+                _ => value_at(&format!("{commit}^1"), &change.old)?,
+            };
+            out.push((commit, before, after));
+        }
+        Ok((at_head, out))
+    })
 }
+
+/// Each commit `git log <walk>` finds that changed the `AGENTS.md` at `path` of `rev`, newest
+/// first, with the path it held on each side, through its renames only: a copy, as of the root
+/// `AGENTS.md` into a new project, starts a file of its own.
+fn agents_changes(
+    top: &Path,
+    rev: &str,
+    path: &TopPath,
+    walk: &[&str],
+) -> Result<Vec<(String, Change)>> {
+    let args = [&["log", "--follow"], walk, &[rev, "--", path.as_str()]].concat();
+    let mut copied = false;
+    Ok(log_changes(top, &args)?
+        .into_iter()
+        .filter_map(|(commit, changes)| Some((commit, changes.into_iter().next()?)))
+        .take_while(|(_, change)| !std::mem::replace(&mut copied, change.status == 'C'))
+        .collect())
+}
+
+/// The walk of the commits a branch held as its own, a merge read against its first parent.
+const FIRST_PARENT: [&str; 2] = ["--first-parent", "--diff-merges=first-parent"];
 
 type BranchHistory = (
     Option<String>,
     Vec<(String, Option<String>, Option<String>)>,
 );
 
-/// Whether the last commit of `HEAD` that changed any of `paths`, relative to the repository
-/// at `root`, is the one that wrote `pin`, an address and its digest: a commit of one parent, or
-/// none, whose patch adds a line holding it. A merge combines two trees no digest was written
-/// for, so it never is.
-pub fn written_last(root: &Path, paths: &[PathBuf], pin: &str) -> Result<bool> {
-    // § jed5hb8sa.a@hpsyv
-    let mut args = vec![
-        "--literal-pathspecs".to_string(),
-        "log".into(),
-        "-1".into(),
-        "--format=%H %P".into(),
-        "HEAD".into(),
-        "--".into(),
-    ];
-    args.extend(paths.iter().map(|p| p.to_string_lossy().into_owned()));
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let last = git(root, &args)?;
-    let mut commits = last.split_whitespace();
-    let Some(commit) = commits.next() else {
-        return Ok(false);
-    };
-    if commits.count() > 1 {
-        return Ok(false);
-    }
-    let patch = git(
-        root,
-        &[
-            "show",
-            "--format=",
-            "--no-color",
-            "--no-ext-diff",
-            "--find-renames",
-            "-U0",
-            commit,
-        ],
-    )?;
-    Ok(patch
-        .lines()
-        .any(|line| line.starts_with('+') && !line.starts_with("+++") && line.contains(pin)))
-}
-
 /// The current branch when it is not shared: neither the default branch the blocks of
 /// `projects` name, nor the name of a remote-tracking ref of any remote.
 pub fn unshared(root: &Path, projects: &[&Path]) -> Result<Option<String>> {
-    // § pga7yfvm9.e@js75p
+    // § pga7yfvm9.e@s538f
     let Ok(current) = git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]) else {
         return Ok(None);
     };
-    // § pga7yfvm9.f@5nt1e
+    // § pga7yfvm9.f@q5kp6
     let remotes = git(
         root,
         &["for-each-ref", "--format=%(refname)", "refs/remotes"],
@@ -366,11 +339,9 @@ pub fn unshared(root: &Path, projects: &[&Path]) -> Result<Option<String>> {
     }
     let named = branch(projects)?;
     let at_head = |dir: &&Path| {
-        git(dir, &["show", "HEAD:./AGENTS.md"])
-            .ok()
-            .and_then(|text| {
-                crate::policy::attr_or_default(&crate::scheme::at_commit(&text), "default-branch")
-            })
+        agents_at(dir, "HEAD").ok().flatten().and_then(|text| {
+            crate::policy::attr_or_default(&crate::scheme::at_commit(&text), "default-branch")
+        })
     };
     if current != named
         && projects
@@ -396,11 +367,11 @@ fn branch_ref(root: &Path, published: &str) -> Result<String> {
 /// exists. When both do, the one that holds the other, so a local branch behind its remote
 /// never hides what was published since. Two that diverged fail.
 fn find_branch_ref(root: &Path, name: &str) -> Result<Option<String>> {
-    // § f46qcnawn.c@ztrhp
+    // § f46qcnawn.c@0mnja
     let local = format!("refs/heads/{name}");
     let remote = format!("refs/remotes/origin/{name}");
-    let exists = |r: &str| git(root, &["rev-parse", "--verify", "--quiet", r]).is_ok();
-    let holds = |a: &str, b: &str| git(root, &["merge-base", "--is-ancestor", b, a]).is_ok();
+    let exists = |r: &str| ok(root, &["rev-parse", "--verify", "--quiet", r]);
+    let holds = |a: &str, b: &str| ok(root, &["merge-base", "--is-ancestor", b, a]);
     Ok(match (exists(&local), exists(&remote)) {
         (true, true) if holds(&local, &remote) => Some(local),
         (true, true) if holds(&remote, &local) => Some(remote),
@@ -413,7 +384,7 @@ fn find_branch_ref(root: &Path, name: &str) -> Result<Option<String>> {
     })
 }
 
-// § one cmx8g7zp2.b@1p6pa, n78k6apjw.f@7f5c4, n78k6apjw.g@qmbv3, n78k6apjw.h@bmeh6
+// § one cmx8g7zp2.b@pqd1d, n78k6apjw.f@6qce5, n78k6apjw.g@x9w32, n78k6apjw.h@2hj77
 /// The ids of `ids` that a removed law carried: the first-parent history of the default
 /// branch held them in the decision notes of the project at `dir`, and neither its tip nor
 /// `HEAD` declares them as a law's id or alias anchor, or the fork point of `HEAD` with that
@@ -429,9 +400,7 @@ pub fn frozen(
     if ids.is_empty() {
         return Ok(BTreeSet::new());
     }
-    if git(root, &["rev-parse", "--is-inside-work-tree"]).is_err()
-        || git(root, &["rev-parse", "--verify", "HEAD"]).is_err()
-    {
+    if !crate::side::has_commit(root) {
         return Ok(BTreeSet::new());
     }
     let head = declared_at(dir, "HEAD")?;
@@ -452,86 +421,94 @@ pub fn frozen(
 /// project at `dir`, wherever its `notes` list put them then, and that `tip` declares as no
 /// law's id or alias anchor.
 pub fn removed_at(dir: &Path, tip: &str, ids: &BTreeSet<String>) -> Result<BTreeSet<String>> {
-    // § n78k6apjw.g@949kj
+    // § n78k6apjw.g@4cc6a
     crate::side::require_history(dir)?;
     let declared = declared_at(dir, tip)?;
     let ids: Vec<&String> = ids.iter().filter(|id| !declared.contains(*id)).collect();
     if ids.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let lists = note_lists(dir, tip)?;
-    let nested = nested_at(dir, tip)?;
-    let dirs = note_pathspecs(&lists);
+    let history = NoteHistory::of(dir, tip)?;
     let mut out = BTreeSet::new();
-    let mut batch = Batch::start(dir)?;
     for id in ids {
         // The pickaxe only names the commits that wrote or took an occurrence of the id: a
         // cite, a mention or a fenced example counts there, so each such note is parsed at the
         // commit and at its first parent for a head or an alias anchor that carries it.
-        let pickaxe = format!("-S{id}");
-        let mut args = vec![
-            "log",
-            "--first-parent",
-            "--diff-merges=first-parent",
-            &pickaxe,
-            "--name-only",
-            "--format=%x00%H",
-            tip,
-            "--",
-        ];
-        args.extend(dirs.iter().map(String::as_str));
-        let log = git(dir, &args)?;
-        'commits: for entry in log.split('\0').filter(|e| !e.trim().is_empty()) {
-            let mut lines = entry.lines().map(str::trim).filter(|l| !l.is_empty());
-            let Some(commit) = lines.next() else {
-                continue;
-            };
-            for rel in lines.filter(|rel| held_by(&lists, &nested, Path::new(rel))) {
-                for rev in [commit.to_string(), format!("{commit}^1")] {
-                    let Some(object) = batch.read(&format!("{rev}:{rel}"))? else {
+        let written = history.written(tip, &[&format!("-S{id}")])?;
+        let carried = objects(&history.top, |git| {
+            for (commit, path) in &written {
+                for rev in [commit.clone(), format!("{commit}^1")] {
+                    let Some(text) = git.at(&rev, path)?.and_then(Object::text) else {
                         continue;
                     };
-                    if object.kind != "blob" {
-                        continue;
-                    }
-                    let text = String::from_utf8_lossy(&object.body);
-                    if parse::scan_text(Path::new(rel), &text)
+                    if parse::scan_text(Path::new(path.as_str()), &text)
                         .laws
                         .iter()
                         .any(|law| &law.id == id || law.aliases.contains(id))
                     {
-                        out.insert(id.clone());
-                        break 'commits;
+                        return Ok(true);
                     }
                 }
             }
+            Ok(false)
+        })?;
+        if carried {
+            out.insert(id.clone());
         }
     }
-    batch.finish()?;
     Ok(out)
 }
 
-/// The directories under which a list of `lists` puts its notes, as pathspecs from the
-/// repository root.
-fn note_pathspecs(lists: &[(PathBuf, walk::Notes)]) -> BTreeSet<String> {
-    lists
-        .iter()
-        .flat_map(|(project, notes)| notes.roots().into_iter().map(|root| project.join(root)))
-        .map(|path| match path.to_string_lossy() {
-            path if path.is_empty() => ":(top)".to_string(),
-            path => format!(":(top){path}"),
-        })
-        .collect()
+/// The decision notes of a project over a history, wherever its lists put them then.
+struct NoteHistory {
+    top: PathBuf,
+    lists: Vec<(PathBuf, walk::Notes)>,
+    /// The nested projects the tip holds, from the repository root.
+    nested: Vec<PathBuf>,
 }
 
-/// The nested projects of the project at `dir` that `tip` holds, from the repository root.
-fn nested_at(dir: &Path, tip: &str) -> Result<Vec<PathBuf>> {
-    // § cmx8g7zp2.c@9t8t0
-    let prefix = git(dir, &["rev-parse", "--show-prefix"])?;
-    Ok(projects_at(dir, tip)?
-        .into_iter()
-        .map(|nested| Path::new(&prefix).join(nested))
-        .collect())
+impl NoteHistory {
+    fn of(dir: &Path, tip: &str) -> Result<Self> {
+        // § cmx8g7zp2.c@fv3wf
+        let top = crate::workspace::root_of(dir);
+        let own = dir.strip_prefix(&top).unwrap_or(Path::new(""));
+        let nested = projects_at(dir, tip)?;
+        Ok(Self {
+            lists: note_lists(dir, tip)?,
+            nested: nested.into_iter().map(|dir| own.join(dir)).collect(),
+            top,
+        })
+    }
+
+    /// Each version of a note the first-parent history of `tip` wrote or deleted, newest first:
+    /// the commit and the path, of those `filter` keeps.
+    fn written(&self, tip: &str, filter: &[&str]) -> Result<Vec<(String, TopPath)>> {
+        let dirs: BTreeSet<String> = self
+            .lists
+            .iter()
+            .flat_map(|(project, notes)| notes.roots().into_iter().map(|root| project.join(root)))
+            .map(|path| match path.to_string_lossy() {
+                path if path.is_empty() => ".".to_string(),
+                path => path.into_owned(),
+            })
+            .collect();
+        let mut args = [
+            &["log", "--no-renames"],
+            &FIRST_PARENT[..],
+            filter,
+            &[tip, "--"],
+        ]
+        .concat();
+        args.extend(dirs.iter().map(String::as_str));
+        Ok(log_changes(&self.top, &args)?
+            .into_iter()
+            .flat_map(|(commit, changes)| {
+                let paths = changes.into_iter().map(|change| change.new);
+                paths.map(move |path| (commit.clone(), path))
+            })
+            .filter(|(_, path)| held_by(&self.lists, &self.nested, Path::new(path.as_str())))
+            .collect())
+    }
 }
 
 /// Whether `rel`, from the repository root, is a note one of `lists` matches, outside every
@@ -561,11 +538,10 @@ pub(crate) fn declared_at(dir: &Path, rev: &str) -> Result<BTreeSet<String>> {
 /// its `AGENTS.md` held, followed through renames from `tip` and from `HEAD` so a moved project
 /// still reads the notes it held, and per list each version held, so moved notes do too.
 fn note_lists(dir: &Path, tip: &str) -> Result<Vec<(PathBuf, walk::Notes)>> {
-    // § cmx8g7zp2.c@2dg2f
-    let prefix = git(dir, &["rev-parse", "--show-prefix"])?;
-    let mut versions = vec![(tip.to_string(), format!("{prefix}AGENTS.md"))];
+    // § cmx8g7zp2.c@bt5br
+    let mut versions = Vec::new();
     for rev in [tip, "HEAD"] {
-        if git(
+        if !ok(
             dir,
             &[
                 "rev-parse",
@@ -573,57 +549,39 @@ fn note_lists(dir: &Path, tip: &str) -> Result<Vec<(PathBuf, walk::Notes)>> {
                 "--quiet",
                 &format!("{rev}^{{commit}}"),
             ],
-        )
-        .is_err()
-        {
+        ) {
             continue;
         }
         // Followed from where `rev` held the project, which a move, committed or not, changes.
-        let (top, at) = located(dir, rev)?;
-        let Some(at) = at else {
-            continue;
-        };
-        let agents = format!("{at}AGENTS.md");
-        let log = git(
-            &top,
-            &[
-                "log",
-                "--first-parent",
-                "--follow",
-                "--name-only",
-                "--format=%x00%H",
-                rev,
-                "--",
-                &agents,
-            ],
-        )?;
-        for entry in log.split('\0') {
-            let mut lines = entry.lines().map(str::trim).filter(|l| !l.is_empty());
-            if let (Some(commit), Some(path)) = (lines.next(), lines.next()) {
-                versions.push((commit.to_string(), path.to_string()));
-            }
+        let at = locate(dir, rev)?;
+        if versions.is_empty() {
+            let here = format!("{}AGENTS.md", at.here);
+            versions.push((tip.to_string(), TopPath::new(here)));
         }
-    }
-    let mut batch = Batch::start(dir)?;
-    let mut out = Vec::new();
-    for (rev, path) in versions {
-        // § r40mp2y8s.c@h8re1
-        let agents = match batch.read(&format!("{rev}:{path}"))? {
-            Some(object) if object.kind == "blob" => Some(String::from_utf8(object.body)?),
-            _ => None,
-        };
-        // A list that leaves its project names notes that were never this project's.
-        let Ok(notes) = walk::Notes::at_commit(agents.as_deref()) else {
+        let Some(agents) = at.path(Path::new("AGENTS.md")) else {
             continue;
         };
-        let project = Path::new(&path)
-            .parent()
-            .unwrap_or(Path::new(""))
-            .to_path_buf();
-        out.push((project, notes));
+        let changed = agents_changes(&at.top, rev, &agents, &FIRST_PARENT)?;
+        versions.extend(
+            changed
+                .into_iter()
+                .map(|(commit, change)| (commit, change.new)),
+        );
     }
-    batch.finish()?;
-    Ok(out)
+    objects(&crate::workspace::root_of(dir), |git| {
+        let mut out = Vec::new();
+        for (rev, path) in &versions {
+            // § r40mp2y8s.c@nfkah
+            let agents = git.at(rev, path)?.and_then(Object::text);
+            // A list that leaves its project names notes that were never this project's.
+            let Ok(notes) = walk::Notes::at_commit(agents.as_deref()) else {
+                continue;
+            };
+            let project = Path::new(path.as_str()).parent();
+            out.push((project.unwrap_or(Path::new("")).to_path_buf(), notes));
+        }
+        Ok(out)
+    })
 }
 
 /// The newest commit of the first-parent history of the default branch that `base` holds: what
@@ -631,7 +589,7 @@ fn note_lists(dir: &Path, tip: &str) -> Result<Vec<(PathBuf, walk::Notes)>> {
 /// before reaches the branch's own commits through its first parents, which the default branch
 /// never held.
 pub fn held_point(root: &Path, projects: &[&Path], base: &str) -> Result<String> {
-    // § n78k6apjw.h@7q7jf
+    // § n78k6apjw.h@j0gx4
     let branch = held_branch(root, projects)?.name;
     let Some(tip) = find_branch_ref(root, &branch)? else {
         bail!(
@@ -640,7 +598,7 @@ pub fn held_point(root: &Path, projects: &[&Path], base: &str) -> Result<String>
     };
     let chain = git(root, &["rev-list", "--first-parent", &tip])?;
     let chain: Vec<&str> = chain.lines().collect();
-    let holds = |at: &str| git(root, &["merge-base", "--is-ancestor", at, base]).is_ok();
+    let holds = |at: &str| ok(root, &["merge-base", "--is-ancestor", at, base]);
     // The commits `base` holds are the oldest run of the chain.
     let (mut lo, mut hi) = (0, chain.len());
     while lo < hi {
@@ -732,45 +690,31 @@ impl HeldActive {
 /// `tip` wrote for the project at `dir`, each version read once.
 fn history_laws(dir: &Path, tip: &str, mut each: impl FnMut(Law)) -> Result<()> {
     crate::side::require_history(dir)?;
-    let lists = note_lists(dir, tip)?;
-    let nested = nested_at(dir, tip)?;
-    let dirs = note_pathspecs(&lists);
-    let mut args = vec![
-        "log",
-        "--first-parent",
-        "--diff-merges=first-parent",
-        "--name-only",
-        "--format=%x00%H",
-        tip,
-        "--",
-    ];
-    args.extend(dirs.iter().map(String::as_str));
-    let log = git(dir, &args)?;
-    let mut batch = Batch::start(dir)?;
+    let history = NoteHistory::of(dir, tip)?;
+    let written = history.written(tip, &[])?;
     let mut read = BTreeSet::new();
-    for entry in log.split('\0').filter(|e| !e.trim().is_empty()) {
-        let mut lines = entry.lines().map(str::trim).filter(|l| !l.is_empty());
-        let Some(commit) = lines.next() else {
-            continue;
-        };
-        for rel in lines {
-            let path = Path::new(rel);
-            if !held_by(&lists, &nested, path) {
-                continue;
-            }
-            let Some(object) = batch.read(&format!("{commit}:{rel}"))? else {
+    let notes = objects(&history.top, |git| {
+        let mut notes = Vec::new();
+        for (commit, path) in &written {
+            let Some(object) = git.at(commit, path)? else {
                 continue;
             };
-            if object.kind != "blob" || !read.insert(object.id) {
-                continue;
-            }
-            let text = String::from_utf8(object.body)?;
-            for law in parse::scan_text(path, &text).laws {
-                each(law);
+            if read.insert(object.id.clone()) {
+                notes.extend(
+                    object
+                        .note(Path::new(path.as_str()))?
+                        .map(|text| (path, text)),
+                );
             }
         }
+        Ok(notes)
+    })?;
+    for (path, text) in notes {
+        for law in parse::scan_text(Path::new(path.as_str()), &text).laws {
+            each(law);
+        }
     }
-    batch.finish()
+    Ok(())
 }
 
 /// The default branch as a ref `held_letters` reads: local or `origin/<branch>`, whichever
@@ -782,7 +726,7 @@ pub fn tip(root: &Path, projects: &[&Path]) -> Result<String> {
 /// `root` is the project directory: a `<base>:./<path>` spec reads its paths relative to it,
 /// so a nested project reads the notes its own `notes` list names.
 pub fn at(root: &Path, base: &str) -> Result<Published> {
-    // § jysxdrpj5@a9gqk
+    // § jysxdrpj5@hcned
     let notes = notes_at(root, base)?;
     Ok(Published {
         laws: parse::scan_notes(&notes).laws,
@@ -792,33 +736,39 @@ pub fn at(root: &Path, base: &str) -> Result<Published> {
 /// The decision notes of the project at `root` as `base` holds them, each path relative to
 /// `root`.
 pub fn notes_at(root: &Path, base: &str) -> Result<Vec<(PathBuf, String)>> {
-    // § jysxdrpj5@vrsmk
+    notes_in(root, base, Path::new(""))
+}
+
+/// As `notes_at`, those of the project at `dir` of the one at `root`, `""` for its own.
+pub fn notes_in(root: &Path, base: &str, dir: &Path) -> Result<Vec<(PathBuf, String)>> {
+    // § jysxdrpj5@asza1
     let at = locate(root, base)?;
-    let mut git = Batch::start(&at.top)?;
-    // A ref that names nothing would read as two absent directories, so it must name a tree.
-    if git.read(&format!("{base}^{{tree}}"))?.is_none() {
-        bail!("`{base}` names no tree: name a commit, a branch or a tag");
-    }
-    let Some(spec) = at.spec(base, Path::new("AGENTS.md")) else {
-        git.finish()?;
-        return Ok(Vec::new());
-    };
-    let agents = match git.read(&spec)? {
-        Some(object) if object.kind == "blob" => Some(String::from_utf8(object.body)?),
-        Some(object) => bail!("{base}:AGENTS.md is not a blob: {}", object.kind),
-        None => None,
-    };
-    let mut notes = Vec::new();
-    let list = walk::Notes::at_commit(agents.as_deref())
-        .map_err(|e| anyhow::anyhow!("{base}:AGENTS.md: {e}"))?;
-    for dir in list.roots() {
-        let spec = at.spec(base, &dir).expect("located above");
-        if let Some(object) = git.read(&spec)? {
-            collect_notes(&mut git, object, dir, &list, &mut notes)?;
+    objects(&at.top, |git| {
+        // A ref that names nothing would read as two absent directories, so it must name a tree.
+        if git.read(&format!("{base}^{{tree}}"))?.is_none() {
+            bail!("`{base}` names no tree: name a commit, a branch or a tag");
         }
-    }
-    git.finish()?;
-    Ok(notes)
+        let agents = dir.join("AGENTS.md");
+        let Some(held) = at.path(&agents) else {
+            return Ok(Vec::new());
+        };
+        let text = match git.at(base, &held)? {
+            Some(object) if object.kind == "blob" => Some(String::from_utf8(object.body)?),
+            Some(object) => bail!("{base}:{} is not a blob: {}", agents.display(), object.kind),
+            None => None,
+        };
+        let list = walk::Notes::at_commit(text.as_deref())
+            .map_err(|e| anyhow::anyhow!("{base}:{}: {e}", agents.display()))?;
+        let mut notes = Vec::new();
+        for below in list.roots() {
+            let path = at.path(&dir.join(&below)).expect("located above");
+            if let Some(object) = git.at(base, &path)? {
+                collect_notes(git, object, below, &list, &mut notes)?;
+            }
+        }
+        let notes = notes.into_iter();
+        Ok(notes.map(|(rel, text)| (dir.join(rel), text)).collect())
+    })
 }
 
 /// Every file `rev` holds below `root`, relative to it.
@@ -830,19 +780,12 @@ pub fn files_at(root: &Path, rev: &str) -> Result<BTreeSet<PathBuf>> {
 /// project.
 fn listed_at(root: &Path, rev: &str) -> Result<(Located, Vec<PathBuf>)> {
     let at = locate(root, rev)?;
-    let Some(pathspec) = at.pathspec() else {
-        return Ok((at, Vec::new()));
+    let listed = match &at.dir {
+        Some(dir) => crate::git::tree(&at.top, rev, dir)?,
+        None => Vec::new(),
     };
-    let listed = git(
-        &at.top,
-        &["ls-tree", "-r", "-z", "--name-only", rev, "--", &pathspec],
-    )?;
-    let files = listed
-        .split('\0')
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| at.inner(p))
-        .map(PathBuf::from)
-        .collect();
+    let files = listed.iter().filter_map(|(_, path)| at.inner(path));
+    let files = files.collect();
     Ok((at, files))
 }
 
@@ -850,73 +793,46 @@ fn listed_at(root: &Path, rev: &str) -> Result<(Located, Vec<PathBuf>)> {
 /// block: the nested projects that `rev` holds.
 pub fn projects_at(root: &Path, rev: &str) -> Result<Vec<PathBuf>> {
     let (at, listed) = listed_at(root, rev)?;
-    let mut git = Batch::start(&at.top)?;
-    let mut out = Vec::new();
-    for path in &listed {
-        let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
-            continue;
-        };
-        if path.file_name().is_none_or(|name| name != "AGENTS.md") {
-            continue;
+    let agents = listed.iter().filter(|path| path.ends_with("AGENTS.md"));
+    objects(&at.top, |git| {
+        let mut out = Vec::new();
+        for path in agents {
+            let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
+                continue;
+            };
+            let held = at.path(path).expect("listed under it");
+            let object = git.at(rev, &held)?;
+            if object.is_some_and(|object| {
+                object.kind == "blob"
+                    && crate::scheme::has_block(&String::from_utf8_lossy(&object.body))
+            }) {
+                out.push(dir.to_path_buf());
+            }
         }
-        let spec = at.spec(rev, path).expect("listed under it");
-        let Some(object) = git.read(&spec)? else {
-            bail!(
-                "git ls-tree listed {} at {rev}, cat-file finds none",
-                path.display()
-            );
-        };
-        if object.kind == "blob" && crate::scheme::has_block(&String::from_utf8_lossy(&object.body))
-        {
-            out.push(dir.to_path_buf());
-        }
-    }
-    git.finish()?;
-    Ok(out)
-}
-
-/// Runs `read` on the one `git cat-file --batch` of the repository at `top` that the whole run
-/// shares, so a read per commit of a long history starts no process.
-fn shared_batch<T>(top: &Path, read: impl FnOnce(&mut Batch) -> Result<T>) -> Result<T> {
-    static GITS: std::sync::OnceLock<std::sync::Mutex<BTreeMap<PathBuf, Batch>>> =
-        std::sync::OnceLock::new();
-    let mut gits = GITS
-        .get_or_init(Default::default)
-        .lock()
-        .expect("git readers");
-    let git = match gits.entry(top.to_path_buf()) {
-        std::collections::btree_map::Entry::Occupied(git) => git.into_mut(),
-        std::collections::btree_map::Entry::Vacant(slot) => slot.insert(Batch::start(top)?),
-    };
-    read(git)
+        Ok(out)
+    })
 }
 
 /// The project at `root` as a revision holds it: the repository it is read from, which exists
-/// even when the project's directory no longer does, and the project's directory in it at that
-/// revision, `""` or ending in `/`, or `None` when the revision holds no such project.
-struct Located {
-    top: PathBuf,
-    dir: Option<String>,
+/// even when the project's directory no longer does, its directory in it now, and the one it had
+/// at that revision, `None` when the revision holds no such project. Each is `""` or ends in
+/// `/`.
+pub struct Located {
+    pub top: PathBuf,
+    pub here: String,
+    pub dir: Option<String>,
 }
 
 impl Located {
-    /// The object spec of `rel`, relative to the project, at `rev`.
-    fn spec(&self, rev: &str, rel: &Path) -> Option<String> {
+    /// `rel`, relative to the project, as the revision names it.
+    pub fn path(&self, rel: &Path) -> Option<TopPath> {
         let dir = self.dir.as_deref()?;
-        Some(format!("{rev}:{dir}{}", rel.to_string_lossy()))
+        Some(TopPath::new(format!("{dir}{}", rel.to_string_lossy())))
     }
 
-    /// The pathspec of the whole project, from `top`.
-    fn pathspec(&self) -> Option<String> {
-        self.dir.as_deref().map(|dir| match dir {
-            "" => ".".to_string(),
-            dir => dir.to_string(),
-        })
-    }
-
-    /// `path`, from `top`, relative to the project.
-    fn inner<'a>(&self, path: &'a str) -> Option<&'a str> {
-        path.strip_prefix(self.dir.as_deref()?)
+    /// `path` relative to the project, none for a path outside it.
+    pub fn inner(&self, path: &TopPath) -> Option<PathBuf> {
+        path.under(self.dir.as_deref()?)
     }
 }
 
@@ -926,179 +842,142 @@ impl Located {
 /// history of taken ids follows it, and to a revision past `HEAD` or off its history through
 /// the rename git reads between the two, so a moved project reads what it published before the
 /// move and what a later revision holds after it.
-fn locate(root: &Path, rev: &str) -> Result<Located> {
-    // § cmx8g7zp2.c@qpy1r
+pub fn locate(root: &Path, rev: &str) -> Result<Located> {
+    // § cmx8g7zp2.c@jsybw
     let top = crate::workspace::root_of(root);
     let rel = root.strip_prefix(&top).unwrap_or(Path::new(""));
-    let dir = match rel.to_string_lossy() {
+    let here = match rel.to_string_lossy() {
         rel if rel.is_empty() => String::new(),
         rel => format!("{rel}/"),
     };
-    if dir.is_empty() {
-        return Ok(Located {
-            top,
-            dir: Some(dir),
-        });
-    }
-    let holds = |path: &str| {
-        shared_batch(&top, |git| {
-            Ok(git
-                .read(&format!("{rev}:{path}"))?
-                .is_some_and(|object| object.kind == "blob"))
+    let located = |dir: Option<&str>| {
+        Ok(Located {
+            top: top.clone(),
+            here: here.clone(),
+            dir: dir.map(str::to_string),
         })
     };
-    let here = format!("{dir}AGENTS.md");
-    if holds(&here)? {
-        return Ok(Located {
-            top,
-            dir: Some(dir),
-        });
+    let holds = |path: &TopPath| {
+        let object = objects(&top, |git| git.at(rev, path))?;
+        Ok::<_, anyhow::Error>(object.is_some_and(|object| object.kind == "blob"))
+    };
+    // A root project may be a nested one moved up, over a root `AGENTS.md` with no block.
+    let block = |path: &TopPath| {
+        let text = objects(&top, |git| git.at(rev, path))?.and_then(Object::text);
+        Ok::<_, anyhow::Error>(text.is_some_and(|text| crate::scheme::has_block(&text)))
+    };
+    let at_root = here.is_empty();
+    let holds = |path: &TopPath| match at_root {
+        true => block(path),
+        false => holds(path),
+    };
+    let agents = TopPath::new(format!("{here}AGENTS.md"));
+    if holds(&agents)? {
+        return located(Some(&here));
     }
-    let origin = renames(&top, None)?
-        .get(&here)
-        .cloned()
-        .unwrap_or_else(|| here.clone());
+    let origin = renames(&top, None)?.get(&agents).cloned();
+    let origin = origin.unwrap_or_else(|| agents.clone());
     let past = renames(&top, Some(rev))?;
-    let later = past
-        .iter()
-        .find(|(_, from)| **from == origin)
-        .map(|(to, _)| to.clone());
-    for path in followed(&top, &origin)?
-        .iter()
-        .chain(later.iter())
-        .filter(|path| **path != here)
+    let later = past.iter().find(|(_, from)| **from == origin);
+    let followed = followed(&top, &origin)?;
+    let moves = followed.iter().filter(|(_, change)| change.status == 'R');
+    for path in std::iter::once(&origin)
+        .chain(moves.map(|(_, change)| &change.old))
+        .chain(later.map(|(to, _)| to))
+        .filter(|path| **path != agents)
     {
         if holds(path)? {
-            let dir = path.strip_suffix("AGENTS.md").unwrap_or(path).to_string();
-            return Ok(Located {
-                top,
-                dir: Some(dir),
-            });
+            return located(path.as_str().strip_suffix("AGENTS.md"));
         }
     }
-    Ok(Located { top, dir: None })
+    located(at_root.then_some(""))
+}
+
+/// What `read` finds for `key`, read once a run.
+fn once<K: Ord + Clone, V>(
+    kept: &Mutex<BTreeMap<K, Arc<V>>>,
+    key: K,
+    read: impl FnOnce() -> Result<V>,
+) -> Result<Arc<V>> {
+    if let Some(hit) = kept.lock().expect("kept reads").get(&key) {
+        return Ok(hit.clone());
+    }
+    let out = Arc::new(read()?);
+    kept.lock().expect("kept reads").insert(key, out.clone());
+    Ok(out)
 }
 
 /// Each `AGENTS.md` git reads as renamed from `HEAD`, new path to old: in the worktree when
-/// `rev` is `None`, else in `rev`. Read once a run.
-fn renames(top: &Path, rev: Option<&str>) -> Result<std::sync::Arc<BTreeMap<String, String>>> {
-    type Read = BTreeMap<(PathBuf, Option<String>), std::sync::Arc<BTreeMap<String, String>>>;
-    static READ: std::sync::OnceLock<std::sync::Mutex<Read>> = std::sync::OnceLock::new();
-    let key = (top.to_path_buf(), rev.map(str::to_string));
-    if let Some(hit) = READ
-        .get_or_init(Default::default)
-        .lock()
-        .expect("renames")
-        .get(&key)
-    {
-        return Ok(hit.clone());
-    }
-    let mut out = BTreeMap::new();
-    if git(top, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_ok() {
-        let worktree = match rev {
-            Some(_) => None,
-            None => Some(crate::side::worktree_tree(top)?),
-        };
-        let mut args = vec!["diff", "--find-renames", "--name-status", "HEAD"];
-        args.extend(rev.or(worktree.as_deref()));
-        args.extend(["--", ":(glob)**/AGENTS.md"]);
-        for line in git(top, &args)?.lines() {
-            if let [status, from, to] = line.split('\t').collect::<Vec<_>>()[..] {
-                if status.starts_with('R') {
-                    out.insert(to.to_string(), from.to_string());
-                }
-            }
+/// `rev` is `None`, else in `rev`.
+fn renames(top: &Path, rev: Option<&str>) -> Result<Arc<BTreeMap<TopPath, TopPath>>> {
+    type Read = BTreeMap<(PathBuf, Option<String>), Arc<BTreeMap<TopPath, TopPath>>>;
+    static READ: Mutex<Read> = Mutex::new(BTreeMap::new());
+    once(&READ, (top.to_path_buf(), rev.map(str::to_string)), || {
+        // An external project is asked for a revision of the repository that reads it, which its
+        // own may not hold.
+        let held = |rev: &str| ok(top, &["cat-file", "-e", &format!("{rev}^{{tree}}")]);
+        if !crate::side::has_commit(top) || rev.is_some_and(|rev| !held(rev)) {
+            return Ok(BTreeMap::new());
         }
-    }
-    let out = std::sync::Arc::new(out);
-    READ.get_or_init(Default::default)
-        .lock()
-        .expect("renames")
-        .insert(key, out.clone());
-    Ok(out)
+        let new = match rev {
+            Some(rev) => rev.to_string(),
+            None => crate::side::worktree_tree(top)?,
+        };
+        let agents = ":(glob)**/AGENTS.md";
+        let args = ["--no-literal-pathspecs", "diff", "HEAD", &new, "--", agents];
+        let renamed = changes(top, &args)?.into_iter().filter(|c| c.status == 'R');
+        Ok(renamed.map(|c| (c.new, c.old)).collect())
+    })
 }
 
 /// The directory where `rev` held the project now at `root`, followed through its moves, or
 /// `None` when `rev` held no such project.
 pub fn dir_at(root: &Path, rev: &str) -> Result<Option<PathBuf>> {
-    let (top, dir) = located(root, rev)?;
-    Ok(dir.map(|dir| top.join(dir.trim_end_matches('/'))))
-}
-
-/// The repository root to read the project at `root` from, and its directory there at `rev`,
-/// `""` or ending in `/`, or `None` when `rev` held no such project.
-pub fn located(root: &Path, rev: &str) -> Result<(PathBuf, Option<String>)> {
     let at = locate(root, rev)?;
-    Ok((at.top, at.dir))
+    Ok(at.dir.map(|dir| at.top.join(dir.trim_end_matches('/'))))
 }
 
-/// Every path the file at `path`, from `top`, carried in the history of `HEAD`, newest first,
-/// through its renames only: a copy, as of the root `AGENTS.md` into a new project, starts a
-/// file of its own. Read once a run.
-fn followed(top: &Path, path: &str) -> Result<std::sync::Arc<Vec<String>>> {
-    type Read = BTreeMap<(PathBuf, String), std::sync::Arc<Vec<String>>>;
-    static READ: std::sync::OnceLock<std::sync::Mutex<Read>> = std::sync::OnceLock::new();
-    let key = (top.to_path_buf(), path.to_string());
-    if let Some(hit) = READ
-        .get_or_init(Default::default)
-        .lock()
-        .expect("follows")
-        .get(&key)
-    {
-        return Ok(hit.clone());
-    }
-    let mut paths = Vec::new();
-    let head = crate::git::git(top)
-        .args(["cat-file", "-e", &format!("HEAD:{path}")])
-        .output()?;
-    if head.status.success() {
-        let log = git(
-            top,
-            &[
-                "log",
-                "--follow",
-                "--name-status",
-                "--format=",
-                "HEAD",
-                "--",
-                path,
-            ],
-        )?;
-        paths.push(path.to_string());
-        for line in log.lines().filter(|l| !l.trim().is_empty()) {
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields[..] {
-                [status, from, to]
-                    if status.starts_with('R') && paths.last().is_some_and(|p| p == to) =>
-                {
-                    paths.push(from.to_string())
-                }
-                [status, ..]
-                    if status.starts_with('R') || status.starts_with('C') || status == "A" =>
-                {
-                    break
-                }
-                _ => {}
+/// Each commit in the history of `HEAD` that changed the `AGENTS.md` it holds at `path`, newest
+/// first, with the path it held then.
+fn followed(top: &Path, path: &TopPath) -> Result<Arc<Vec<(String, Change)>>> {
+    type Read = BTreeMap<(PathBuf, TopPath), Arc<Vec<(String, Change)>>>;
+    static READ: Mutex<Read> = Mutex::new(BTreeMap::new());
+    once(
+        &READ,
+        (top.to_path_buf(), path.clone()),
+        || match objects(top, |git| git.at("HEAD", path))? {
+            Some(_) => agents_changes(top, "HEAD", path, &[]),
+            None => Ok(Vec::new()),
+        },
+    )
+}
+
+/// Every directory the project at `root` had in the history of `HEAD`, from the repository root
+/// and as a pathspec, with the commits that changed its `AGENTS.md`.
+pub fn held_dirs(root: &Path) -> Result<(BTreeSet<String>, Vec<String>)> {
+    let at = locate(root, "HEAD")?;
+    let mut dirs = BTreeSet::from([at.here.clone()]);
+    let mut commits = Vec::new();
+    if let Some(agents) = at.path(Path::new("AGENTS.md")) {
+        for (commit, change) in followed(&at.top, &agents)?.iter() {
+            commits.push(commit.clone());
+            for path in [&change.old, &change.new] {
+                dirs.extend(path.as_str().strip_suffix("AGENTS.md").map(str::to_string));
             }
         }
     }
-    let paths = std::sync::Arc::new(paths);
-    READ.get_or_init(Default::default)
-        .lock()
-        .expect("follows")
-        .insert(key, paths.clone());
-    Ok(paths)
+    let spec = |dir: String| if dir.is_empty() { ".".into() } else { dir };
+    Ok((dirs.into_iter().map(spec).collect(), commits))
 }
 
 /// Each `AGENTS.md` the tree `rev` holds below `root`, by its path relative to it and its blob
 /// id. It decides what `agents_at` and `projects_at` read, so two revisions that list the same
 /// hold the same block and the same nested projects.
 pub fn agents_blobs_at(root: &Path, rev: &str) -> Result<Vec<(PathBuf, String)>> {
-    type Listed = std::sync::Arc<Vec<(PathBuf, String)>>;
+    type Listed = Arc<Vec<(PathBuf, String)>>;
     // Each tree is listed once by its id, so a history of thousands of commits reads only the
     // trees that changed.
-    static TREES: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, Listed>>> =
-        std::sync::OnceLock::new();
+    static TREES: Mutex<BTreeMap<String, Listed>> = Mutex::new(BTreeMap::new());
     fn listed(
         git: &mut Batch,
         trees: &mut BTreeMap<String, Listed>,
@@ -1125,25 +1004,22 @@ pub fn agents_blobs_at(root: &Path, rev: &str) -> Result<Vec<(PathBuf, String)>>
                 out.push((PathBuf::from(name), id));
             }
         }
-        let out = std::sync::Arc::new(out);
+        let out = Arc::new(out);
         trees.insert(tree.id, out.clone());
         Ok(out)
     }
     let at = locate(root, rev)?;
-    shared_batch(&at.top, |git| {
+    objects(&at.top, |git| {
         if git.read(&format!("{rev}^{{tree}}"))?.is_none() {
             bail!("`{rev}` names no tree");
         }
-        let Some(spec) = at.spec(rev, Path::new("")) else {
+        let Some(dir) = at.path(Path::new("")) else {
             return Ok(Vec::new());
         };
-        let Some(tree) = git.read(&spec)?.filter(|o| o.kind == "tree") else {
+        let Some(tree) = git.at(rev, &dir)?.filter(|o| o.kind == "tree") else {
             return Ok(Vec::new());
         };
-        let mut trees = TREES
-            .get_or_init(Default::default)
-            .lock()
-            .expect("listed trees");
+        let mut trees = TREES.lock().expect("listed trees");
         let out = match trees.get(&tree.id) {
             Some(hit) => hit.clone(),
             None => listed(git, &mut trees, tree)?,
@@ -1187,12 +1063,12 @@ fn tree_entries(tree: &Object) -> Result<Vec<(String, std::ffi::OsString, String
 /// Every blob of the tree `rev` commits, written raw under `dest`: no attribute applies, so a
 /// file marked `export-ignore` is there as `HEAD` holds it. A submodule is skipped.
 pub fn write_tree(root: &Path, rev: &str, dest: &Path) -> Result<()> {
-    let mut git = Batch::start(root)?;
-    let Some(tree) = git.read(&format!("{rev}^{{tree}}"))? else {
-        bail!("`{rev}` names no tree");
-    };
-    write_object(&mut git, tree, dest)?;
-    git.finish()
+    objects(root, |git| {
+        let Some(tree) = git.read(&format!("{rev}^{{tree}}"))? else {
+            bail!("`{rev}` names no tree");
+        };
+        write_object(git, tree, dest)
+    })
 }
 
 fn write_object(git: &mut Batch, tree: Object, dest: &Path) -> Result<()> {
@@ -1223,7 +1099,7 @@ fn write_object(git: &mut Batch, tree: Object, dest: &Path) -> Result<()> {
 }
 
 /// Every note `list` matches under `object` at `path`, depth first in tree order as
-/// `git ls-tree -r` lists them, with its text trimmed as the `git` helper trims every output.
+/// `git ls-tree -r` lists them.
 /// A directory below the project root whose `AGENTS.md` carries a block is a nested project,
 /// whose notes are its own.
 fn collect_notes(
@@ -1233,7 +1109,7 @@ fn collect_notes(
     list: &walk::Notes,
     notes: &mut Vec<(PathBuf, String)>,
 ) -> Result<()> {
-    // § r4dndth75.b@xf7jj
+    // § r4dndth75.b@cxgjm
     if object.kind != "tree" {
         let name = path.to_string_lossy();
         if !list.holds(&path) {
@@ -1245,7 +1121,7 @@ fn collect_notes(
                 object.kind
             );
         }
-        notes.push((path, String::from_utf8(object.body)?.trim().to_string()));
+        notes.extend(object.note(&path)?.map(|text| (path, text)));
         return Ok(());
     }
     let entries = tree_entries(&object)?;
@@ -1297,54 +1173,25 @@ pub fn pinned_at(
     base: &str,
 ) -> Result<BTreeMap<crate::marker::MarkerAddr, BTreeMap<String, Vec<PathBuf>>>> {
     let at = locate(root, base)?;
-    let Some(pathspec) = at.pathspec() else {
+    let Some(dir) = at.dir.as_deref() else {
         return Ok(BTreeMap::new());
     };
-    let out = crate::git::git(&at.top)
-        .args([
-            "-c",
-            "grep.fullName=false",
-            "grep",
-            "-I",
-            "-l",
-            "-z",
-            "-F",
-            "--no-color",
-            "§",
-            base,
-            "--",
-            &pathspec,
-        ])
-        .output()?;
-    match out.status.code() {
-        Some(0) => {}
-        Some(1) => return Ok(BTreeMap::new()),
-        _ => bail!(
-            "git grep at {base} failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ),
-    }
+    let under = if dir.is_empty() { "." } else { dir };
+    let marked = crate::git::grep(&at.top, &["-F", "§"], Some(base), under)?;
     let project = walk::Project::at_rev(root, base)?;
     let nested = projects_at(root, base)?;
-    let prefix = format!("{base}:");
     let mut pins: BTreeMap<crate::marker::MarkerAddr, BTreeMap<String, Vec<PathBuf>>> =
         BTreeMap::new();
-    let mut git = Batch::start(&at.top)?;
-    for path in String::from_utf8_lossy(&out.stdout).split_terminator('\0') {
-        let Some(rel) = path.strip_prefix(&prefix).and_then(|path| at.inner(path)) else {
-            bail!("git grep at {base}: {path} is not under {base}");
-        };
-        let rel = Path::new(rel);
-        // The boundaries are those `base` held: a directory made a project since was the
-        // parent's then.
-        if nested.iter().any(|dir| rel.starts_with(dir)) || !project.holds_code(rel) {
+    let rels = marked.iter().filter_map(|path| at.inner(path));
+    // The boundaries are those `base` held: a directory made a project since was the parent's
+    // then.
+    let rels: Vec<PathBuf> = rels
+        .filter(|rel| !nested.iter().any(|dir| rel.starts_with(dir)) && project.holds_code(rel))
+        .collect();
+    for (rel, text) in rels.iter().zip(blobs_at(root, base, &rels)?) {
+        let Some(text) = text else {
             continue;
-        }
-        let spec = at.spec(base, rel).expect("located above");
-        let Some(object) = git.read(&spec)? else {
-            bail!("git cat-file at {base}: {} is missing", rel.display());
         };
-        let text = String::from_utf8_lossy(&object.body);
         for row in crate::span::marker_rows(rel, &text, None) {
             for pin in row.markers {
                 if let Some((addr, digest)) = pin.split_digest() {
@@ -1357,91 +1204,7 @@ pub fn pinned_at(
             }
         }
     }
-    git.finish()?;
     Ok(pins)
-}
-
-struct Object {
-    id: String,
-    kind: String,
-    body: Vec<u8>,
-}
-
-/// One `git cat-file --batch` read object by object, so the whole base is one process.
-struct Batch {
-    child: std::process::Child,
-    stdin: std::process::ChildStdin,
-    stdout: std::io::BufReader<std::process::ChildStdout>,
-}
-
-impl Batch {
-    fn start(root: &Path) -> Result<Self> {
-        let mut child = crate::git::git(root)
-            .args(["cat-file", "--batch"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdin = child.stdin.take().expect("piped stdin");
-        let stdout = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));
-        Ok(Self {
-            child,
-            stdin,
-            stdout,
-        })
-    }
-
-    /// The object `spec` names, or `None` when it names none.
-    fn read(&mut self, spec: &str) -> Result<Option<Object>> {
-        use std::io::{BufRead, Read};
-        if spec.contains('\n') {
-            bail!("git cat-file --batch: object name spans lines: {spec:?}");
-        }
-        // git exits at once outside a repository, and the write then fails with a broken pipe
-        // before its message is read, so a failed write falls through to read git's stderr.
-        let sent = writeln!(self.stdin, "{spec}").and_then(|()| self.stdin.flush());
-        let mut header = String::new();
-        if sent.is_ok() {
-            self.stdout.read_line(&mut header)?;
-        }
-        let header = header.trim_end_matches('\n');
-        if header.is_empty() {
-            let mut err = String::new();
-            if let Some(stderr) = self.child.stderr.as_mut() {
-                stderr.read_to_string(&mut err)?;
-            }
-            bail!("git cat-file --batch failed: {}", err.trim());
-        }
-        if header == format!("{spec} missing") {
-            return Ok(None);
-        }
-        let (id, kind, size) = match header.split(' ').collect::<Vec<_>>()[..] {
-            [id, kind, size] => (id, kind, size.parse::<usize>()?),
-            _ => bail!("git cat-file --batch: {spec}: {header}"),
-        };
-        let mut body = vec![0; size + 1];
-        self.stdout.read_exact(&mut body)?;
-        if body.pop() != Some(b'\n') {
-            bail!("git cat-file --batch: {spec} is not terminated");
-        }
-        Ok(Some(Object {
-            id: id.to_string(),
-            kind: kind.to_string(),
-            body,
-        }))
-    }
-
-    fn finish(self) -> Result<()> {
-        drop(self.stdin);
-        let out = self.child.wait_with_output()?;
-        if !out.status.success() {
-            bail!(
-                "git cat-file --batch failed: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-        }
-        Ok(())
-    }
 }
 
 impl Published {
@@ -1495,7 +1258,7 @@ pub fn short(rev: &str) -> &str {
     }
 }
 
-// § one n4fbh9vd4@vxt4h, qmvyyezgg.d@cvdvs, mx2v8eyd9.b@xddkq
+// § one n4fbh9vd4@asmhh, qmvyyezgg.d@2ak2v, mx2v8eyd9.b@39emc
 /// Each attribute of the Silcrow block that `old` and `new`, two texts of one `AGENTS.md`,
 /// write differently, with the value each writes. A side without a block names no change:
 /// the project is new, or gone, and is read as such.
@@ -1527,37 +1290,17 @@ pub fn agents_at(dir: &Path, rev: &str) -> Result<Option<String>> {
         .flatten())
 }
 
-/// Each of `rels`, relative to `root`, as `rev` holds it: `None` when it holds no file there.
+/// The text of each of `rels`, relative to `root`, as `rev` holds it: `None` when it holds no
+/// text file there.
 pub fn blobs_at(root: &Path, rev: &str, rels: &[PathBuf]) -> Result<Vec<Option<String>>> {
     let at = locate(root, rev)?;
-    shared_batch(&at.top, |git| {
-        let mut out = Vec::new();
-        for rel in rels {
-            let object = match at.spec(rev, rel) {
-                Some(spec) => git.read(&spec)?,
-                None => None,
-            };
-            out.push(match object {
-                Some(object) if object.kind == "blob" => {
-                    Some(String::from_utf8_lossy(&object.body).into_owned())
-                }
-                _ => None,
-            });
-        }
-        Ok(out)
+    let read = |git: &mut Batch, rel: &PathBuf| match at.path(rel) {
+        Some(path) => Ok(git.at(rev, &path)?.and_then(Object::text)),
+        None => Ok(None),
+    };
+    objects(&at.top, |git| {
+        rels.iter().map(|rel| read(git, rel)).collect()
     })
-}
-
-fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let out = crate::git::git(root).args(args).output()?;
-    if !out.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 #[cfg(test)]

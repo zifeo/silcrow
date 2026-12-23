@@ -23,7 +23,7 @@ pub struct LawMeta {
 /// The metadata of one law, with its history counts when `full`: its history read from the
 /// repository at `root`, its markers from `scan`, read under the block of the project at `tree`.
 pub fn for_id(root: &Path, tree: &Path, scan: &Scan, id: &str, full: bool) -> LawMeta {
-    // § c5watr20f.a@zgbk6
+    // § c5watr20f.a@8teap
     let mut meta = for_ids(root, tree, scan, &[id])
         .remove(id)
         .expect("for_ids holds every id it is asked for");
@@ -31,7 +31,7 @@ pub fn for_id(root: &Path, tree: &Path, scan: &Scan, id: &str, full: bool) -> La
         (meta.remints, meta.accepts, meta.repins) = crate::log::rewrite_counts(root, id)
             .map(|r| (r.remints, r.accepts, r.repins.len()))
             .unwrap_or((0, 0, 0));
-        meta.past_paths = past_marker_paths(root, id);
+        meta.past_paths = past_marker_paths(root, id).unwrap_or(0);
     }
     meta
 }
@@ -127,7 +127,7 @@ fn declared_in(
 /// The age of each draft: the date and age of the earliest commit that adds its head or its
 /// item line as the tree writes it, `None` for a line no commit adds. `None` outside git.
 pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Option<Declared>>> {
-    // § pxmeee9ra.f@01ny5
+    // § pxmeee9ra.f@f5jwj
     let mut notes: BTreeMap<&Path, String> = BTreeMap::new();
     let lines: Vec<String> = drafts
         .iter()
@@ -150,9 +150,13 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
         .collect();
     // Each line maps to the date and the id of the commit that first adds it.
     let walk = || {
-        let history = patch_walk(
+        let history = crate::git::history(
             root,
             &[
+                "--no-literal-pathspecs",
+                "log",
+                "--reverse",
+                "--no-renames",
                 "--format=%x01%ad%x09%H",
                 "--date=short",
                 "--",
@@ -164,8 +168,9 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
         .ok()?;
         Some(declared_in(&needles, || Some(history)))
     };
-    // § faq86xmas.j@rpak8
-    let found = match head_commit(root) {
+    // § faq86xmas.j@70b9q
+    // Fetching the rest of a shallow history moves the answer and not `HEAD`.
+    let found = match head_commit(root).filter(|_| !crate::side::is_shallow(root)) {
         Some(head) => crate::cache::memo(root, &head, &("draft commits", &needles), walk),
         None => walk(),
     }?;
@@ -190,13 +195,7 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
 /// The commit `HEAD` names in the repository of `root`, none before the first commit or outside
 /// git.
 fn head_commit(root: &Path) -> Option<String> {
-    let out = crate::git::git(root)
-        .args(["rev-parse", "--verify", "-q", "HEAD"])
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    crate::git::run(root, &["rev-parse", "--verify", "-q", "HEAD"]).ok()
 }
 
 /// The age of each of `commits` as git writes it now, `3 weeks ago`: it moves with the clock, so
@@ -209,17 +208,11 @@ fn commit_ages<'a>(
     if commits.is_empty() {
         return Some(BTreeMap::new());
     }
-    let out = crate::git::git(root)
-        .args(["log", "--no-walk=unsorted", "--format=%H%x09%ar"])
-        .args(&commits)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
+    let mut args = vec!["log", "--no-walk=unsorted", "--format=%H%x09%ar"];
+    args.extend(commits);
+    let out = crate::git::run(root, &args).ok()?;
     Some(
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
+        out.lines()
             .filter_map(|line| line.split_once('\t'))
             .map(|(commit, age)| (commit.to_string(), age.to_string()))
             .collect(),
@@ -229,11 +222,16 @@ fn commit_ages<'a>(
 /// Every commit's patch, oldest first, each opened by its date and age.
 fn history_patch(root: &Path) -> Option<String> {
     // No pathspec: the id may first appear bare, or in a file the head has since left.
-    patch_walk(root, &["--format=%x01%ad%x09%ar", "--date=short"]).ok()
+    let args = [
+        "log",
+        "--reverse",
+        "--no-renames",
+        "--format=%x01%ad%x09%ar",
+        "--date=short",
+    ];
+    crate::git::history(root, &args).ok()
 }
 
-/// The one walk of history every reader of it shares: each commit `args` selects, oldest
-/// first, with its patch at no context and no rename.
 /// The records of a `git log` whose format opens each commit with `%x01`. A record opens a
 /// line, where no line of a patch opens, since git prefixes each one: a file whose text holds
 /// the byte, as a binary fixture git reads as text may, never splits a commit.
@@ -244,36 +242,10 @@ pub fn log_records(out: &str) -> impl Iterator<Item = &str> {
         .filter(|record| !record.is_empty())
 }
 
-pub fn patch_walk(root: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let out = crate::git::git(root)
-        .args([
-            "-c",
-            "core.quotePath=false",
-            "log",
-            "--reverse",
-            "-p",
-            "-U0",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-renames",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-        ])
-        .args(args)
-        .output()?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "git log failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 /// The markers of each id by surface: a file the `docs` list matches, or code the `code` list
 /// matches outside Markdown. A marker on neither surface pays no duty and counts in neither.
 fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
-    // § c5watr20f.a@jkjff
+    // § c5watr20f.a@jxnqb
     let policy = crate::policy::ProjectPolicy::from_root(root)
         .expect("the block parsed when the scan was read");
     let project = crate::walk::Project::at(root).expect("the block parsed when the scan was read");
@@ -283,9 +255,7 @@ fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
         if ptr.kind != PointerKind::Implements || ptr.project.is_some() {
             continue;
         }
-        let Target::Stable { id, .. } = &ptr.target else {
-            continue;
-        };
+        let Target::Stable { id, .. } = &ptr.target;
         let counts = out
             .entry(id.clone())
             .or_insert(MarkerCounts { code: 0, doc: 0 });
@@ -302,53 +272,29 @@ fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
     out
 }
 
-/// The distinct files of the project's own walk whose history ever changed the id.
-fn past_marker_paths(root: &Path, id: &str) -> usize {
-    let out = crate::git::git(root)
-        .args([
-            "log",
-            "-S",
-            id,
-            "--name-only",
-            "--relative",
-            "--pretty=format:%x01%H %P",
-            "--",
-            ".",
-        ])
-        .output();
-    let Ok(out) = out else {
-        return 0;
-    };
-    if !out.status.success() {
-        return 0;
-    }
-    // § f46qcnawn.g@ts7kg
-    // A path a commit changed is read under the block of the commit, or of its parent when it
-    // left the commit's tree.
-    let mut sides: Vec<std::sync::Arc<walk::Project>> = Vec::new();
+/// The distinct files of the project's own walk whose history ever changed the id, wherever the
+/// project stood then.
+fn past_marker_paths(root: &Path, id: &str) -> anyhow::Result<usize> {
+    // § f46qcnawn.g@401a6
+    let (dirs, _) = crate::published::held_dirs(root)?;
+    let mut args = vec!["log", "-S", id, "--"];
+    args.extend(dirs.iter().map(String::as_str));
     let mut paths = BTreeSet::new();
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        if let Some(head) = line.strip_prefix('\u{1}') {
-            let Ok(read) = head
-                .split_whitespace()
-                .take(2)
-                .map(|sha| walk::Project::at_commit(root, sha))
-                .collect::<anyhow::Result<Vec<_>>>()
-            else {
-                return 0;
+    for (commit, changes) in crate::git::log_changes(&crate::workspace::root_of(root), &args)? {
+        // A path a commit changed is read under the block of the commit, or of its parent when
+        // it left the commit's tree.
+        for rev in [commit.clone(), format!("{commit}^")] {
+            let (Ok(at), Ok(project)) = (
+                crate::published::locate(root, &rev),
+                walk::Project::at_commit(root, &rev),
+            ) else {
+                continue;
             };
-            sides = read;
-            continue;
-        }
-        let rel = Path::new(line.trim());
-        let walked = sides
-            .iter()
-            .any(|project| !project.is_note(rel) && walk::walks_to(project, rel));
-        if !rel.as_os_str().is_empty() && walked {
-            paths.insert(rel.to_path_buf());
+            let rels = changes.iter().filter_map(|change| at.inner(&change.new));
+            paths.extend(rels.filter(|rel| !project.is_note(rel) && walk::walks_to(&project, rel)));
         }
     }
-    paths.len()
+    Ok(paths.len())
 }
 
 #[cfg(test)]

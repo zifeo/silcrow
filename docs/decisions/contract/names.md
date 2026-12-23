@@ -28,9 +28,15 @@ A pin follows the names of its closure into the declarations they denote, as [kv
 
 - (k) A bare JavaScript, TypeScript or Python name that a relative import binds under its own name narrows to the file the import names from the directory of its own file, with or without its extension, or to the package file, `index.*` or `__init__.py`, of the directory it names, unless that file re-exports or imports a module with a star.
 
+- (l) A receiver narrows to the members the class or `impl` around it declares, else to those a class or `impl` of the same name declares in the same file, else, in Rust alone, anywhere in the project. In a Rust trait `impl` it takes every member of the type instead, since one the type declares itself hides the trait's.
+
+- (m) A name inside a longer chain, `LIMIT` of `rates.LIMIT.get(k)`, denotes a declaration only when its qualifier narrows to it, since a chain mostly reads the members of a value.
+
 A Python method handed its nested `def step` to the event loop, and `step` called the method that does the work. Another file of the project declared a top-level `step`, so the name had two declarations, denoted none, and an edit of that work drifted nothing. Python, JavaScript and Rust bind a nested function in the scope of the function around it, which a name inside that function reaches before any other. Bash defines a nested function for the whole program once its outer one runs, so there the other clauses decide.
 
 A route's helper imported from `./proposals.ts` went unread while the client declared a function of the same name. The relative import is the module system's own answer, and reading it costs one path.
+
+A Rust type spreads its members over several `impl` blocks and files, which a class of Python, JavaScript or TypeScript does not, so only a Rust receiver reads the members of its type across the project.
 
 **§ <a id="jncrstyg1">jncrstyg1</a> Boundaries, the cone and follow marks cut the closure.**
 

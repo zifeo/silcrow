@@ -3104,26 +3104,15 @@ fn remint_digests_never_repins_a_drifted_span() {
         )));
 }
 
-/// A pin whose file a later commit changed outside what it reads cannot be shown to have held
+/// A pin whose code a commit with no hook changed under its digest cannot be shown to have held
 /// under the old scheme: `fix --remint` says so, not that its code moved, and names the read and
 /// the one `accept`. A pin whose inputs changed since `HEAD` is named as moved.
 #[test]
 fn remint_names_a_pin_it_cannot_show_held_apart_from_one_that_moved() {
     let (dir, id) = old_scheme_tree();
     let root = dir.path();
-    let lib = read(root, "src/lib.rs");
-    write(
-        root,
-        "src/lib.rs",
-        &lib.replace(
-            "pub fn extra() {\n    retry();",
-            "pub fn extra() {\n    retry(); log();",
-        ),
-    );
-    git(
-        root,
-        &["commit", "-q", "--no-verify", "-am", "outside the pins"],
-    );
+    drift_run(root);
+    git(root, &["commit", "-q", "--no-verify", "-am", "no hook"]);
     let out = stdout_of(&run(root, &["fix", "--remint"]).success());
     let line = out
         .lines()
@@ -3140,13 +3129,77 @@ fn remint_names_a_pin_it_cannot_show_held_apart_from_one_that_moved() {
         )),
         "{out}"
     );
-    drift_run(root);
+    let lib = read(root, "src/lib.rs");
+    write(root, "src/lib.rs", &lib.replace("log();", "log(); log();"));
     let out = stdout_of(&run(root, &["fix", "--remint"]).success());
     let line = out
         .lines()
         .find(|line| line.contains(&format!("DRIFT src/lib.rs:2: § {id}.a")))
         .unwrap_or_else(|| panic!("{out}"));
     assert!(line.contains("what it reads changed since HEAD"), "{line}");
+}
+
+/// A later commit that writes the digest of a drifted pin again, by a copy of its marker or by a
+/// revert of its `accept`, shows nothing of that pin.
+#[test]
+fn remint_never_settles_a_drift_by_a_later_commit() {
+    let (dir, id) = old_scheme_tree();
+    let root = dir.path();
+    let lib = read(root, "src/lib.rs");
+    let named = |out: String| {
+        for clause in ["a", "b"] {
+            assert!(
+                out.lines().any(|line| line.contains("DRIFT src/lib.rs:")
+                    && line.contains(&format!("§ {id}.{clause}: what it reads"))),
+                "{out}"
+            );
+        }
+    };
+    drift_run(root);
+    git(root, &["commit", "-q", "--no-verify", "-am", "no hook"]);
+    write(root, "src/copy.rs", &lib);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "--no-verify", "-m", "copy"]);
+    named(stdout_of(&run(root, &["fix", "--remint"]).success()));
+    let drifted = read(root, "src/lib.rs");
+    write(root, "src/lib.rs", &drifted.replace("@00000", "@11111"));
+    git(root, &["commit", "-q", "--no-verify", "-am", "accept"]);
+    git(root, &["revert", "--no-edit", "HEAD"]);
+    named(stdout_of(&run(root, &["fix", "--remint"]).success()));
+    // Another address given the digest of the drifted pin, as a remint of ids gives it.
+    let carried = drifted.replace(&format!("{id}.a@"), &format!("{id}@"));
+    assert_ne!(carried, drifted);
+    write(root, "src/lib.rs", &carried);
+    git(root, &["commit", "-q", "--no-verify", "-am", "carried"]);
+    let out = stdout_of(&run(root, &["fix", "--remint"]).success());
+    assert!(
+        out.lines().any(|line| line.contains("DRIFT src/lib.rs:")
+            && line.contains(&format!("§ {id}: what it reads"))),
+        "{out}"
+    );
+}
+
+/// A pin held at `HEAD` when it reads there what it read at the commit that wrote its digest: a
+/// later commit that edits its file outside what it reads, or renames that file, leaves it to
+/// `fix --remint` and not to a person.
+#[test]
+fn remint_settles_a_pin_whose_file_changed_outside_what_it_reads() {
+    let (dir, _) = old_scheme_tree();
+    let root = dir.path();
+    let lib = read(root, "src/lib.rs");
+    let edited = lib.replace(
+        "pub fn extra() {\n    retry();",
+        "pub fn extra() {\n    retry(); log();",
+    );
+    assert_ne!(edited, lib);
+    write(root, "src/lib.rs", &edited);
+    git(root, &["commit", "-q", "--no-verify", "-am", "outside"]);
+    git(root, &["mv", "src/lib.rs", "src/moved.rs"]);
+    git(root, &["commit", "-q", "--no-verify", "-am", "rename"]);
+    run(root, &["fix", "--remint", "--write"])
+        .success()
+        .stdout(predicates::str::contains("DRIFT").not());
+    run(root, &["check"]).success();
 }
 
 /// A drift a commit with no hook left, still there after the remint commit, names what moved
@@ -3295,7 +3348,7 @@ fn a_yaml_bump_alone_remints_only_the_yaml_pins() {
     let out = stdout_of(&run(root, &["check"]).failure());
     assert!(
         out.contains(&format!(
-            "records hashing scheme {scheme}, and this binary hashes with scheme {}: the scheme moved for yaml from 1 to ",
+            ", and this binary hashes with scheme {}: the scheme moved for yaml from 1 to ",
             binary_scheme()
         )),
         "{out}"

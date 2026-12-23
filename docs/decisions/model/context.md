@@ -42,6 +42,9 @@ Asked by the owner on 2026-12-04: the model of context, and four answers the law
 | (u) | an external project, behind a nested `.git` | visible, read to resolve and never written | visible | visible | visible, from the worktree | [r4dndth75.d](../projects.md#r4dndth75), [gyhzk1qye.d](../git.md#gyhzk1qye) |
 | (v) | another checkout: a linked worktree, a sibling worktree, a working directory below the project | hidden | hidden | hidden | hidden | [egfcsmhyg.e](../projects.md#egfcsmhyg), [gyhzk1qye.a](../git.md#gyhzk1qye), [xn501ngys](../cli.md#xn501ngys) |
 | (w) | the depth of the default branch, one commit or many | hidden | hidden | visible to `stats --history`, which counts the commits of its range, and hidden to the rest | hidden | [sh08cg85f.j](../model.md#sh08cg85f), [pxb8k3rpp.g](../model.md#pxb8k3rpp), [m2gcm2ckr.c](../lifecycle.md#m2gcm2ckr), [bx4hdwv3s.c](../cli.md#bx4hdwv3s) |
+| (x) | a file name that git prints between quotes: one that holds a quote or a control character | hidden | hidden | hidden | hidden | [h36xkjqaa](../identity.md#h36xkjqaa), [cme63msgx.b](../diff.md#cme63msgx) |
+| (y) | an attribute of the tree that steers how git prints a file, such as `-diff` or a conversion program | hidden | hidden | hidden | hidden | [cme63msgx.b](../diff.md#cme63msgx), [jed5hb8sa.d](../cli.md#jed5hb8sa) |
+| (z) | a project moved in the same commit as a change of its block | visible as the new layout and the new block | hidden | hidden, visible to `stats --history`, which counts from the move | visible as the index holds it | [f46qcnawn.d](../compare.md#f46qcnawn), [f46qcnawn.g](../compare.md#f46qcnawn), [s4rc762ft](../identity.md#s4rc762ft) |
 
 `stats --history` counts the commits of the first-parent history of the default branch ([bx4hdwv3s](../cli.md#bx4hdwv3s)), so (h) gave way to a row that shows the depth to it alone.
 

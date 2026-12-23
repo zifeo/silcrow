@@ -28,7 +28,7 @@ These lie outside the closure, and a change to them moves no pin:
 - the import lines of a followed body's file;
 - the other names of an import line, beside the one a span spells;
 - a declaration outside the cone of the name that denotes it, with no `functional` or `follow` mark;
-- a name the narrowings leave with more than one candidate, read as text;
+- a name the narrowings leave with more than one candidate, and one inside a longer chain that its qualifier does not name, such as `LIMIT` of `r.LIMIT.get(k)` after `import * as r`, read as text;
 - a Rust or TypeScript `enum` and its variants, read as text;
 - a method called on a value other than a receiver or a capitalised name, trait dispatch, a method a subclass overrides, a function pointer, a trait object and an implicit call;
 - a class named without a call, a base class constructor, and the `render` of a class component;
@@ -37,7 +37,7 @@ These lie outside the closure, and a change to them moves no pin:
 - the body a renaming or default import binds, since the call follows the name it binds;
 - a module system beyond the relative import of [pyw49tg9j](contract/names.md#pyw49tg9j): re-exports, globs and star imports, `#[path]`, `export`, `__all__`, `cfg`, a module path that is not relative and the segments of a Rust `use` path after its crate choose nothing, so they leave every homonym a candidate, and a file's own declaration of a name a star import also binds is read alone;
 - a dependency named like a project module, read as that module;
-- a `macro_rules!` body, a name inside a Rust attribute, read as text, `build.rs`, and a constant named only inside a format string;
+- a `macro_rules!` body, a name inside a Rust attribute, read as text, a method called on `self` with a turbofish inside the arguments of a macro, `build.rs`, and a constant named only inside a format string;
 - data read at run time: `include_str!`, a JSON import, a file a program opens, the environment;
 - a path alias other than a plain prefix of [pyw49tg9j.i](contract/names.md#pyw49tg9j): a pattern with `*` inside, several targets, a `tsconfig.json` it `extends`, a config that is not plain JSON, and a bundler's own alias;
 - in TypeScript, a name or a closing bracket followed at once by `<`, text a type argument may hold, `>` and a template, read as a tagged template whose type arguments are erased, as ``a<b ? {x} : y > `t` `` is;
@@ -51,6 +51,10 @@ These lie outside the closure, and a change to them moves no pin:
 - a Markdown hard break of two trailing spaces and the space between two inline HTML elements, read as prose whitespace;
 - a `.json` file other than the JSONC configs, strict JSON with no comment to hold a marker, and a `.json5` file, which no grammar compatible with this build parses, both read by the fallback;
 - with no tested grammar, anything above the marker, a comment opener inside a heredoc or a sigil, read as a comment, and a line opening inside such a literal, read as a marker;
+- with no tested grammar, a string nested in an interpolation of a Kotlin, Swift or Scala string, whose `//` reads as a comment, and a backslash before a closing quote in PowerShell or SQL, which reads as an escape;
+- in Python, a name of a function read through `locals()` or `vars()`;
+- a JSX entity such as `&nbsp;` before a line break, and the whitespace inside the value of the old `ENV KEY value` form of a Dockerfile, both read as prose whitespace;
+- to a remint of the hashing scheme, an edit nobody accepted that the commit which first wrote the digest holds too, as a squash of both does;
 - nested spans reordered among themselves with no code of the outer span between them;
 - two bodies whose shapes and callees hash the same, which are one body to a caller.
 

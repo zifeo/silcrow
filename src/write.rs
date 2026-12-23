@@ -21,7 +21,7 @@ pub struct Sandbox {
 
 impl Sandbox {
     pub fn of(ws: &Workspace) -> anyhow::Result<Self> {
-        // § z50y8eyxx.e@a3pa4
+        // § z50y8eyxx.e@9y2hs
         let dir = tempfile::tempdir()?;
         let mut files = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
@@ -125,15 +125,18 @@ pub fn apply(plan: &WritePlan, root: &Path, dry_run: bool) -> std::io::Result<()
         if old == new_body {
             continue;
         }
-        // § z50y8eyxx.d@bb4p6
+        // § z50y8eyxx.d@a28rt
         if dry_run {
             print_diff(rel, &old, &new_body);
         } else {
             crate::walk::forget();
+            let refused = |e: std::io::Error| {
+                std::io::Error::new(e.kind(), format!("cannot write `{}`: {e}", path.display()))
+            };
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+                std::fs::create_dir_all(parent).map_err(refused)?;
             }
-            std::fs::write(&path, new_body)?;
+            std::fs::write(&path, new_body).map_err(refused)?;
         }
         // § end z50y8eyxx.d
     }
@@ -210,10 +213,10 @@ pub fn remove(paths: &[PathBuf], root: &Path, dry_run: bool) -> std::io::Result<
 }
 
 pub fn print_diff(rel: &Path, old: &str, new: &str) {
-    // § z50y8eyxx.b@h7kav
+    // § z50y8eyxx.b@8x3pc
     crate::say!("--- a/{}", rel.display());
     crate::say!("+++ b/{}", rel.display());
-    // § z50y8eyxx.a@dndw4
+    // § z50y8eyxx.a@red4n
     let old_lines: Vec<&str> = if old.is_empty() {
         vec![]
     } else {

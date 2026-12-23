@@ -1,12 +1,12 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::conserve;
 use crate::marker::MarkerAddr;
 use crate::model::{Law, PointerKind, Scan, Target};
 use crate::parse;
 use crate::published;
-use crate::resolve;
 use crate::span;
 use crate::walk;
 use crate::workspace::{ProjectRef, Workspace};
@@ -41,7 +41,7 @@ impl Gones<'_> {
 
 /// The 1-based lines to delete in one file. A block also takes the blank line above it, the
 /// separator every paragraph of a note carries.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Cut {
     lines: BTreeSet<usize>,
     blocks: BTreeSet<usize>,
@@ -62,32 +62,38 @@ impl Cut {
     }
 
     pub(crate) fn apply(&self, text: &str) -> String {
-        let mut out: Vec<&str> = Vec::new();
-        for (idx, line) in text.lines().enumerate() {
-            let n = idx + 1;
-            if let Some(next) = self.rewrites.get(&n) {
-                out.push(next);
-                continue;
-            }
-            if !self.lines.contains(&n) {
-                out.push(line);
-                continue;
-            }
-            let starts = self.blocks.contains(&n) && !self.lines.contains(&(n - 1));
-            if starts && out.last().is_some_and(|l| l.trim().is_empty()) {
-                out.pop();
-            }
-        }
+        let out: Vec<&str> = self.kept(text).into_iter().map(|(_, line)| line).collect();
         let mut next = out.join("\n");
         if text.ends_with('\n') && !next.is_empty() {
             next.push('\n');
         }
         next
     }
+
+    /// The lines of `text` that stay, each with its 0-based line there.
+    fn kept<'a>(&'a self, text: &'a str) -> Vec<(usize, &'a str)> {
+        let mut out: Vec<(usize, &str)> = Vec::new();
+        for (idx, line) in text.lines().enumerate() {
+            let n = idx + 1;
+            if let Some(next) = self.rewrites.get(&n) {
+                out.push((idx, next));
+                continue;
+            }
+            if !self.lines.contains(&n) {
+                out.push((idx, line));
+                continue;
+            }
+            let starts = self.blocks.contains(&n) && !self.lines.contains(&(n - 1));
+            if starts && out.last().is_some_and(|(_, l)| l.trim().is_empty()) {
+                out.pop();
+            }
+        }
+        out
+    }
 }
 
 /// Every file to cut, keyed by its project and its path in that project.
-type Cuts = BTreeMap<(String, PathBuf), Cut>;
+pub(crate) type Cuts = BTreeMap<(String, PathBuf), Cut>;
 
 /// `accept` on struck laws or clauses: their markers, explicit ends and adoptions go in every
 /// project in one write, and their struck text stays.
@@ -113,7 +119,7 @@ pub fn unmark_struck_in(
     dry_run: bool,
     staged: bool,
 ) -> Result<()> {
-    // § a74wk4ecd@zzxcm
+    // § a74wk4ecd@pk17d
     // Run from another project, the address names its project as the person typed it.
     let label = match typed {
         Some(typed) => typed.to_string(),
@@ -126,7 +132,7 @@ pub fn unmark_struck_in(
             .collect::<Vec<_>>()
             .join(", § "),
     };
-    // § a74wk4ecd.a@zmz6e
+    // § a74wk4ecd.a@mawdz
     let gone = Gones(
         targets
             .iter()
@@ -184,10 +190,10 @@ pub fn compress(
     on_default_branch: bool,
     dry_run: bool,
 ) -> Result<()> {
-    // § wt9yvd3gw.f@yjqr0
+    // § wt9yvd3gw.f@6jnq1
     ws.require_branch("compress", on_default_branch)?;
     // § end wt9yvd3gw.f
-    // § wt9yvd3gw@zqxsp
+    // § wt9yvd3gw@tc4k7
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let base = match crate::base::published(ws)? {
@@ -198,7 +204,7 @@ pub fn compress(
     let mut targets: Vec<(&Law, Option<String>)> = Vec::new();
     let mut refused = Vec::new();
     for addr in addrs.iter().filter(|a| seen.insert(a.as_str())) {
-        // § wt9yvd3gw.c@tg1s7
+        // § wt9yvd3gw.c@z2vbr
         let (id, letter) = match addr.split_once('.') {
             Some((id, letter)) => (id, Some(letter)),
             None => (addr.as_str(), None),
@@ -221,7 +227,7 @@ pub fn compress(
             None if !held.is_some_and(|h| h.struck) => refused.push(format!(
                 "§ {addr} is struck, and the published tree, the fork point with the default branch, does not hold the strike yet: commit the strike on the default branch, and on a branch take that commit in, before `compress`."
             )),
-            // § one sh08cg85f.k@st6c8
+            // § one sh08cg85f.k@f7vjc
             None => targets.push((law, None)),
             Some(letter) => {
                 let clause = law
@@ -248,7 +254,7 @@ pub fn compress(
                     Some(_) if !held_struck => refused.push(format!(
                         "§ {addr} is struck, and the published tree, the fork point with the default branch, does not hold the strike yet: commit the strike on the default branch, and on a branch take that commit in, before `compress`."
                     )),
-                    // § one pxb8k3rpp.i@zn9k8
+                    // § one pxb8k3rpp.i@3yvhf
                     Some(_) => targets.push((law, Some(letter.to_string()))),
                 }
             }
@@ -273,7 +279,7 @@ pub fn compress(
             .or_default();
         match letter {
             None => {
-                // § wt9yvd3gw.a@7mp9h
+                // § wt9yvd3gw.a@97vzs
                 cut.block(law.loc.line, law.end);
                 for al in &law.clauses {
                     cut.block(al.loc.line, al.end);
@@ -287,7 +293,7 @@ pub fn compress(
                 // § end wt9yvd3gw.a
             }
             Some(letter) => {
-                // § wt9yvd3gw.b@272jv
+                // § wt9yvd3gw.b@341x0
                 let al = law
                     .clauses
                     .iter()
@@ -347,7 +353,7 @@ pub fn compress(
         }
     }
     if !refused.is_empty() {
-        // § wt9yvd3gw.c@b00pn
+        // § wt9yvd3gw.c@7qhp9
         bail!(
             "compress refuses, and nothing was written:\n  {}",
             refused.join("\n  ")
@@ -357,7 +363,7 @@ pub fn compress(
     for action in &actions {
         crate::say!("  {}", crate::out::step(dry_run, action));
     }
-    // § z0xqn70bp@dt12e
+    // § z0xqn70bp@vv14p
     let flag = match on_default_branch {
         true => " --on-default-branch",
         false => "",
@@ -391,9 +397,9 @@ pub(crate) fn tombstone(line: &str, letter: &str) -> Option<String> {
     Some(format!("{stone} |{}", " |".repeat(others)))
 }
 
-/// Writes every cut and re-pins the markers it moved, on a copy for a dry run, each re-pin said
-/// as one it would take when `said_dry`. True when the tree was written.
-fn write_cuts(
+/// Writes every cut and re-pins the pins it alone moved, on a copy for a dry run, each re-pin
+/// said as one it would take when `said_dry`. True when the tree was written.
+pub(crate) fn write_cuts(
     ws: &Workspace,
     cuts: &Cuts,
     dry_run: bool,
@@ -401,40 +407,32 @@ fn write_cuts(
     again: &str,
     tail: &str,
 ) -> Result<bool> {
-    let projects: BTreeMap<&str, &ProjectRef> = ws
-        .local()
-        .into_iter()
-        .filter(|p| cuts.keys().any(|(key, _)| *key == p.key))
-        .map(|p| (p.key.as_str(), p))
-        .collect();
-    let mut plans: BTreeMap<&str, Vec<(PathBuf, String)>> = BTreeMap::new();
-    for ((key, rel), cut) in cuts {
-        let dir = &projects[key.as_str()].dir;
-        let text = crate::side::read_to_string(dir.join(rel))?;
-        plans
-            .entry(key.as_str())
-            .or_default()
-            .push((rel.clone(), cut.apply(&text)));
-    }
-    // § z50y8eyxx.e@ztk05
+    let held = conserve::Held::before(ws, &ws.local(), None)?;
+    // A strike moves the text its own marker hashes, which the deletion settles: that marker
+    // stood for its code when it holds under the words that were struck.
+    let read = conserve::Held::before(ws, &ws.local(), Some(&conserve::unstruck))?;
+    let unread = unread(ws, cuts, &read)?;
+    // § z50y8eyxx.e@vmkmn
     let sandbox = if dry_run {
         Some(write::Sandbox::of(ws)?)
     } else {
         None
     };
     let target = sandbox.as_ref().map_or(ws, |s| &s.ws);
-    // § one a74wk4ecd.b@44g03, wt9yvd3gw.d@s1stv, t01d8tt8q.j@fr0gj
-    for (key, files) in plans {
-        let project = match &sandbox {
-            Some(s) => s.project(projects[key])?,
-            None => projects[key],
-        };
-        let red_before = red(target, project)?;
-        write::apply(&WritePlan { writes: files }, &project.dir, false)?;
-        let red_after = red(target, project)?;
-        let moved: BTreeSet<&Ranked> = red_after.difference(&red_before).collect();
-        repin_moved(target, project, &moved, said_dry)?;
+    let mut reads = apply_cuts(target, cuts, &held)?;
+    // § pzfzza8xe@c6kwv
+    // The code a deleted marker held as drifted is an edit nobody read, and a pin around it now
+    // reads that code: only a pin that reads alike without those deletions is moved by the write
+    // alone.
+    if let Some((copy, cuts)) = &unread {
+        let without = apply_cuts(&copy.ws, cuts, &held)?;
+        reads.retain(|pin, (_, _, now)| without.get(pin).is_some_and(|(.., then)| then == now));
     }
+    // § end pzfzza8xe
+    // § one wt9yvd3gw.d@aqxhk, t01d8tt8q.j@qk6fx
+    conserve::repin(target, reads, said_dry, &|_, _| {
+        ": the removal moved its span or a callee it follows".to_string()
+    })?;
     if let Some(sandbox) = &sandbox {
         sandbox.show(ws)?;
         crate::say!("\nNothing was written: run `silcrow {again} --write` to write it.{tail}");
@@ -442,6 +440,65 @@ fn write_cuts(
     }
     // § end z50y8eyxx.e
     Ok(true)
+}
+
+/// Writes `cuts` on the tree of `ws`, and what each pin of `held` hashes to once they are.
+fn apply_cuts(ws: &Workspace, cuts: &Cuts, held: &conserve::Held) -> Result<conserve::Reads> {
+    let mut stands: BTreeMap<(&str, &Path), BTreeMap<usize, usize>> = BTreeMap::new();
+    for ((key, rel), cut) in cuts {
+        let dir = &local(ws, key)?.dir;
+        let text = crate::side::read_to_string(dir.join(rel))?;
+        let kept = cut.kept(&text).into_iter().enumerate();
+        stands.insert((key, rel), kept.map(|(now, (was, _))| (was, now)).collect());
+        let writes = vec![(rel.clone(), cut.apply(&text))];
+        write::apply(&WritePlan { writes }, dir, false)?;
+    }
+    held.reads(ws, &|key, rel, line| match stands.get(&(key, rel)) {
+        Some(stands) => stands.get(&line).copied(),
+        None => Some(line),
+    })
+}
+
+fn local<'a>(ws: &'a Workspace, key: &str) -> Result<&'a ProjectRef> {
+    ws.get(key).with_context(|| format!("no project `{key}`"))
+}
+
+/// `cuts` with each marker they delete that does not hold left in place with its end, and the
+/// copy of the tree to write them on. None when every marker they delete holds.
+fn unread(
+    ws: &Workspace,
+    cuts: &Cuts,
+    held: &conserve::Held,
+) -> Result<Option<(write::Sandbox, Cuts)>> {
+    let mut left = cuts.clone();
+    let mut found = false;
+    for ((key, rel), cut) in &mut left {
+        let text = crate::side::read_to_string(local(ws, key)?.dir.join(rel))?;
+        let ends = span::file_ends(rel, &text).pairs;
+        for row in span::marker_rows(rel, &text, None) {
+            let stays = match cut.rewrites.get(&(row.idx + 1)) {
+                Some(next) => crate::marker::markers_in_line(next),
+                None if cut.lines.contains(&(row.idx + 1)) => Vec::new(),
+                None => continue,
+            };
+            let mut gone = row.markers.iter().filter(|m| !stays.contains(m));
+            if gone.all(|m| {
+                let digest = m.digest.clone().unwrap_or_default();
+                held.holds(key, &(rel.clone(), row.idx, digest))
+            }) {
+                continue;
+            }
+            found = true;
+            for idx in std::iter::once(&row.idx).chain(ends.get(&row.idx)) {
+                cut.lines.remove(&(idx + 1));
+                cut.rewrites.remove(&(idx + 1));
+            }
+        }
+    }
+    match found {
+        true => Ok(Some((write::Sandbox::of(ws)?, left))),
+        false => Ok(None),
+    }
 }
 
 /// Every marker and explicit end of the law in one project, and every adoption of it there.
@@ -453,7 +510,7 @@ fn unmark(
     actions: &mut Vec<String>,
 ) -> Result<()> {
     // § a74wk4ecd@pgq4w
-    // § tavfa9ps9.h@zv6nh
+    // § tavfa9ps9.h@3v98t
     let mut files: BTreeSet<PathBuf> = walk::code_files(&project.dir)?.into_iter().collect();
     files.extend(walk::doc_files(&project.dir)?);
     for path in files {
@@ -532,7 +589,7 @@ fn strike_mentions(
     cuts: &mut Cuts,
     actions: &mut Vec<String>,
 ) -> Result<()> {
-    // § a74wk4ecd.d@b5g8v
+    // § a74wk4ecd.d@9jwsd
     let from = project.key.as_str();
     let names = |qualifier: Option<&str>, id: &str, letter: Option<&str>| {
         gone.names(from, qualifier, id, letter)
@@ -540,14 +597,14 @@ fn strike_mentions(
     let lines: BTreeSet<(&PathBuf, usize)> = scan
         .mentions
         .iter()
-        .filter(|ptr| match &ptr.target {
-            Target::Stable { id, letter } => names(ptr.project.as_deref(), id, letter.as_deref()),
-            _ => false,
+        .filter(|ptr| {
+            let Target::Stable { id, letter } = &ptr.target;
+            names(ptr.project.as_deref(), id, letter.as_deref())
         })
         .map(|ptr| (&ptr.loc.path, ptr.loc.line))
         .collect();
     // A strike reads as one only in Markdown and MDX. Elsewhere the mention stays and warns.
-    // § one tavfa9ps9.i@ynj9w
+    // § one tavfa9ps9.i@y9ffs
     for (path, line) in lines
         .into_iter()
         .filter(|(path, _)| crate::marker::Dialect::of(path).is_markdown())
@@ -582,7 +639,7 @@ fn drop_references(
     actions: &mut Vec<String>,
     refused: &mut Vec<String>,
 ) -> Result<()> {
-    // § wt9yvd3gw.a@q593p
+    // § wt9yvd3gw.a@es3dm
     let key = project.key.as_str();
     let refs: Vec<_> = scan
         .pointers
@@ -590,11 +647,9 @@ fn drop_references(
         .filter(|p| p.kind == PointerKind::Cite)
         .chain(&scan.mentions)
         .collect();
-    let names = |ptr: &crate::model::Pointer| match &ptr.target {
-        Target::Stable { id, letter } => {
-            gone.names(key, ptr.project.as_deref(), id, letter.as_deref())
-        }
-        _ => false,
+    let names = |ptr: &crate::model::Pointer| {
+        let Target::Stable { id, letter } = &ptr.target;
+        gone.names(key, ptr.project.as_deref(), id, letter.as_deref())
     };
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
     for ptr in refs.iter().filter(|p| names(p)) {
@@ -603,9 +658,9 @@ fn drop_references(
         if cut.lines.contains(&line) || cut.rewrites.contains_key(&line) {
             continue;
         }
-        // § tavfa9ps9.k@4d70s
+        // § tavfa9ps9.k@xjsxn
         let at = format!("[{key}] {}:{line}", path.display());
-        // § wt9yvd3gw.c@e228p
+        // § wt9yvd3gw.c@bfq18
         let own = leaving.filter(|_| key == gone.project);
         if let Some(holder) = law_text_at(scan, own, path, line) {
             refused.push(format!("{at}: § {holder} names it in its text, and its id or its pins would move. Rewrite it first."));
@@ -624,7 +679,7 @@ fn drop_references(
             .filter(|p| p.loc.path == *path && p.loc.line == line)
             .all(|p| names(p));
         if alone && parse::is_reference_only(text) {
-            // § tavfa9ps9.l@sa2r0
+            // § tavfa9ps9.l@p44qv
             cut.block(line, line);
             actions.push(format!("UNCITE {at}"));
         } else {
@@ -648,122 +703,6 @@ fn law_text_at(scan: &Scan, leaving: Option<&Law>, path: &Path, line: usize) -> 
                     .any(|al| (al.loc.line..=al.end).contains(&line))
         })
         .map(|law| law.id.clone())
-}
-
-/// A marker by its file, its address and its rank among the markers of that address in the
-/// file, which a removal of other lines keeps.
-type Ranked = (PathBuf, String, usize);
-
-/// Every marker of the project a re-pin would change: drifted, or bare.
-fn red(ws: &Workspace, project: &ProjectRef) -> Result<BTreeSet<Ranked>> {
-    let texts = resolve::project_pin_texts(ws, project)?;
-    let mut out = BTreeSet::new();
-    for (rel, line, addr) in span::unpinned(&project.dir, &texts, &|_| true)? {
-        let text = crate::side::read_to_string(project.dir.join(&rel))?;
-        let rank = rank(&rel, &text, line, &addr);
-        out.insert((rel, addr, rank));
-    }
-    Ok(out)
-}
-
-fn rank(rel: &Path, text: &str, line: usize, addr: &str) -> usize {
-    span::marker_rows(rel, text, None)
-        .into_iter()
-        .take_while(|row| row.idx + 1 < line)
-        .flat_map(|row| row.markers)
-        .filter(|m| marker_address(m) == addr)
-        .count()
-}
-
-fn marker_address(m: &MarkerAddr) -> String {
-    MarkerAddr {
-        digest: None,
-        ..m.clone()
-    }
-    .display()
-}
-
-/// `line`, re-pinned, with each marker of `kept` back as it was written: a peer of a `§ one`
-/// line that did not move here keeps its pin, held or drifted.
-fn keep_pins(line: &str, kept: &[MarkerAddr]) -> String {
-    let now: BTreeMap<String, Option<String>> = crate::marker::markers_in_line(line)
-        .into_iter()
-        .map(|m| (marker_address(&m), m.digest))
-        .collect();
-    let mut out = line.to_string();
-    for m in kept {
-        let addr = marker_address(m);
-        let Some(Some(then)) = now.get(&addr) else {
-            continue;
-        };
-        let written = match &m.digest {
-            Some(digest) => format!("{addr}@{digest}"),
-            None => addr.clone(),
-        };
-        out = out.replacen(&format!("{addr}@{then}"), &written, 1);
-    }
-    out
-}
-
-/// Re-pins exactly the markers the removal turned red, and no other line.
-fn repin_moved(
-    ws: &Workspace,
-    project: &ProjectRef,
-    moved: &BTreeSet<&Ranked>,
-    dry_run: bool,
-) -> Result<()> {
-    if moved.is_empty() {
-        return Ok(());
-    }
-    let addrs: BTreeSet<&str> = moved.iter().map(|(_, addr, _)| addr.as_str()).collect();
-    let texts = resolve::project_pin_texts(ws, project)?;
-    let plan = span::repin_where(&project.dir, &texts, &|m| {
-        addrs.contains(marker_address(m).as_str())
-    })?;
-    let mut writes = Vec::new();
-    for (rel, next) in plan.writes {
-        let text = crate::side::read_to_string(project.dir.join(&rel))?;
-        let mut rows: BTreeMap<usize, Vec<MarkerAddr>> = span::marker_rows(&rel, &text, None)
-            .into_iter()
-            .map(|row| (row.idx, row.markers))
-            .collect();
-        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-        let mut out = Vec::new();
-        for (idx, (now, then)) in text.lines().zip(next.lines()).enumerate() {
-            let mut take = false;
-            let mut kept = Vec::new();
-            for m in rows.remove(&idx).unwrap_or_default() {
-                let addr = marker_address(&m);
-                let n = seen.entry(addr.clone()).or_default();
-                if moved.contains(&(rel.clone(), addr.clone(), *n)) {
-                    // § z50y8eyxx.g@707t3
-                    take = true;
-                    let line = format!(
-                        "[{}] REPIN {} § {addr}: the removal moved its span or a callee it follows",
-                        project.key,
-                        rel.display()
-                    );
-                    crate::say!("  {}", crate::out::step(dry_run, &line));
-                } else {
-                    kept.push(m);
-                }
-                *n += 1;
-            }
-            out.push(match take {
-                true => keep_pins(then, &kept),
-                false => now.to_string(),
-            });
-        }
-        let mut joined = out.join("\n");
-        if text.ends_with('\n') {
-            joined.push('\n');
-        }
-        if joined != text {
-            writes.push((rel, joined));
-        }
-    }
-    write::apply(&WritePlan { writes }, &project.dir, false)?;
-    Ok(())
 }
 
 #[cfg(test)]

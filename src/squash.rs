@@ -5,23 +5,18 @@ use std::path::{Path, PathBuf};
 use crate::model::{Clause, Law, Target};
 use crate::parse;
 use crate::published;
-use crate::remove::Cut;
+use crate::remove::{write_cuts, Cut, Cuts};
 use crate::workspace::Workspace;
-use crate::write::{self, WritePlan};
 
-pub struct SquashPlan {
-    pub writes: WritePlan,
-    pub actions: Vec<String>,
-}
-
-pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
-    // § m2gcm2ckr.a@9vybx
+/// The cuts `squash` makes in the notes and the Markdown of the project at `root`.
+fn plan(ws: &Workspace, root: &Path) -> Result<Cuts> {
+    // § m2gcm2ckr.a@qqtk1
     let point = match crate::base::published(ws)? {
         Some(at) if ws.on_default_branch()? => Some(at),
         Some(fork) => Some(ws.held_point(&fork)?),
         None => None,
     };
-    // § m2gcm2ckr.c@h3syn
+    // § m2gcm2ckr.c@zrayj
     // One predicate on a branch and on the default branch, so the tree is the same whether the
     // squash ran before the merge or after it, pushed or reviewed: what the first-parent history
     // of the default branch held active is published, and only `compress` retires it.
@@ -58,8 +53,7 @@ pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
         &published_letters,
     )?;
     let aliases = alias_map(&scan);
-    let mut writes = Vec::new();
-    let mut actions = Vec::new();
+    let mut cuts = Cuts::new();
     let files: BTreeSet<&PathBuf> = removal
         .edits
         .keys()
@@ -68,7 +62,7 @@ pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
     for rel in files {
         let original = crate::side::read_to_string(root.join(rel))?;
         let mut cut = note_cut(removal.edits.get(rel).unwrap_or(&BTreeSet::new()));
-        // § tavfa9ps9.n@a6wht
+        // § tavfa9ps9.n@g2tx2
         for &line in removal.unmention.get(rel).into_iter().flatten() {
             let text = original.lines().nth(line - 1).unwrap_or_default();
             let names = |project: Option<&str>, id: &str, letter: Option<&str>| {
@@ -83,16 +77,11 @@ pub fn plan(ws: &Workspace, root: &Path) -> Result<SquashPlan> {
             }
         }
         // § end tavfa9ps9.n
-        let next = cut.apply(&original);
-        if crate::write::changes(&original, &next) {
-            actions.push(format!("SQUASH {}", rel.display()));
-            writes.push((rel.clone(), next));
+        if crate::write::changes(&original, &cut.apply(&original)) {
+            cuts.insert((key.clone(), rel.clone()), cut);
         }
     }
-    Ok(SquashPlan {
-        writes: WritePlan { writes },
-        actions,
-    })
+    Ok(cuts)
 }
 
 /// The lines `squash` deletes in each note.
@@ -142,7 +131,7 @@ fn removals(scan: &parse::Scan, others: &Others, published: Base) -> Result<Remo
     }
     let (dangling, unmention) =
         dangling_pointers(scan, others, &edits, &dropped_laws, &dropped_keys);
-    // § one tavfa9ps9.j@7h9hn
+    // § one tavfa9ps9.j@phxp7
     if !dangling.is_empty() {
         bail!(
             "squash would leave pointers to what it erases. Repoint or remove them first:\n  {}",
@@ -176,7 +165,7 @@ impl Removal {
 }
 
 /// Each alias anchor of `scan`, with the id of the law whose head carries it.
-fn alias_map(scan: &parse::Scan) -> BTreeMap<&str, &str> {
+pub(crate) fn alias_map(scan: &parse::Scan) -> BTreeMap<&str, &str> {
     scan.laws
         .iter()
         .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
@@ -204,20 +193,22 @@ pub fn run(ws: &Workspace, root: &Path, on_default_branch: bool, dry_run: bool) 
     // § m2gcm2ckr.b@646hg
     ws.require_branch("squash", on_default_branch)?;
     // § end m2gcm2ckr.b
-    // § mstqr8xqs.d@mtt1h
+    // § mstqr8xqs.d@1b1kf
     // silcrow:follow
-    let squash = plan(ws, root)?;
-    for action in &squash.actions {
-        println!("  {}", crate::out::step(dry_run, action));
+    let cuts = plan(ws, root)?;
+    for (_, rel) in cuts.keys() {
+        let action = format!("SQUASH {}", rel.display());
+        println!("  {}", crate::out::step(dry_run, &action));
     }
-    if squash.writes.writes.is_empty() {
+    if cuts.is_empty() {
         println!("\n✓ Nothing to squash.");
         return Ok(());
     }
-    write::apply(&squash.writes, root, dry_run)?;
-    if dry_run {
-        println!("\nRun with --write to apply.");
-    } else {
+    let again = match on_default_branch {
+        true => "squash --on-default-branch",
+        false => "squash",
+    };
+    if write_cuts(ws, &cuts, dry_run, dry_run, again, "")? {
         println!("\n✓ Squash complete.");
     }
     Ok(())
@@ -284,10 +275,8 @@ fn dangling_pointers(
             .map(move |(struck, ptr)| (Some(key.as_str()), struck, ptr))
     });
     for (from, struck, ptr) in own.chain(theirs) {
-        // § b73qzqyt9.b@g3t66
-        let Target::Stable { id, letter } = &ptr.target else {
-            continue;
-        };
+        // § b73qzqyt9.b@sr5zy
+        let Target::Stable { id, letter } = &ptr.target;
         let law = current.get(id.as_str()).copied().unwrap_or(id);
         let removed = dropped_laws.contains(law)
             || letter
@@ -300,7 +289,7 @@ fn dangling_pointers(
         if !removed || on_removed_line {
             continue;
         }
-        // § tavfa9ps9.n@k0bp4
+        // § tavfa9ps9.n@x2499
         // A struck mention names what is gone already, so it goes too, unless the text of a law
         // that stays holds it, whose id or pins would move.
         if from.is_none()
@@ -315,7 +304,7 @@ fn dangling_pointers(
             continue;
         }
         // § end tavfa9ps9.n
-        // § tavfa9ps9.j@pe8g8
+        // § tavfa9ps9.j@8chzp
         let label = match letter {
             Some(l) => format!("{id}.{l}"),
             None => id.clone(),
