@@ -16,4 +16,4 @@
 
 - (f) `install` deletes the `commit-msg` hook an older release of Silcrow wrote, an event this binary runs none of. Until then `check` names that hook, and `silcrow hook commit-msg` names `install` on stderr and lets the commit through.
 
-Asked by the owner on 2026-12-05, for 0.4.0: `install` writes no skill, so [hqv22s05t](../harness.md#hqv22s05t) gave way and its clauses carry over, but its (d): with no skill in the repository, a home skill shadows nothing `install` writes.
+`install` writes no skill, so [hqv22s05t](../harness.md#hqv22s05t) gave way and its clauses carry over, but its (d): with no skill in the repository, a home skill shadows nothing `install` writes.

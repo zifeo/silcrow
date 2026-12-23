@@ -2348,8 +2348,8 @@ fn fix_leaves_the_ids_and_paths_a_string_or_a_fence_shows() {
     assert_eq!(r.read("src/m.py"), string);
 }
 
-/// zrj8yeg6g.a: a head, an item or a row struck in part is a form error of every verb, and a
-/// published one is completed with no text to restore.
+/// zrj8yeg6g: a head, an item or a row struck past its opening is a form error of every verb,
+/// and a strike that opens a head or an item is followed by its reason.
 #[test]
 fn a_strike_of_a_part_is_a_form_error() {
     let r = fresh(&[]);
@@ -2366,8 +2366,11 @@ fn a_strike_of_a_part_is_a_form_error() {
     r.commit("main");
     let whole = r.read(note);
     for (from, to) in [
-        ("A head stands.", "~~A head stands.~~"),
-        ("An item stands.", "~~An item stands.~~"),
+        ("And goes on.**\n\n**§ ", "~~And goes on.~~**\n\n**§ "),
+        (
+            "An item stands. And goes on.",
+            "An item stands. ~~And goes on.~~",
+        ),
         ("| (a) | one |", "| (a) | ~~one~~ |"),
     ] {
         r.write(note, &whole);
@@ -2378,6 +2381,15 @@ fn a_strike_of_a_part_is_a_form_error() {
         }
         assert!(!r.sx("", &["check"]).ok);
     }
+    r.write(note, &whole);
+    r.replace(
+        note,
+        "An item stands. And goes on.",
+        "~~An item stands. And goes on.~~ Struck: an item moved to the table.",
+    );
+    let o = r.sx("", &["check"]);
+    assert!(!o.text.contains("struck in part"), "{}", o.text);
+    assert!(o.text.contains("struck"), "the marker names it: {}", o.text);
 }
 
 /// A conflict on a digest alone is resolved with the line breaks the file is written with.

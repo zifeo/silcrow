@@ -4,13 +4,13 @@ Run `silcrow upgrade` for the latest release. Each **Upgrade** section targets t
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-23
+## [0.5.0] - 2026-12-24
 
 ### Upgrade
 
 Run `silcrow upgrade --version 0.5.0`, then `silcrow fix --remint` (add `--all` in a monorepo). Commit the migration separately. The scheme moved for Rust, JavaScript, TypeScript, Python, Bash and Helm: only pins in those languages needed new digests. Read and accept each drift the remint named. No reinstall was needed.
 
-Run `silcrow check` next. A strike of only part of a sentence now failed as a form error, and so did a marker inside a string of a file with no tested grammar, which pinned nothing before.
+Run `silcrow check` next. A strike that opened after the start of its text, or that left out a cell of a table row, now failed as a form error, while a reason written after the tildes stayed valid. A marker inside a string of a file with no tested grammar, which pinned nothing before, failed too.
 
 ### Added
 
@@ -20,7 +20,8 @@ Run `silcrow check` next. A strike of only part of a sentence now failed as a fo
 ### Changed
 
 - `fix --remint` settled each pin that read what it had read at the first commit that wrote its digest. It had asked a person to accept any pin whose file had changed at all since then.
-- `check` failed a strike of part of a sentence, and named the successor to write.
+- `check` failed a strike that opened after the start of its text, and asked for a successor.
+- `silcrow agent author` asked for the reason of each law, what it protects or costs, in words any reader of the repository may read. Who asked, when and the words of a session stayed out of the notes, and `silcrow agent review` reported them. A note copied to a public repository had carried them along.
 
 ### Fixed
 

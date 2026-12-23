@@ -12,12 +12,8 @@ A binary installed from a release has no package manager to say that a newer one
 
 - (d) When GitHub holds no release by the name it asks for, the latest included, it fails naming that release as not published.
 
-Asked by the owner on 2026-09-01 and 2026-11-16: an auto upgrade.
-
 **§ <a id="nfzrg1qsg">nfzrg1qsg</a> When a newer release is out, a command prints one line on stderr that names `silcrow upgrade`.**
 
 - (a) A command keeps its result and its exit code whatever the notice meets, and a fetch that fails or times out stays silent.
 
 - (b) It reads the network at most once a day, and nothing is fetched or printed where no person reads stderr: off a TTY, in CI, in a development build, and for `hook` and `upgrade`.
-
-Asked by the owner on 2026-11-16.

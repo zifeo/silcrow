@@ -22,8 +22,6 @@ One repository often holds several products, each with its own decisions, its ow
 
 - (h) A file with no extension is code only when its name alone picks a tested grammar, as `Dockerfile` and `Containerfile` do, and the walk reads no other.
 
-Proposed by an agent, approved by the owner on 2026-11-15 with support for monorepos: a block alone makes a project, and projects nest.
-
 A file is binary when it holds a NUL byte, as git reads it: encrypted, compiled and compressed content, which no editor writes a comment into, and UTF-16 text with it. Text in another encoding can hold no marker when its extension is no grammar Silcrow parses and no line of it, read as Latin-1 with a `§` written as Latin-1 or as UTF-8, opens with a comment shaped as a marker, an end or a `§ one`. A Latin-1 `.csv` that cites `§ 3` of a statute is skipped; a line shaped as a marker fails it, named, since soundness reads what may be a marker rather than skip it. Images, archives and compiled objects are not walked.
 
 One list says which Markdown files hold decisions, and another, `docs`, which files are the public documentation, so a folder of drafts, archives or ideas is neither unless a list names it.
@@ -44,7 +42,7 @@ Not every law is a promise to a reader of the public documentation: a business r
 
 - (f) Whitespace separates the patterns of a list, so a pattern that holds a comma outside braces and brackets fails `check`, naming the list split at its commas.
 
-Asked by the owner on 2026-11-17 and 2026-11-29: the block names the decision notes by glob, so a project can split its notes into groups.
+A project splits its notes into groups, so the block names them by glob.
 
 A name the block carried could collide with another or drift from the tree. The path cannot, and a marker can spell it.
 
@@ -52,7 +50,7 @@ A name the block carried could collide with another or drift from the tree. The 
 
 - (a) The root project is `.`, and any other is named by `/`-separated segments of a fixed grammar. A project whose path falls outside it fails every verb.
 
-Asked by the owner on 2026-11-15: name a project by its path, which is stable, and whose move is an acceptable diff.
+A path is stable, and its move is a diff a reviewer accepts, so a project is named by its path.
 
 ## Test code
 
@@ -88,8 +86,6 @@ An out-of-line `#[cfg(test)] mod tests;` read as test code only with a `#[path]`
 
 A struck mention is the record of how the product changed, as a struck law is, so (b) gave way: such a mention is read as history, and one qualified with the current project names the local address there, as the argument of a verb does ([d0ta3jafx.b](model/context.md#d0ta3jafx)).
 
-Proposed by an agent, approved by the owner on 2026-11-15: a project path and `:` qualify a reference, and an unqualified one never falls back.
-
 A reference that names the wrong project, or none, is a slip `fix` can repair when the tree says which project was meant. When several projects declare the id, the tree does not say, and `fix` does not guess.
 
 **§ <a id="x2btw6k6f">x2btw6k6f</a> `fix` points a reference at the one project that declares its id, and changes nothing when several do.**
@@ -97,8 +93,6 @@ A reference that names the wrong project, or none, is a slip `fix` can repair wh
 - (a) It strips a qualifier that names the current project, except on an adoption.
 
 - (b) It rewrites a qualified path that names no project, and qualifies an unqualified pointer whose id the current project does not declare, with the path of the one other project that declares it.
-
-Proposed by an agent, approved by the owner on 2026-11-15: `fix` points a reference at the one project that declares its id.
 
 **§ <a id="y0gymc763">y0gymc763</a> A qualified pin hashes the clause as the declaring project writes it, so an edit there fails the pin in every project that implements it.**
 
@@ -115,8 +109,6 @@ A project that depends on a law of another project, and wants the duty to implem
 - (b) An adopted law owes each of its active clauses, or itself when it has none, and an adopted clause owes itself, under the adopter's policy and with qualified markers in the adopter's tree.
 
 - (c) ~~Adopting a struck clause, a clause the named project never declared, a project that does not exist, or a law of the adopter's own project fails `check`.~~
-
-Asked by the owner on 2026-11-15: adopt another project's laws one law at a time.
 
 An adoption's states are [zrsmexfjm](model/markers.md#zrsmexfjm). Its (c) named no struck law and no repair, against [z0xqn70bp](cli.md#z0xqn70bp): an adoption of an address its project does not declare fails ([zrsmexfjm.b](model/markers.md#zrsmexfjm)), and one of a struck law or clause fails and names `accept`, which deletes it ([zrsmexfjm.f](model/markers.md#zrsmexfjm)).
 
@@ -142,19 +134,15 @@ An adoption's states are [zrsmexfjm](model/markers.md#zrsmexfjm). Its (c) named 
 
 The struck (c) failed `log`, `diff A..B` and `stats --history A..B` in a worktree whose `AGENTS.md` was deleted or moved, while they read commits alone and the worktree is hidden to them ([g4vqb5q5m](model/context.md#g4vqb5q5m)); [egfcsmhyg.h](#egfcsmhyg) succeeds it. `stats --history` with no range still names its default branch from the worktree's block.
 
-Proposed by an agent, approved by the owner on 2026-11-15: a verb acts on the nearest project, `install` making one where none encloses it, and `--all` on every one. Asked by the owner on 2026-11-30: `fix --all` fixes the other projects when one fails.
-
 The struck (a) failed `install` in a directory of no project, where it makes one; [egfcsmhyg.e](#egfcsmhyg) succeeds it and [egfcsmhyg.f](#egfcsmhyg) states what `install` does.
 
-One project's unparsable pin is no reason to leave the minted ids and new pins of the others undone, and a run that stopped at the first failure would hide every later one until the next run. Settled on 2026-12-05 by the owner's principle that the model of context states ([d0ta3jafx](model/context.md#d0ta3jafx)): a run that fails writes nothing, so the struck (d) gave way, and the run still names every project that fails.
+One project's unparsable pin is no reason to leave the minted ids and new pins of the others undone, and a run that stopped at the first failure would hide every later one until the next run. It follows from the principle the model of context states ([d0ta3jafx](model/context.md#d0ta3jafx)): a run that fails writes nothing, so the struck (d) gave way, and the run still names every project that fails.
 
 The published tree is one comparison point for the whole workspace, and a project's notes there are those its own list named at that point, so moving the notes or changing the list hides no published law.
 
 **§ <a id="jysxdrpj5">jysxdrpj5</a> The published laws of each project are read from the notes that its `notes` list, as its `AGENTS.md` declares it at the one fork point computed for the workspace, matches there.**
 
 **§ <a id="z75jh6fxe">z75jh6fxe</a> `accept` of a law rewrites the pointers to it in every project that is not external: the unqualified ones in its own project, and elsewhere those qualified with its project's path, cite anchors included.**
-
-Proposed by an agent, approved by the owner on 2026-11-15: `accept` rewrites a law's id across the whole monorepo.
 
 **§ <a id="ave4h4m3g">ave4h4m3g</a> ~~The hooks and the skill pointer belong to the workspace, and the `AGENTS.md` block belongs to each project.~~**
 
@@ -164,4 +152,4 @@ Proposed by an agent, approved by the owner on 2026-11-15: `accept` rewrites a l
 
 - (c) Each hook event runs on every project that is not external.
 
-Retired on 2026-12-03, with no request of the owner behind it: [k3v7hb6mk.c](harness.md#k3v7hb6mk) and [gyhzk1qye.a](git.md#gyhzk1qye) carry where the skill pointer and the hooks live, [egfcsmhyg.f](#egfcsmhyg) the project `install` writes, and [gyhzk1qye.f](git.md#gyhzk1qye) the projects a hook acts on.
+Retired, since other laws carry it: [k3v7hb6mk.c](harness.md#k3v7hb6mk) and [gyhzk1qye.a](git.md#gyhzk1qye) carry where the skill pointer and the hooks live, [egfcsmhyg.f](#egfcsmhyg) the project `install` writes, and [gyhzk1qye.f](git.md#gyhzk1qye) the projects a hook acts on.

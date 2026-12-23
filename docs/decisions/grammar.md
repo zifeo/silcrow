@@ -102,7 +102,7 @@ A note is read by people first. HTML comments would make the grammar invisible i
 
 - (b) `check` fails an HTML comment or a marker in a decision note: a note declares, it does not implement. The harness file, `AGENTS.md`, may carry machine markup.
 
-Decided by the owner on 2026-12-06: Silcrow writes no skill file, so (a) gave way to (b).
+Silcrow writes no skill file, so (a) gave way to (b).
 
 ## Repair
 

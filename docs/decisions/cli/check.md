@@ -12,7 +12,7 @@ Output says what to do next, not what went right. A line per resolved reference 
 
 - (d) It prints each draft address with its text and its age under a heading of its own, as neither an error nor a warning, and the summary line counts the drafts, but for each draft that [k4b5m9ywj.b](../compare.md#k4b5m9ywj) names as an error.
 
-A draft waits for its code. Since 2026-12-07 a project may refuse one at the merge, so (d) took the place of (b).
+A draft waits for its code. A project may refuse one at the merge, so (d) took the place of (b).
 
 One file that does not parse, often a merge left half done, sits in the closure of hundreds of pins across files that have nothing else in common. A line per pin repeating the same cause buries the one repair, while a pin left out would hide that its rule is unchecked.
 
@@ -26,7 +26,7 @@ An editor, a bot or an agent reads the findings of `check` as data, and a line m
 
 - (c) Each field keeps its name and its meaning in every later release, and new fields may join them.
 
-Asked by the owner on 2026-11-30: a `check --json` output, where findings were read with grep.
+A tool that reads findings through grep breaks at each rewording, so `check --json` gives them as data.
 
 In a repository of hundreds of laws, an agent that edited one file needs the findings it can act on, and a person on one team those of its project, which `silcrow -C <dir> check` checks alone. A filter that passed a broken graph without saying so would make a green run a claim nobody can check, and CI runs `check` unfiltered, so a filtered run speaks for what it kept. An edit of a followed body drifts pins in other files, so a filter that kept only the lines naming the edited file would pass while the drift it caused waits elsewhere, and a path that names nothing a project reads would pass on nothing.
 
@@ -38,7 +38,7 @@ In a repository of hundreds of laws, an agent that edited one file needs the fin
 
 - (c) A finding is in a file when it names that file, or when it is a drifted pin that reads the file, as [kv22y3ap6.k](../contract.md#kv22y3ap6) defines the files a pin reads.
 
-Asked by the owner on 2026-11-30: a `--path` filter on `check`; extended to fail only on a finding it keeps, as approved on 2026-12-03.
+An agent that edits one file reads the findings of that file, so `--path` filters them and the check fails only on a finding it keeps.
 
 ## Own findings first
 

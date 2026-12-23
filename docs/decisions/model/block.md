@@ -4,7 +4,7 @@ The block of `AGENTS.md` holds a project's policy and the scheme its pins were w
 
 ## The block of `AGENTS.md`
 
-The block is the one place a project writes its policy, and its fate follows from a request of the owner, not from a premise. The source is `harness::install_block_and_hooks`, `plane::install`, `published::block_changes`, `harness::project_drift`, `resolve::record_scheme`, `policy::explicit_at` and `eject::plan_agents`.
+The block is the one place a project writes its policy, and its fate is operational: it follows from no premise. The source is `harness::install_block_and_hooks`, `plane::install`, `published::block_changes`, `harness::project_drift`, `resolve::record_scheme`, `policy::explicit_at` and `eject::plan_agents`.
 
 **§ <a id="qmvyyezgg">qmvyyezgg</a> The `AGENTS.md` block of a project is absent, current or differing from this binary, and each step below moves it and keeps what its row names.**
 
@@ -20,4 +20,4 @@ The block is the one place a project writes its policy, and its fate follows fro
 | (h) | recording no scheme | `check`, or a verb that writes pins | | `check` fails, and `fix` without `--remint`, `accept` and `compress` refuse, each naming `fix --remint` | |
 | (i) | any state | `eject` | | absent, and a file left with only whitespace is deleted | the rest of `AGENTS.md` |
 
-Asked by the owner on 2026-12-03: attributes that read at their defaults when omitted ([mx2v8eyd9](../harness.md#mx2v8eyd9)).
+An omitted attribute reads at its default ([mx2v8eyd9](../harness.md#mx2v8eyd9)).

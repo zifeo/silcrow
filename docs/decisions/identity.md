@@ -12,7 +12,7 @@ Crockford base32 normalises on read, so a person who copies an id into a comment
 
 - (b) `check` warns on a token not written in canonical form, and `fix` writes it lowercase with the digits.
 
-A law id opens with a letter because some renderers read it as an HTML anchor id, which must open with one, and an id must not read as a number. Asked by the owner on 2026-09-02 and 2026-09-03: nine-character tokens in Crockford base32, with no character that reads as another; the opening letter approved by the owner on 2026-12-03.
+A law id opens with a letter because some renderers read it as an HTML anchor id, which must open with one, and an id must not read as a number. Crockford base32 holds no character that reads as another.
 
 ## The law id
 
@@ -98,7 +98,7 @@ A refactor in a large repository can drift dozens of pins across several project
 
 - (m) `accept --drifted` acts in the current project, or with `--all` in every project as (h) says. On a law `accept` re-pins every pin of it in the project it acts in, its clause markers included, naming each, and on a clause the pins of that clause. No other verb re-pins a drifted pin.
 
-Settled on 2026-12-05 by the owner's principle that the model of context states ([d0ta3jafx](model/context.md#d0ta3jafx)): `svc:x` from the root and `x` under `-C svc` name one law, so `accept` gives them one fate wherever the pins of that law sit, and the struck (d) gave way.
+It follows from the principle the model of context states ([d0ta3jafx](model/context.md#d0ta3jafx)): `svc:x` from the root and `x` under `-C svc` name one law, so `accept` gives them one fate wherever the pins of that law sit, and the struck (d) gave way.
 
 ## Aliases
 

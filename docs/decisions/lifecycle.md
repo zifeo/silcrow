@@ -86,9 +86,11 @@ The example is context only.
 
 - (d) ~~A law that the comparison point held struck and the other side declares active reads in `diff` as revived.~~
 
-- (e) A strike retires the whole of a sentence or a text, and one of a part of it is a form error.
+- (e) ~~A strike retires the whole of a sentence or a text, and one of a part of it is a form error.~~
 
-Read as a strike, a part would retire words that stay, and read as active it would bind words its writer took out. The wording that stays is a successor.
+- (f) A strike that opens a sentence or a text retires the whole of it, and what follows its closing tildes is the reason of the strike. One that opens further on, or that leaves out a cell of a row, is a form error.
+
+Read as a strike, a part would retire words that stay, and read as active it would bind words its writer took out. The wording that stays is a successor. Writers put the reason of a strike or its successor right after the tildes: all 13 texts an adopted monorepo struck and went on after were such a reason, and none was a part left in force. A writer who meant the rest to stay learns it from the marker, which fails on a retired address.
 
 What a strike does next is written in the models: a struck law retires every clause under it ([sh08cg85f.f](model.md#sh08cg85f), [pxb8k3rpp.e](model.md#pxb8k3rpp)), a marker on a retired address fails ([tavfa9ps9.d](model.md#tavfa9ps9)), and a strike the comparison point holds is terminal: removing its tildes fails a comparing `check`, for a law ([sh08cg85f.g](model.md#sh08cg85f)) as for a clause ([pxb8k3rpp.o](model.md#pxb8k3rpp)), and `diff` shows it revived. A decision reversed is a successor law, reworded. A strike only the branch holds is an edit its writer may undo ([sh08cg85f.h](model.md#sh08cg85f), [pxb8k3rpp.l](model.md#pxb8k3rpp)).
 
@@ -120,7 +122,7 @@ On a branch the note is a journal of amendments: designs tried and dropped befor
 
 - (c) It erases a struck law or clause that the first-parent history of the default branch held active in no commit up to its comparison point, whether the branch bore it or a merge brought it.
 
-Asked by the owner on 2026-11-15 and 2026-12-03: squash-merge semantics, run by hand before the merge, and on the default branch only behind a flag.
+A squash run on the default branch by mistake rewrites what others hold, so it runs by hand before the merge, and on the default branch only behind a flag.
 
 What `squash` erases and keeps is the row of `squash` in the models: a struck law the default branch never held active is erased ([sh08cg85f.j](model.md#sh08cg85f)), a struck clause it never held active is erased unless a compound it keeps hangs under it ([pxb8k3rpp.g](model.md#pxb8k3rpp), [pxb8k3rpp.h](model.md#pxb8k3rpp)), so no compound loses its parent, a struck mention of what it erases goes with it, and the id or the letter it frees is free again unless the default branch held it ([n78k6apjw.f](model.md#n78k6apjw)). The words around that mention stay as written: a sentence that led to it, as `see` before it, is the person's to mend.
 

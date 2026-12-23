@@ -800,7 +800,7 @@ fn infer_law(
         al.body = body.join("\n");
         al.end = end + 1;
     }
-    // § zrj8yeg6g.e@nq8j3
+    // § zrj8yeg6g.f@hpy17
     let heads = std::iter::once((carry_idx, None));
     let lettered = clauses.iter().map(|c| (c.loc.line - 1, c.letter.as_ref()));
     for (j, letter) in heads.chain(lettered) {
@@ -808,13 +808,13 @@ fn infer_law(
             let address = letter.map_or(id.to_string(), |letter| format!("{id}.{letter}"));
             errors.push(err_at(
                 j,
-                format!("§ {address} is struck in part, and a strike retires the whole of it: put all its text between tildes and write the wording that stays as a successor"),
+                format!("§ {address} is struck in part, and a strike retires the whole of it: open the strike where its text opens, strike every cell of a row, and write the wording that stays as a successor"),
             ));
         }
     }
-    // § end zrj8yeg6g.e
+    // § end zrj8yeg6g.f
     let mut law_name = strip_letter_token(&carry_text);
-    // § one fxas3vhge@4myxx
+    // § one fxas3vhge@gzvky
     if let Some(name) = id.strip_prefix('+') {
         let head =
             Regex::new(&format!(r"^§\s*\+{}\s*", regex::escape(name))).expect("head name regex");
@@ -1661,9 +1661,15 @@ fn struck_in_part(line: &str) -> bool {
         return false;
     }
     let head = demark_head(line);
+    let row = table_letter(line);
+    let is_row = row.is_some();
     let text = letter_token(line)
-        .or_else(|| table_letter(line))
+        .or(row)
         .map_or(head.as_str(), |(_, rest)| rest);
+    // What follows a strike that opens its text is the reason of the strike, as writers put it.
+    if !is_row && text.trim_start().starts_with("~~") {
+        return false;
+    }
     STRIKE_RE
         .replace_all(&mask_inline_code(text), "")
         .chars()

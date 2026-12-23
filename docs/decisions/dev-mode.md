@@ -20,7 +20,7 @@ Silcrow is developed with its own CLI, run from source on its own tree. A slip w
 
 - (g) `--dry-run` and `--write` are flags of the verbs that write a tree, `fix`, `accept`, `squash`, `compress`, `install` and `eject`, and of no other verb.
 
-Asked by the owner on 2026-09-02: a development build dry runs by default, and a flag flips it.
+A development build runs beside the repository it is built from, where a write made by mistake edits the product's own laws, so it dry runs by default and a flag flips it.
 
 ## What a dry run shows
 
@@ -44,8 +44,6 @@ A dry run is only useful when a person can judge the write from it. A count or a
 
 - (h) Each write step a dry run of `fix`, `accept`, `squash`, `compress`, `install` or `eject` names reads as one it would take, `would REPIN`, `would UNMARK`, `would MINT`, `would WRITE`, `would EJECT` and every other, after the project it names, and the same step under `--write` reads without `would`.
 
-Asked by the owner on 2026-09-02: simulate a write without breaking the repository's own documentation.
-
 ## Repairing the harness
 
 The probe reports a hook or an `AGENTS.md` block that differs from this binary, and never writes it ([jktfe2atw](git.md#jktfe2atw)). Only `silcrow install` writes the block and the hooks, and it obeys the effective mode like every writing verb.
@@ -58,4 +56,4 @@ A `silcrow` on the PATH is a release, older than the tree being changed, so in t
 
 - (a) The Silcrow repository is a workspace whose root `Cargo.toml` names the package `silcrow`.
 
-Asked by the owner on 2026-09-01 and 2026-09-20: in this repository Silcrow runs through `cargo run`, never an installed binary.
+An installed binary may be older than the tree it reads, so in this repository Silcrow runs through `cargo run`.
