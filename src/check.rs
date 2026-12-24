@@ -1682,7 +1682,7 @@ fn drift_messages(
     follow: crate::follow::FollowIndex,
     drifts: &[span::Drift],
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@ykw1f
+    // § z0xqn70bp.a@a0vj5
     let fallback = || {
         drifts
             .iter()
@@ -2007,10 +2007,93 @@ pub struct Writers {
     pub last: String,
 }
 
+/// The lines that may hold a pin and that each commit in the history of `HEAD` changed.
+struct PinHistory {
+    /// Newest first, as `git log` walks them.
+    commits: Vec<String>,
+    /// The commit, the file pair, `+1` or `-1`, and the line.
+    lines: Vec<(usize, usize, i64, Vec<u8>)>,
+}
+
+impl PinHistory {
+    /// `None` when git reads no history at `root`.
+    fn read(root: &Path) -> Result<Option<Self>> {
+        // A pin is found by its text alone, never by its path: a rename since that commit, which
+        // git may not detect, leaves the count of the pin's text unchanged. It is counted across
+        // the repository, so a commit that moved the project wrote no pin.
+        let args = [
+            "--no-literal-pathspecs",
+            "log",
+            "--format=%x00%H",
+            "HEAD",
+            "--",
+            ":/",
+        ];
+        let mut child = crate::git::patch_command(root, &args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        let mut lines = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));
+        let mut out = Self {
+            commits: Vec::new(),
+            lines: Vec::new(),
+        };
+        let (mut line, mut in_hunk, mut pair) = (Vec::new(), false, 0);
+        while std::io::BufRead::read_until(&mut lines, b'\n', &mut line)? > 0 {
+            let text = line.strip_suffix(b"\n").unwrap_or(&line);
+            if let Some(sha) = text.strip_prefix(b"\0") {
+                out.commits.push(String::from_utf8_lossy(sha).into_owned());
+                (in_hunk, pair) = (false, pair + 1);
+            } else if text.starts_with(b"diff ") {
+                (in_hunk, pair) = (false, pair + 1);
+            } else if text.starts_with(b"@@") {
+                in_hunk = true;
+            } else if let (true, Some(&sign @ (b'+' | b'-'))) = (in_hunk, text.first()) {
+                let pins = text
+                    .windows(2)
+                    .any(|two| two[0] == b'@' && two[1].is_ascii_alphanumeric());
+                if let (true, Some(at)) = (pins, out.commits.len().checked_sub(1)) {
+                    let step = if sign == b'+' { 1 } else { -1 };
+                    out.lines.push((at, pair, step, text[1..].to_vec()));
+                }
+            }
+            line.clear();
+        }
+        Ok(child.wait()?.success().then_some(out))
+    }
+
+    /// `read(root)`, once a run: `HEAD` stands still during one, and every project of a
+    /// monorepo reads the same history.
+    fn of(root: &Path) -> Result<std::sync::Arc<Option<Self>>> {
+        type Read = BTreeMap<PathBuf, std::sync::Arc<Option<PinHistory>>>;
+        static READ: std::sync::Mutex<Read> = std::sync::Mutex::new(BTreeMap::new());
+        let mut held = READ.lock().expect("pin history");
+        if let Some(found) = held.get(root) {
+            return Ok(found.clone());
+        }
+        let found = std::sync::Arc::new(Self::read(root)?);
+        held.insert(root.to_path_buf(), found.clone());
+        Ok(found)
+    }
+}
+
 /// The writers of each of `pins`, the text of a pin, `None` outside git or when no commit holds
 /// it. One walk of that history reads them all, its cost the length of the history whatever the
 /// count of pins.
 pub fn digest_writers(root: &Path, pins: &[Option<String>]) -> Result<Vec<Option<Writers>>> {
+    if pins.iter().flatten().next().is_none() {
+        return Ok(vec![None; pins.len()]);
+    }
+    writers_in(PinHistory::of(root)?.as_ref().as_ref(), pins)
+}
+
+fn writers_in(
+    history: Option<&PinHistory>,
+    pins: &[Option<String>],
+) -> Result<Vec<Option<Writers>>> {
+    let Some(PinHistory { commits, lines }) = history else {
+        return Ok(vec![None; pins.len()]);
+    };
     let wanted: Vec<&str> = pins
         .iter()
         .flatten()
@@ -2018,80 +2101,34 @@ pub fn digest_writers(root: &Path, pins: &[Option<String>]) -> Result<Vec<Option
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    if wanted.is_empty() {
-        return Ok(vec![None; pins.len()]);
-    }
-    // A pin is found by its text alone, never by its path: a rename since that commit, which git
-    // may not detect, leaves the count of the pin's text unchanged. It is counted across the
-    // repository, so a commit that moved the project wrote no pin. A qualified pin holds the text
-    // of the bare one, so the search reads overlapping matches.
+    // A qualified pin holds the text of the bare one, so the search reads overlapping matches.
     let finder = aho_corasick::AhoCorasick::new(&wanted)?;
-    let args = [
-        "--no-literal-pathspecs",
-        "log",
-        "--format=%x00%H",
-        "HEAD",
-        "--",
-        ":/",
-    ];
-    let mut child = crate::git::patch_command(root, &args)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let mut lines = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));
-    // Per pin, the commits, newest first as `git log` walks them, whose diff changed its text.
-    // `git log -S` lists a commit where a file pair changed the count of a pin's text, and such
-    // a commit wrote it when it holds more lines of that text than its parent: as many more as
-    // its diff adds lines of it beyond those it removes.
+    // Per pin, the commits, newest first, whose diff changed its text. `git log -S` lists a
+    // commit where a file pair changed the count of a pin's text, and such a commit wrote it when
+    // it holds more lines of that text than its parent: as many more as its diff adds lines of it
+    // beyond those it removes.
     let mut touched: Vec<Vec<(usize, bool, i64)>> = vec![Vec::new(); wanted.len()];
-    let mut commits: Vec<String> = Vec::new();
-    let mut pair: BTreeMap<usize, i64> = BTreeMap::new();
-    let mut commit: BTreeMap<usize, (bool, i64)> = BTreeMap::new();
-    let close_pair = |pair: &mut BTreeMap<usize, i64>,
-                      commit: &mut BTreeMap<usize, (bool, i64)>| {
-        for (needle, net) in std::mem::take(pair) {
-            commit.entry(needle).or_default().0 |= net != 0;
-        }
-    };
-    let mut close_commit = |commit: &mut BTreeMap<usize, (bool, i64)>, at: usize| {
-        for (needle, (changed, net)) in std::mem::take(commit) {
-            touched[needle].push((at, changed, net));
-        }
-    };
-    let (mut line, mut in_hunk) = (Vec::new(), false);
-    while std::io::BufRead::read_until(&mut lines, b'\n', &mut line)? > 0 {
-        let text = line.strip_suffix(b"\n").unwrap_or(&line);
-        if let Some(sha) = text.strip_prefix(b"\0") {
-            close_pair(&mut pair, &mut commit);
-            if let Some(at) = commits.len().checked_sub(1) {
-                close_commit(&mut commit, at);
-            }
-            commits.push(String::from_utf8_lossy(sha).into_owned());
-            in_hunk = false;
-        } else if text.starts_with(b"diff ") {
-            close_pair(&mut pair, &mut commit);
-            in_hunk = false;
-        } else if text.starts_with(b"@@") {
-            in_hunk = true;
-        } else if let (true, Some(&sign @ (b'+' | b'-'))) = (in_hunk, text.first()) {
-            let step = if sign == b'+' { 1 } else { -1 };
-            let mut seen = BTreeSet::new();
-            for hit in finder.find_overlapping_iter(&text[1..]) {
-                let needle = hit.pattern().as_usize();
-                *pair.entry(needle).or_default() += step;
-                if seen.insert(needle) {
-                    commit.entry(needle).or_default().1 += step;
+    for commit in lines.chunk_by(|a, b| a.0 == b.0) {
+        let mut nets: BTreeMap<usize, (bool, i64)> = BTreeMap::new();
+        for pair in commit.chunk_by(|a, b| a.1 == b.1) {
+            let mut counts: BTreeMap<usize, i64> = BTreeMap::new();
+            for (_, _, step, line) in pair {
+                let mut seen = BTreeSet::new();
+                for hit in finder.find_overlapping_iter(line) {
+                    let needle = hit.pattern().as_usize();
+                    *counts.entry(needle).or_default() += step;
+                    if seen.insert(needle) {
+                        nets.entry(needle).or_default().1 += step;
+                    }
                 }
             }
+            for (needle, net) in counts {
+                nets.entry(needle).or_default().0 |= net != 0;
+            }
         }
-        line.clear();
-    }
-    close_pair(&mut pair, &mut commit);
-    if let Some(at) = commits.len().checked_sub(1) {
-        close_commit(&mut commit, at);
-    }
-    if !child.wait()?.success() {
-        return Ok(vec![None; pins.len()]);
+        for (needle, (changed, net)) in nets {
+            touched[needle].push((commit[0].0, changed, net));
+        }
     }
     let writer: Vec<Option<Writers>> = touched
         .iter()
@@ -6040,7 +6077,8 @@ const X: u8 = 1;
         assert_eq!(walked, per_pin);
         // A repository's file size limit can suppress patches even for plain source.
         git(&["config", "core.bigFileThreshold", "1"]);
-        assert_eq!(digest_writers(root, &pins).unwrap(), per_pin);
+        let again_read = PinHistory::read(root).unwrap();
+        assert_eq!(writers_in(again_read.as_ref(), &pins).unwrap(), per_pin);
         let from = |first: &String, last: &String| {
             Some(Writers {
                 first: first.clone(),

@@ -1395,7 +1395,14 @@ fn held_since_written(
     project: &ProjectRef,
     claims: BTreeSet<crate::span::Claim>,
 ) -> Result<BTreeSet<crate::span::Claim>> {
-    // § jed5hb8sa.e@jk0fh
+    // `fix --remint --all` reads each project dry before it writes any, then asks the same again.
+    type Answers = BTreeMap<(PathBuf, BTreeSet<crate::span::Claim>), BTreeSet<crate::span::Claim>>;
+    static READ: std::sync::Mutex<Answers> = std::sync::Mutex::new(BTreeMap::new());
+    let asked = (project.dir.clone(), claims.clone());
+    if let Some(held) = READ.lock().expect("held claims").get(&asked) {
+        return Ok(held.clone());
+    }
+    // § jed5hb8sa.e@k0gye
     // No reader of the recorded scheme is kept, and `HEAD` may not have passed `check` under it: a
     // commit with `--no-verify`, a cherry-pick or `git am` runs no hook. A later commit may write
     // the digest again over other code: a revert of an `accept`, or a copy of the marker.
@@ -1436,6 +1443,9 @@ fn held_since_written(
         let same = |claim: &crate::span::Claim| then.contains(&(claim.1.clone(), claim.2.clone()));
         held.extend(claims.into_iter().filter(same));
     }
+    READ.lock()
+        .expect("held claims")
+        .insert(asked, held.clone());
     Ok(held)
 }
 
