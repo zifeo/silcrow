@@ -78,7 +78,7 @@ A marker is a claim, by a person or an agent, of where a decision lives, and rev
 
 - (e) Of the lines that left a pin's read, those a pinned span nested in its span now holds are named once per nested pin, by its address and their count.
 
-`fix` re-pins with no reading a pin that only the pinned spans nested in it moved, [t01d8tt8q](model/markers.md#t01d8tt8q), so the review says which nested pin cut what out of it, where a reader sees the read it lost. Asked by the owner on 2026-12-08.
+`fix` re-pins with no reading a pin that only the pinned spans nested in it moved, [t01d8tt8q](model/markers.md#t01d8tt8q), so the review says which nested pin cut what out of it, where a reader sees the read it lost.
 
 ## Under no law
 

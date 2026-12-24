@@ -12,4 +12,4 @@
 
 - (d) A drifted `AGENTS.md` block is no error of the graph they read and stops neither, which report it only as [jktfe2atw.c](../git.md#jktfe2atw) states.
 
-Asked by the owner on 2026-11-30, from a host monorepo's report. Asked by the owner on 2026-12-04. Decided by the owner on 2026-12-06: the commands read no skill file an older release wrote, so (a) gave way to (d).
+The commands read no skill file an older release wrote, so (a) gave way to (d).

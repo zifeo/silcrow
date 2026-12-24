@@ -6,7 +6,7 @@ const TOPICS: &[&str] = &[
 ];
 
 pub fn print(topic: Option<&str>) -> Result<()> {
-    // § xyd17m6cv@mhzqm
+    // § xyd17m6cv@tjbwr
     let text = match topic {
         None => index(),
         Some("explore") => topic_explore(),
@@ -526,8 +526,8 @@ fn topic_code() -> String {
                     "Run `{} --path <file>` for each file you will edit, and read the laws and drafts it prints.",
                     cmd("list")
                 ),
-                // § zz2kta2ax.d@9kke4
-                format!("{CHANGE_PROMISE} Before you write a law or a clause whose text is new or changed, quote the words of the person that decided it. When no words did, ask the person."),
+                // § zz2kta2ax.d@tpsxj
+                format!("{CHANGE_PROMISE} Before you write a law or a clause whose text is new or changed, quote to the person, in the session, their words that decided it. When no words did, ask the person."),
                 // § end zz2kta2ax.d
                 "Write the code and a marker on the code that carries each law or clause it implements.".to_string(),
                 format!(
@@ -592,36 +592,39 @@ fn topic_author() -> String {
             // § end wqhsnrn8a.h
             "- Reasons, analogies, benchmarks, measurements, probabilities, statuses, versions, counts, dates, and every rejected design with the reason it lost are prose beside the law: a reason dressed as a letter looks binding, and the next writer amends it instead of the law. An enforced quantity is written as the bound an implementer can meet, not the measurement that justified it. A law that the mere passage of work would retire is malformed. A conformance note names the hand path, owes the markers of its letter, and is struck when the tree conforms. An example, a command transcript, or a diagram that only illustrates is labelled as context and carries no letter.\n\
              - A letter no implementer can mark in code is a defect: `{check}` fails on it as a missing code marker.\n\
-             - Open a note with its context and its problem before its first `§`. Put each law next to the prose that argues for it, with its source: a design note, the as-built, a test or the code, named by its symbol, never by a line number. A sentence written to justify the law is no source.\n\
-             - Name a note by its topic, `refunds.md`, never with an ordinal prefix such as `01-`. The reading order comes from the links of the note that states the product's promises, and the notes follow the product's topics, never the order they were written in or the order of a reference document.\n\
+             - Open a note with its context and its problem before its first `§`. Put each law next to the prose that argues for it, with its source: a design note, the as-built, a test or the code, named by its symbol, never by a line number. A sentence written to justify the law is no source.\n",
+            // § hr2j2031z.k@0n59s
+            "- Justify a law by what it protects or what it costs, in words any reader of the repository may read. Who asked for it, the day they did and the words of the session stay in the session: \"asked by the owner on Monday\" gives a reader nothing to weigh, and a name, a customer, a private path or a quoted message leaks into a public tree. Keep a date only where it situates a measure or an event the reason rests on.\n",
+            // § end hr2j2031z.k
+            "- Name a note by its topic, `refunds.md`, never with an ordinal prefix such as `01-`. The reading order comes from the links of the note that states the product's promises, and the notes follow the product's topics, never the order they were written in or the order of a reference document.\n\
              - Keep a note under the `note-words` limit of the `AGENTS.md` block, 3000 words when it omits it: `{check}` fails a longer one, or warns on it where the block writes the limit `warn:<n>`. Split it by sub-topic into notes under a directory of the same name, `refunds/`, and link them from where the reader needs them.\n\
              - A rule about how to write or name a law that no lint can decide is guidance, not a law. It lives in this text. It becomes a law, with its code marker, when a lint can refuse its violation.\n",
-            // § jnxf0eakp@fwyqv
+            // § jnxf0eakp@q54vf
             "- Two active laws that contradict are a defect. ",
-            // § jnxf0eakp.a@3pzej
+            // § jnxf0eakp.a@cnm59
             "Neither wins by being later, more specific, or citing the other. ",
             // § end jnxf0eakp.a
             "Strike one and declare the successor under a new id. ",
-            // § jnxf0eakp.c@281jb
+            // § jnxf0eakp.c@bn9k6
             "A condition that narrows a law is a clause of that law.\n",
             // § end jnxf0eakp.c
             // § end jnxf0eakp
             "- A change that adds a member to an enumeration a law declares exhaustive, or a state or a step to an object of a model law, adds its row in the same change.\n\
              - Reference a law with a link, never a bare id: `[<id>](<path>#<id>)`, and `[<id>.<letter>](<path>#<id>)` for a clause. A law of another project qualifies the link text with its project path: `[<projectpath>:<id>](<path>#<id>)`.\n",
-            // § v8b14v6pn.a@qx7z4
+            // § v8b14v6pn.a@0rrqs
             "- In a monorepo every directory whose `AGENTS.md` carries the block is a project, with its own notes and policy. To take another project's law as a duty of this one, write a paragraph that is only `**§ <projectpath>:<id>**`, or `**§ <projectpath>:<id>.<letter>**` for one letter. It declares nothing, and its clauses then owe qualified markers here.\n",
             // § end v8b14v6pn.a
-            // § eh0rt4jyr@5d6fk
+            // § eh0rt4jyr@xg2vm
             "- Do not stop to mint an id. A new law carries `§ +<name>`: lowercase letters, digits and hyphens, unique within the change, spelled the same in every marker and cite. `{fix}` mints the real id, names the next clause letter, and rewrites cites. Never invent a nine-character id. Never rewrite an existing id, letter, or cite path by hand.\n",
             // § end eh0rt4jyr
-            // § q3ckz9sm8.e@89gv3
+            // § q3ckz9sm8.e@54k54
             "- A law the project's public documentation promises its readers is a public promise: open its head `**§! +<name> ...**`. It owes a documentation marker in a file the `docs` list matches, besides its code, and `{check}` fails it while `docs` is empty. Every other law is a plain `§` and owes code alone. A draft public promise opens `§!?`, the `?` last. Like the `?`, the `!` is never hashed.\n",
             // § end q3ckz9sm8.e
-            // § xyd17m6cv.i@ypx10
+            // § xyd17m6cv.i@d31qs
             "- Write a spec before its code as a draft, on any branch: `**§? +<name> The binding sentence.**` for a law, `- (+)? ...` for a clause. A draft owes no marker, its `?` is never hashed, and `{check}` lists it as not implemented. Then write its code and its marker and run `{fix}`, which drops the `?`. Never add a `?` to a published law or clause to silence a missing marker. A comparing check names every `?` added and every new draft for the person who merges, and fails on every draft the tree holds where the block writes `drafts=\"error\"`: there, implement or strike each before the merge.\n",
             // § end xyd17m6cv.i
             "- Freeze a law. A change of sense strikes it in place (`~~...~~`) and declares the successor, with a link to it in the prose beside the struck law. A strike the default branch holds is final: a reversal is a successor law, reworded. A change of form is `{accept}`. Never delete a published line by hand.\n",
-            // § a74wk4ecd@540qz
+            // § a74wk4ecd@gc0p2
             "- Retire a law. Strike it in place and run `{accept} <id>`: its markers and explicit ends go in every project, the pins around them are re-pinned, and the struck text stays. A struck law or clause is the record of how the product changed, like a repealed article, so it stays where it was declared, on a branch and after the merge. A struck clause the default branch held keeps its letter, which is never given again.\n",
             // § end a74wk4ecd
             "- Notes are readable markdown. No HTML comments in decision notes.\n\
@@ -636,7 +639,7 @@ fn topic_author() -> String {
         list = cmd("list"),
         cite = cmd("agent cite"),
         workflow = workflow(
-            // § one xyd17m6cv.r@ds3xs
+            // § one xyd17m6cv.r@t8ge0
                 "  decision[\"A decision from the discussion\"] --> kind{\"What changes?\"}\n  kind -->|a new law| law[\"§ +name\"]\n  kind -->|a new clause| clause[\"(+)\"]\n  kind -->|a change of sense| strike[\"A strike and a successor\"]\n  law --> run[\"fix, then check\"]\n  clause --> run\n  strike --> run\n  run -->|a finding| answer[\"Answer it as the check topic says\"] --> run\n  run -->|0 errors| list[\"Read list for the laws you wrote\"]\n  list --> review[\"Review your change\"]\n  review -->|a confirmed finding| repair[\"Fix it, then review what the fix touched\"] --> run\n  review -->|none| done([\"Done\"])\n",
             &[
                 "Write each decision in its note beside its source: a new law as `§ +<name>`, a new clause as `(+)`, a change of sense as a strike and a successor.".to_string(),
@@ -662,7 +665,7 @@ fn topic_author() -> String {
 }
 
 fn topic_spec() -> String {
-    // § xyd17m6cv.o@bxcd7
+    // § xyd17m6cv.o@ge3s7
     format!(
         concat!(
             "# Facet: Spec\n\
@@ -670,14 +673,14 @@ fn topic_spec() -> String {
              {workflow}\
              Use when a person and you research a topic or write a large spec together over several rounds, before any code.\n\
              \n\
-             - Every hypothesis and every decided promise is a draft, `**§? +<name> ...**` or `- (+)? ...`, never an active law: a draft owes no marker, and `{check}` lists it as not implemented. Write it in its note next to the source it rests on, a link, a document, a measurement or the person's words in the session, as `{author}` says.\n\
-             - Only the person decides. Say in the prose beside a draft whether it is a hypothesis or a decision, and once the person decides it, name their decision there, so the check below finds it.\n\
+             - Every hypothesis and every decided promise is a draft, `**§? +<name> ...**` or `- (+)? ...`, never an active law: a draft owes no marker, and `{check}` lists it as not implemented. Write it in its note next to the source it rests on, a link, a document, a measurement or what the person settled, put as a reason, as `{author}` says.\n\
+             - Only the person decides. Say in the prose beside a draft whether it is a hypothesis or a decision, and once the person decides it, write the reason they gave there, so the check below finds it.\n\
              - Keep the drafts current as the discussion moves: a draft the person changed or dropped changes as `{author}` says.\n",
-            // § xyd17m6cv.p@yk8t5
-            "- When the person says the discussion is settled, spawn a fresh subagent that gets the notes and the repository, never your summary. It checks each draft against the active laws and the other drafts, finds no contradiction, finds the decision of the person it rests on, and applies the checks `{review}` gives a new law or clause: singular, verifiable, unambiguous, no vague word, and no better as a table of row clauses. Without a subagent tool, run it in a fresh session.\n\
+            // § xyd17m6cv.p@7maa8
+            "- When the person says the discussion is settled, spawn a fresh subagent that gets the notes and the repository, never your summary. It checks each draft against the active laws and the other drafts, finds no contradiction, finds it marked decided with its reason, and applies the checks `{review}` gives a new law or clause: singular, verifiable, unambiguous, no vague word, and no better as a table of row clauses. Without a subagent tool, run it in a fresh session.\n\
              - Bring each finding to the person, settle it in the drafts, and check again what the answer changed.\n",
             // § end xyd17m6cv.p
-            // § xyd17m6cv.q@qp3ft
+            // § xyd17m6cv.q@ywrpk
             "- Then implement each draft as `{code}` says: its code, its marker, then `{fix}`, which drops the `?`. Review the change as `{review}` says, fix what it confirms, and review again what the fix touched.\n",
             // § end xyd17m6cv.q
         ),
@@ -687,7 +690,7 @@ fn topic_spec() -> String {
         code = cmd("agent code"),
         review = cmd("agent review"),
         workflow = workflow(
-            // § one xyd17m6cv.r@xp9b5
+            // § one xyd17m6cv.r@gbge9
                 "  talk[\"Discuss, research with sources, and write each hypothesis and decision as a draft beside its source\"] --> run[\"fix and check\"]\n  run -->|a finding| repair[\"Repair it\"] --> run\n  run -->|another round| talk\n  run -->|the person says it is settled| fresh[\"A fresh subagent checks every draft\"]\n  fresh -->|a finding| person[\"Bring it to the person and settle it in the drafts\"] --> run\n  fresh -->|none| code[\"Implement as the code topic says\"]\n  code --> review[\"Review as the review topic says\"]\n  review -->|a confirmed finding| code\n  review -->|none| done([\"Done\"])\n",
             &[
                 "Discuss the topic with the person, research it with sources, and write each hypothesis and each decision they make as a draft, `§?` or `(+)?`, beside its source.".to_string(),
@@ -913,7 +916,7 @@ fn topic_review() -> String {
              {workflow}\
              Use when the session reviews a change that another agent or a person made, or its own change once `check` passes, before it is accepted or merged. The main agent spawns every finder and verifier as a fresh agent and runs each stage itself: a finder never spawns a verifier. Without a subagent tool, run each in a fresh session.\n\
              \n",
-            // § pdjjwdpt2.a@y03je
+            // § pdjjwdpt2.a@arwcy
             "## Find\n\
              \n\
              Run `{diff} --md`, with `<ref>` for the point the change started from. The packet holds one entry per law the change touched, riskiest first, then the changes under no law. The law is the unit, never the file.\n\
@@ -937,7 +940,10 @@ fn topic_review() -> String {
             // § hr2j2031z.j@7a5yx
             "- Every law or clause whose text is new or changed rests on a decision a person made, quoted from the request. One no person decided is a finding, answered by keeping the law and asking the person.\n",
             // § end hr2j2031z.j
-            // § xyd17m6cv.i@11bcw
+            // § hr2j2031z.k@0gzjv
+            "- The prose beside a law gives its reason. Who asked, when, a name, a private path or the words of a session is a finding, answered by the reason in its place.\n",
+            // § end hr2j2031z.k
+            // § xyd17m6cv.i@mze4h
             "- Made a draft: the law or clause is meant to wait for code again, and nothing still relies on the code its markers covered. A draft that is new owes no place yet, and one that is no longer a draft has a marker on the code that carries it.\n",
             // § end xyd17m6cv.i
             "\n\
@@ -945,7 +951,7 @@ fn topic_review() -> String {
              \n\
              Check that a `§ one` marker on a binding carries the decision, and not only a value that the decision uses further down.\n\
              \n",
-            // § pdjjwdpt2.e@0yyfx
+            // § pdjjwdpt2.e@7ez9m
             "Under each new or moved pin the packet lists what judging its place needs: the code that left or entered its read, the lines after its span that use what it binds or writes, the calls of its function in its file when its span reaches the function's result, and the calls it follows to no body. The pins that moved only through markers, ends and marks share one Placement item, and one more finder takes it. A listed line that decides the clause is an important finding, answered by a wider span, a follow mark or a marker of its own. The four places a marker most often misses:\n\
              \n\
              - A `§ one` on a binding whose use decides: `let roots = ...` pinned while the next line, `release_signed(install, &roots)`, is the check.\n\
@@ -961,13 +967,13 @@ fn topic_review() -> String {
              A finding quotes the clause it breaks and cites the `path:line` that breaks it, with why. One without both is dropped. Holds is a full answer, and the right one when nothing breaks the text. Style, naming and taste are not findings.\n\
              \n",
             // § end pdjjwdpt2.a
-            // § pdjjwdpt2.b@y5jbd
+            // § pdjjwdpt2.b@wwazr
             "## Verify\n\
              \n\
              Spawn one fresh verifier per finding. It gets the law text and the cited code, never the finder's reasoning, and confirms with the line it read, or refutes. Keep only a confirmed finding whose `path:line` and quote resolve.\n\
              \n",
             // § end pdjjwdpt2.b
-            // § pdjjwdpt2.c@5txkp
+            // § pdjjwdpt2.c@hpbv7
             "## Report\n\
              \n\
              Report each law as holds, or does not hold with its confirmed findings, ranked by severity:\n\
@@ -979,7 +985,7 @@ fn topic_review() -> String {
              Name laws as `{cite}` says.\n\
              \n",
             // § end pdjjwdpt2.c
-            // § pdjjwdpt2.d@v7pn6
+            // § pdjjwdpt2.d@78rjq
             "## Stop\n\
              \n\
              After the author fixes, review again only the laws the fix touched and the open findings. A new finding counts only when the fix caused it, and a refuted one is raised again only with new evidence. Stop when a round confirms nothing new, or after three rounds, and hand what is still open to a person.\n\
@@ -991,7 +997,7 @@ fn topic_review() -> String {
         check = cmd("check"),
         cite = cmd("agent cite"),
         workflow = workflow(
-            // § one xyd17m6cv.r@w268d
+            // § one xyd17m6cv.r@rd57y
                 "  diff[\"diff --md from the point the change started\"] --> finders[\"A fresh finder per law entry, and one for the changes under no law\"]\n  finders --> verifiers[\"A fresh verifier per finding\"]\n  verifiers --> report[\"Each law: holds, or its confirmed findings by severity\"]\n  report -->|a new finding| author[\"The author fixes\"]\n  author -->|review again only what the fix touched and the open findings| finders\n  report -->|no new finding, or three rounds| done([\"Done: what stays open goes to a person\"])\n",
             &[
                 format!(
@@ -1178,9 +1184,11 @@ mod tests {
         assert!(review.contains("a rewording that keeps what the text permits is no answer"));
         assert!(review.contains("rests on a decision a person made, quoted from the request"));
         assert!(review.contains("answered by keeping the law and asking the person"));
+        assert!(review.contains("The prose beside a law gives its reason."));
+        assert!(topic_author().contains("Justify a law by what it protects or what it costs"));
         let code = topic_code();
         let step = code
-            .find("quote the words of the person that decided it")
+            .find("quote to the person, in the session, their words that decided it")
             .expect("the code workflow asks for the person's words");
         assert!(step < code.find("## Success").unwrap());
         assert!(code.contains("When no words did, ask the person."));

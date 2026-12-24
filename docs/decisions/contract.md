@@ -66,7 +66,7 @@ A span that only calls a boundary of its own law guards that law through the bou
 
 A Kubernetes manifest carries its law above `apiVersion`, and the marker there read that one key, while 0.1 read the document to its end.
 
-Asked by the owner on 2026-12-06: tested grammars for Lua, protobuf and WIT, for Substantial's CI gate. A Lua chunk reads as a Python module body: no construct, so a marker there spans a function below it or runs to its `§ end`. A protobuf or WIT file carries its law above `syntax` or `package`, as a manifest does above `apiVersion`, so the file is a construct, and an item below it is spanned as a module-level function is.
+A Lua chunk reads as a Python module body: no construct, so a marker there spans a function below it or runs to its `§ end`. A protobuf or WIT file carries its law above `syntax` or `package`, as a manifest does above `apiVersion`, so the file is a construct, and an item below it is spanned as a module-level function is.
 
 The most frequent misplacement an adoption sweep found was a `§ one` on a binding whose value the code below uses: the pin guards the name and not the decision. A name read again below is no sign of that, since a binding that holds the decision is read further down as well, so the review protocol asks the reviewer to judge each such marker.
 
@@ -140,11 +140,11 @@ One version for the whole scheme made a new grammar, or a fix to the rules of on
 
 - (n) In Rust, Python, JavaScript and TypeScript, of the import and `use` lines of the span's file, the import of each name that spells a name of the span or a segment of its qualifier, as its tokens: a line that imports several names is one import per name.
 
-Asked by the owner on 2026-12-06: tested grammars for Lua, protobuf and WIT, whose imports a pin reads as no unit, as the [limits](limits.md) state, so [kv22y3ap6.h](#kv22y3ap6) gave way to [kv22y3ap6.n](#kv22y3ap6), which names the languages whose import lines a pin reads.
+A pin reads the imports of Lua, protobuf and WIT as no unit, as the [limits](limits.md) state, so [kv22y3ap6.h](#kv22y3ap6) gave way to [kv22y3ap6.n](#kv22y3ap6), which names the languages whose import lines a pin reads.
 
-Asked by the owner on 2026-12-04: a pin hashes the address of its law relative to its own project, so moving or nesting a project drifts no pin, and the hashing scheme moves for it.
+A pin hashes the address of its law relative to its own project, so moving or nesting a project drifts no pin, and the hashing scheme moves for it.
 
-Asked by the owner on 2026-12-05: moving or nesting a project drifts no pin it holds on its own laws, while a pin another project holds on them drifts once, since its address text names that project's path, and `accept` re-pins it. The hashing scheme stays.
+Moving or nesting a project drifts no pin it holds on its own laws, while a pin another project holds on them drifts once, since its address text names that project's path, and `accept` re-pins it. The hashing scheme stays.
 
 Go reads a `define` as a template of its own, which Helm renders where it is included, so the YAML and the variables around it in its file are none of its context.
 

@@ -20,9 +20,7 @@ A harness that drifts from the binary gives an agent stale instructions, or a ho
 
 - (f) `check` reads the git hooks of a workspace whose git root is a project, since a git root that holds none keeps hooks for code Silcrow does not own.
 
-Asked by the owner on 2026-09-02 and 2026-09-20: commands check silently that the workspace and its skill are current.
-
-Decided by the owner on 2026-12-06, since few projects installed a release that wrote a skill file: [xhnqr18y4](#xhnqr18y4) gave way to [jktfe2atw](#jktfe2atw).
+Few projects installed a release that wrote a skill file, so [xhnqr18y4](#xhnqr18y4) gave way to [jktfe2atw](#jktfe2atw).
 
 **§ <a id="jktfe2atw">jktfe2atw</a> The commands that read a tree compare the `AGENTS.md` block with what this binary writes, and `check` and `install` compare the git hooks too, while only `install` writes the block and the hooks and only `eject` deletes them.**
 
@@ -76,7 +74,7 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 
 - (f) Every hook event acts on every project of the workspace that is not external, as `--all` does.
 
-Asked by the owner on 2026-09-02 and 2026-09-06: hooks as thin technical commands, one per git event. Its (f) follows from P6 in the [theory](theory.md): a hook checks the whole change, whichever projects it touches.
+Hooks are thin technical commands, one per git event. Clause (f) follows from P6 in the [theory](theory.md): a hook checks the whole change, whichever projects it touches.
 
 A repository whose hooks a manager runs, through `core.hooksPath` or its own configuration, had Silcrow's scripts written beside the manager's, where git never ran them or where they replaced what the manager wrote. The manager owns the hooks there, and the person adds Silcrow's line to it.
 
@@ -168,7 +166,7 @@ A binary of another scheme reads every pin of the parts it bumped as drifted at 
 
 - (f) The steps name each part of the scheme that moved, with its version in the history and in this binary.
 
-Asked by the owner on 2026-12-05: an older binary never moves a project back. A block a newer release wrote asks for `silcrow upgrade`, and the remint that would rewrite its scheme downward is refused.
+An older binary never moves a project back. A block a newer release wrote asks for `silcrow upgrade`, and the remint that would rewrite its scheme downward is refused.
 
 **§ <a id="a4wspz4b2">a4wspz4b2</a> When the hashing scheme the block of a project records is older than this binary's in some part and newer in none, `check` prints once, before its findings, the steps that move the project to this binary's scheme.**
 

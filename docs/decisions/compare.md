@@ -64,7 +64,7 @@ A pin pairs with its published self inside its file and its named construct. In 
 
 A draft lets a person write a spec before its code on a branch, and a comparing check names each new one for the person who merges. A project may also hold its default branch to promises its code keeps, so its block can make each draft the tree holds an error of the comparing check, the gate a merge request meets. A local check still lists drafts apart, so a branch can hold a spec before its code. A hook checks the commit it would record as `check --all` with no comparison point does ([d0ta3jafx.g](model/context.md#d0ta3jafx)), and names no merge target, so it lists drafts apart too, and the comparing check in CI is the gate.
 
-Asked by the owner on 2026-12-07: a project can refuse drafts at the merge, as Substantial's CI does with a script reading `check --json`.
+A project whose merge ships its laws wants none of them undecided there, and `drafts` spares it a script that reads `check --json`.
 
 **§ <a id="k4b5m9ywj">k4b5m9ywj</a> The `drafts` attribute of the `AGENTS.md` block sets whether a comparing `check` admits the drafts of its project or fails while the tree holds one.**
 

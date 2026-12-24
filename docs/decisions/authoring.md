@@ -42,6 +42,10 @@ A law is read more often by the person who approves it than by the one who write
 
 - (j) `silcrow agent review` asks of each law or clause whose text is new or changed whether it rests on a decision a person made, quoted from the request, and answers one no person decided by keeping the law and asking the person, as [zz2kta2ax.c](harness.md#zz2kta2ax) sends a promise no person decided out of the tree.
 
+- (k) `silcrow agent author` has a note justify each law by what it protects or costs, in words any reader of the repository may read, and `silcrow agent review` has its reason take the place of who asked, when, a name or the words of a session.
+
+A reader weighs a reason and cannot weigh an authority: "asked on Monday" says neither what breaks without the law nor when it may change. The request lives in the session, the author and the day in git, and a note copies both into a tree that may be public, along with the names, the customers and the paths a conversation holds.
+
 ## How long a note runs
 
 A note is read whole, by the person who reviews it and by the agent that loads it before it writes code, and a long one is skimmed: its reader must hold the problem while reaching the laws, and past about a quarter of an hour of reading that hold slips. A note grows by one law at a time, and no single change looks like the one that made it too long, so `check` holds every note to a limit its project sets, and the fix it names keeps the topic whole: a note per sub-topic, in a directory named as the note was. The limit fails a note unless the block sets it as a warning, which a project that imports longer records it does not want to split yet does. Struck text is the record of how the product changed, and a reader skips it, so the limit counts active text alone and a strike never pushes a note toward a split.
@@ -72,11 +76,11 @@ A writer needs a name for a new law before the CLI has minted one, and an agent 
 
 - (e) `check` fails a provisional name and a clause written `(+)`, a `- (+)` item or a `(+)` row of a table that letters its rows, so neither reaches the default branch.
 
-Asked by the owner on 2026-09-02: a new law takes a name unique in its change until the graph first resolves it, approved as `+<name>` on 2026-11-16.
+A draft or a new law needs a name its marker can cite before the binary mints its id, and one unique in its change lets the graph resolve it once.
 
 **§ <a id="eh0rt4jyr">eh0rt4jyr</a> The writer never picks a law id, a clause letter or a cite path, and never rewrites one by hand: the CLI writes them.**
 
-Asked by the owner on 2026-09-20: the binary, never an agent, writes an id, and corrects one every time.
+An agent that picks an id repeats one or writes one of the wrong shape, so the binary writes every id and corrects one every time.
 
 ## Where a law lives
 

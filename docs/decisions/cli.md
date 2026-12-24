@@ -22,8 +22,6 @@ A person who can name every verb can predict what a command does before running 
 
 - (c) `silcrow` with no verb prints the help that `silcrow help` prints, and reads no tree.
 
-Asked by the owner verb by verb from 2026-09-06; the closed set approved on 2026-12-03.
-
 Every verb acts on the project around its working directory. A script or an agent that drives several projects of a monorepo would change directory before each call, and an agent's shell may not keep a `cd` between two calls. `git -C` already answers this, and a person who knows git predicts what the same option does here.
 
 **§ <a id="xn501ngys">xn501ngys</a> `silcrow -C <dir> <verb>` runs the verb as if it started in `<dir>`, as `git -C` does.**
@@ -34,7 +32,7 @@ Every verb acts on the project around its working directory. A script or an agen
 
 - (c) If the run starts outside a git repository, then a `<dir>` written `:/<path>` fails before any tree is read and asks for a `<dir>` spelled from the working directory.
 
-Asked by the owner on 2026-11-30, and on 2026-12-06 for `:/`, since an agent copies a printed command verbatim from any directory. Outside git each directory is its own root, so `:/` fails there rather than guess.
+An agent copies a printed command verbatim from any directory, which `:/` serves. Outside git each directory is its own root, so `:/` fails there rather than guess.
 
 ## Fix
 
@@ -82,7 +80,7 @@ An agent acts on what a message says. A message that claims more than the tree s
 
 A merge brought digests of scheme 25 into a branch whose history recorded 24, and an agent resolved their conflicts by taking the other side. `check` blamed every drift on the scheme and `fix --remint` found nothing to remint, leaving no next step. A remint that then said the code of every pin it left had moved sent the reader after edits that were not there: the last commit to change a file a pin reads may change nothing the pin reads, or be a merge, which writes no digest.
 
-A command names an address of another project qualified with that project's path, which reads alike from every directory of the workspace, so a directory below a project prints what the project prints and each command runs there. A command that takes no address, as `install` or `fix --remint`, names its project with a `-C` from the root of the repository, and outside git by its absolute path, so it runs as printed from every directory. Decided by the owner on 2026-12-06, since an agent copies a printed command verbatim.
+A command names an address of another project qualified with that project's path, which reads alike from every directory of the workspace, so a directory below a project prints what the project prints and each command runs there. A command that takes no address, as `install` or `fix --remint`, names its project with a `-C` from the root of the repository, and outside git by its absolute path, so it runs as printed from every directory. An agent copies a printed command verbatim.
 
 - (h) A command a message names that takes no address, or an address of a third project, reaches a project the run does not stand in through a `-C` written `:/<path>`, `<path>` that project's path from the git root, and outside git through its absolute path.
 
@@ -93,8 +91,6 @@ A command names an address of another project qualified with that project's path
 Each report has one structure, printed as text for a person and as JSON for a program. A pipe is no sign that a program reads it: an agent reads a command's text through a pipe, and CI and the hooks pipe the text a person reads. So every report reads the same wherever it goes, and JSON waits for its flag.
 
 **§ <a id="v0nc7pmm7">v0nc7pmm7</a><a id="qv1t5fv0e"></a> `list`, `stats`, `diff` and `check` print their report as text wherever stdout goes, and as JSON under `--json`.**
-
-Asked by the owner on 2026-11-30 for `check`; extended as approved on 2026-12-03.
 
 ## List
 
@@ -117,8 +113,6 @@ An agent about to edit code needs the rules that edit can break, and a whole dec
 - (d) It also prints the drafts of each note that declares a law it prints.
 
 - (e) Each marker printed names every target it reads, as `path` or `path:line` from the project root, in its JSON and, when the call names several targets, in its text.
-
-Proposed by an agent, approved by the owner on 2026-11-20.
 
 ## Stats
 

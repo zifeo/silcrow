@@ -1063,18 +1063,38 @@ fn tree_entries(tree: &Object) -> Result<Vec<(String, std::ffi::OsString, String
 /// Every blob of the tree `rev` commits, written raw under `dest`: no attribute applies, so a
 /// file marked `export-ignore` is there as `HEAD` holds it. A submodule is skipped.
 pub fn write_tree(root: &Path, rev: &str, dest: &Path) -> Result<()> {
+    write_blobs(root, rev, dest, &|_| true)
+}
+
+/// What the project at `project`, relative to `root`, reads of the tree `rev` commits, written as
+/// `write_tree` does: its own files, and the Markdown of the others, which holds every block and
+/// every note.
+pub fn write_project_tree(root: &Path, rev: &str, project: &Path, dest: &Path) -> Result<()> {
+    write_blobs(root, rev, dest, &|rel| {
+        rel.starts_with(project) || rel.extension().is_some_and(|ext| ext == "md")
+    })
+}
+
+fn write_blobs(root: &Path, rev: &str, dest: &Path, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
     objects(root, |git| {
         let Some(tree) = git.read(&format!("{rev}^{{tree}}"))? else {
             bail!("`{rev}` names no tree");
         };
-        write_object(git, tree, dest)
+        write_object(git, tree, dest, Path::new(""), keep)
     })
 }
 
-fn write_object(git: &mut Batch, tree: Object, dest: &Path) -> Result<()> {
+fn write_object(
+    git: &mut Batch,
+    tree: Object,
+    dest: &Path,
+    at: &Path,
+    keep: &dyn Fn(&Path) -> bool,
+) -> Result<()> {
     std::fs::create_dir_all(dest)?;
     for (mode, name, id) in tree_entries(&tree)? {
-        if mode == "160000" {
+        let rel = at.join(&name);
+        if mode == "160000" || (mode != "40000" && !keep(&rel)) {
             continue;
         }
         let Some(object) = git.read(&id)? else {
@@ -1082,7 +1102,7 @@ fn write_object(git: &mut Batch, tree: Object, dest: &Path) -> Result<()> {
         };
         let path = dest.join(&name);
         match (mode.as_str(), object.kind.as_str()) {
-            (_, "tree") => write_object(git, object, &path)?,
+            (_, "tree") => write_object(git, object, &path, &rel, keep)?,
             #[cfg(unix)]
             ("120000", "blob") => {
                 std::os::unix::fs::symlink(std::str::from_utf8(&object.body)?, &path)?
@@ -1361,6 +1381,10 @@ mod tests {
             "the blob, byte for byte"
         );
         assert!(crate::side::is_file(head.path().join("AGENTS.md")));
+        let other = tempfile::tempdir().unwrap();
+        write_project_tree(dir.path(), "HEAD", Path::new("libs/a"), other.path()).unwrap();
+        assert!(crate::side::is_file(other.path().join("AGENTS.md")));
+        assert!(!crate::side::exists(other.path().join("src/x.rs")));
     }
 
     /// f46qcnawn.g: a revision's blocks are keyed by the `AGENTS.md` blobs it holds, so a commit

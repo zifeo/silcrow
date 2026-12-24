@@ -12,7 +12,7 @@ use crate::workspace::Workspace;
 
 /// Hooks belong to the workspace: each event runs on every project that is not external.
 pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
-    // § anabq1wt3.b@n9dsg
+    // § anabq1wt3.b@7a97a
     match event {
         "pre-commit" => pre_commit(ws),
         "post-merge" => post_merge(ws, args),
@@ -683,7 +683,7 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@kpyzt
+    // § rwvvdms6f@p7t2h
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
