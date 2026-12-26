@@ -33,8 +33,40 @@ pub fn read_only_run() {
     READ_ONLY.store(true, Ordering::Relaxed);
 }
 
-/// Drops every listing and walk read so far, as a write to the tree may create or delete a file.
+type Answers = Mutex<HashMap<(PathBuf, String), Option<String>>>;
+
+fn answers() -> &'static Answers {
+    static CACHE: OnceLock<Answers> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// What git answers to `question` about `root`, `None` for its failure, asked once between two
+/// writes of a run `read_only_run` marked: starting git costs more than most of its answers.
+pub fn answered(
+    root: &Path,
+    question: &str,
+    ask: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    if !READ_ONLY.load(Ordering::Relaxed) {
+        return ask();
+    }
+    let key = (root.to_path_buf(), question.to_string());
+    if let Some(held) = answers().lock().expect("git answers").get(&key) {
+        return held.clone();
+    }
+    // The lock is not held here: one question may ask another.
+    let answer = ask();
+    answers()
+        .lock()
+        .expect("git answers")
+        .insert(key, answer.clone());
+    answer
+}
+
+/// Drops every listing, walk and answer read so far, as a write to the tree may create or delete
+/// a file.
 pub fn forget() {
+    answers().lock().expect("git answers").clear();
     listings().lock().expect("listing cache").clear();
     walks().lock().expect("walk cache").clear();
 }
@@ -726,7 +758,7 @@ fn git_listed(dir: &Path) -> Result<Option<HashSet<PathBuf>>> {
 /// Every directory at or below `root` that holds a file git tracks or does not ignore, `None`
 /// outside a git repository git can read, where every directory counts.
 pub fn listed_dirs(root: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@wc3ya
+    // § r4dndth75.c@3ak66
     if !crate::side::in_git(root) {
         return Ok(None);
     }

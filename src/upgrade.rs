@@ -47,7 +47,7 @@ pub fn self_upgrade(version: Option<&str>, yes: bool, dev_build: bool) -> Result
 /// The steps of a scheme change for the workspace around the working directory, when the binary
 /// installed at `exe` hashes with another scheme than a block of it records, or a block records none.
 fn scheme_steps_after(exe: &std::path::Path) -> Result<Option<String>> {
-    // § a4wspz4b2.c@7pyga
+    // § a4wspz4b2.c@3812j
     let cwd = std::env::current_dir()?;
     scheme_steps_in(&cwd, exe)
 }

@@ -168,7 +168,7 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
         .ok()?;
         Some(declared_in(&needles, || Some(history)))
     };
-    // § faq86xmas.j@70b9q
+    // § faq86xmas.j@syg5g
     // Fetching the rest of a shallow history moves the answer and not `HEAD`.
     let found = match head_commit(root).filter(|_| !crate::side::is_shallow(root)) {
         Some(head) => crate::cache::memo(root, &head, &("draft commits", &needles), walk),

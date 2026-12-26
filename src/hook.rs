@@ -12,7 +12,7 @@ use crate::workspace::Workspace;
 
 /// Hooks belong to the workspace: each event runs on every project that is not external.
 pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
-    // § anabq1wt3.b@7a97a
+    // § anabq1wt3.b@yev8a
     match event {
         "pre-commit" => pre_commit(ws),
         "post-merge" => post_merge(ws, args),
@@ -33,7 +33,7 @@ pub fn run(ws: &Workspace, event: &str, args: &[String]) -> Result<()> {
 /// Checks a merge as the index holds it before git commits it: a failing merge into a shared
 /// branch is refused, and one into a branch that is not shared warned on, as `pre-commit` does.
 fn pre_merge_commit(ws: &Workspace) -> Result<()> {
-    // § kehczgymw.a@7jdyx
+    // § kehczgymw.a@k4mwh
     let index = IndexTree::export(&ws.root)?;
     let outcome = check_index(ws, &index);
     index.remove()?;
@@ -149,7 +149,7 @@ fn commit_passes(ws: &Workspace, tree: &crate::side::Tree, rev: &str) -> Result<
 }
 
 fn pre_commit(ws: &Workspace) -> Result<()> {
-    // § gyhzk1qye.c@3vfpf
+    // § gyhzk1qye.c@jtf8n
     let staged = staged_paths(&ws.root)?;
     let index = IndexTree::export(&ws.root)?;
     let outcome = fix_and_check_index(ws, &index, &staged);
@@ -198,7 +198,7 @@ fn failed(ws: &Workspace) -> Result<(Outcome, &'static str)> {
 /// Fixes the index copy, carries each rewrite into the index and the worktree, then checks
 /// the copy: the tree the commit records.
 fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) -> Result<Outcome> {
-    // § gyhzk1qye.d@bydn0
+    // § gyhzk1qye.d@d582e
     let copy = index_workspace(ws, &index.dir)?;
     let unstaged = unstaged_projects(ws, &copy);
     if !unstaged.is_empty() {
@@ -216,7 +216,7 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
             rewritten
         }
         Err(e) => {
-            // § pga7yfvm9.e@6h4qp
+            // § pga7yfvm9.e@wpgxf
             let (outcome, _) = failed(ws)?;
             let Outcome::Warned(_) = outcome else {
                 crate::out::release(&written);
@@ -250,7 +250,7 @@ fn fix_and_check_index(ws: &Workspace, index: &IndexTree, staged: &[PathBuf]) ->
     report.harness = staged_harness(ws, &copy)?;
     report.errors.extend(stray_markers(&copy)?);
     if !report.is_closed() {
-        // § pga7yfvm9.a@jbf5j
+        // § pga7yfvm9.a@m7747
         // A failed check writes nothing back: an id minted for a `+name` that a file left
         // out of the index also names would leave that file a pointer `fix` cannot resolve.
         let (outcome, _) = failed(ws)?;
@@ -683,7 +683,7 @@ fn post_merge(ws: &Workspace, args: &[String]) -> Result<()> {
 }
 
 fn post_rewrite(ws: &Workspace, args: &[String]) -> Result<()> {
-    // § rwvvdms6f@p7t2h
+    // § rwvvdms6f@7ms5e
     let before = rewritten_commit(
         &ws.root,
         args.first().map(String::as_str),
@@ -817,7 +817,7 @@ pub fn script(root: &Path, event: &str) -> String {
 /// is the index tree a hook writes inside the git directory. A linked worktree's `.git` is a
 /// file, and its hooks are those of the common git directory.
 pub fn hooks_dir(root: &Path) -> Result<Option<PathBuf>> {
-    // § gyhzk1qye.a@8y1hm
+    // § gyhzk1qye.a@3mnh8
     let dot_git = root.join(".git");
     if !crate::side::exists(&dot_git) {
         return Ok(None);
@@ -842,7 +842,7 @@ pub fn hooks_dir(root: &Path) -> Result<Option<PathBuf>> {
             root.join(path)
         }));
     }
-    let configured = git::run(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
+    let configured = git::once(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
     if configured.is_empty() {
         return Ok(Some(dot_git.join("hooks")));
     }
@@ -892,8 +892,8 @@ pub fn is_retired(path: &Path) -> bool {
 /// a `hook.*` git config entry, or a file of the hooks directory that a hook manager wrote and
 /// that is not the copy of the git template. Silcrow then writes no hook of its own.
 pub fn hook_manager(root: &Path) -> Result<Option<String>> {
-    // § nvvzsjhp1.e@y4hgw
-    let path = git::run(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
+    // § nvvzsjhp1.e@err02
+    let path = git::once(root, &["config", "--get", "core.hooksPath"]).unwrap_or_default();
     if !path.is_empty() {
         return Ok(Some(format!("`core.hooksPath` ({path})")));
     }
@@ -1036,7 +1036,7 @@ pub fn installed(root: &Path) -> Result<Vec<PathBuf>> {
 /// template `git init` made, which a person may delete. The file of a hook manager names that
 /// manager through `hook_manager`.
 pub fn foreign_origin(root: &Path, path: &Path) -> Option<String> {
-    // § nvvzsjhp1.c@w57ej
+    // § nvvzsjhp1.c@h3w4r
     let template = template_copy(root, path)?;
     Some(format!(
         "it is the copy of `{}` that `git init` made from your git template, not a hook of this repository: delete it and run `silcrow install` again to write Silcrow's, or add the line to keep both",
@@ -1056,8 +1056,7 @@ fn template_copy(root: &Path, path: &Path) -> Option<PathBuf> {
 fn template_dir(root: &Path) -> Option<PathBuf> {
     let dir = match std::env::var("GIT_TEMPLATE_DIR") {
         Ok(dir) if !dir.is_empty() => dir,
-        _ => git::run(root, &["config", "--get", "init.templateDir"])
-            .ok()
+        _ => git::once(root, &["config", "--get", "init.templateDir"])
             .filter(|dir| !dir.is_empty())?,
     };
     Some(match dir.strip_prefix("~/") {

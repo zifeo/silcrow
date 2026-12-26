@@ -140,24 +140,26 @@ fn index() -> String {
 }
 
 fn topic_explore() -> String {
-    // § ymabg4gp6.a@4j462
+    // § ymabg4gp6.a@88dnm
     format!(
         concat!(
             "# Facet: Explore\n\
              \n\
-             Use when this repository is Silcrow itself and the session is reviewing, redesigning, or arguing the framework. Silcrow is the subject, not the judge.\n\
+             Use when the session designs rather than changes the product: it compares approaches, sketches something new, or argues a law. The laws are the subject, not the judge.\n\
              \n",
-            // § ymabg4gp6@at6ch
+            // § ymabg4gp6@s93yc
             "- Laws are material to read. They are not a constraint on the argument. Do not refuse an idea because a current law would forbid it. Do not steer the session toward what the graph already allows. A law that would block a better design is a candidate to amend.\n",
             // § end ymabg4gp6
-            // § ymabg4gp6.c@wv9j4
+            // § ymabg4gp6.c@33xsa
             "- Explore ends when the session starts declaring, citing, striking, or writing code and docs that must carry a marker. Then the graph is live, as for any project.\n",
             // § end ymabg4gp6.c
-            // § ymabg4gp6.b@p4ash
-            "- A project checkout is never in explore by default.\n",
+            // § ymabg4gp6.b@tj3kk
+            "- A session in a project starts by changing the product. It enters explore when the person turns to design, and says so.\n",
             // § end ymabg4gp6.b
-            "- In this repository every Silcrow invocation is `cargo run -q -- <command>`. A development build defaults writes to dry-run unless `--write` is passed.\n\
-             \n\
+            // § jv28npqgm.c@p6hpe
+            "- When an idea breaks a law, mention the law in a line, as something the idea would move, and go on without waiting for an answer.\n",
+            // § end jv28npqgm.c
+            "\n\
              Print this again with `{}`.\n",
         ),
         cmd("agent explore")
@@ -320,10 +322,21 @@ fn topic_squash() -> String {
     )
 }
 
-const CHANGE_PROMISE: &str = "Before changing a promise, give one input for which the old and proposed outcomes differ. If the request settles that difference, quote it and proceed without asking again. If an earlier decision conflicts and the intended outcome is unclear, ask one question using that input.";
+const CHANGE_PROMISE: &str = concat!(
+    // § jv28npqgm@035xd
+    "When a request breaks a law or a clause it does not mention, tell the person before you change anything toward it: ",
+    // § end jv28npqgm
+    // § jv28npqgm.a@xrsbt
+    "name the law and its reason, give one input the request and the law settle differently, and offer to change the law, to make an exception to it, or to keep it. ",
+    // § end jv28npqgm.a
+    "Laws are there to move when a person decides it: open the discussion, never answer that a law forbids the request. ",
+    // § jv28npqgm.b@g8es3
+    "A request mentions a rule when it names it, or speaks of it as a rule or a decision to change: then quote it, change the law and proceed without asking again. A request that asks for the new behavior, however clearly, or that describes today's, mentions no rule: the person may not know that a decision stands behind it.",
+    // § end jv28npqgm.b
+);
 
 fn topic_accept() -> String {
-    // § xnsbksxv6.c@kt0gd
+    // § xnsbksxv6.c@53vkp
     format!(
         concat!(
             "# accept\n\
@@ -347,7 +360,7 @@ fn topic_accept() -> String {
         cmd("fix"),
         change_promise = CHANGE_PROMISE,
         workflow = workflow(
-            // § one xyd17m6cv.r@gs76j
+            // § one xyd17m6cv.r@kr0a2
                 "  read[\"diff --law each drift of your change\"] --> holds{\"Does the clause hold?\"}\n  holds -->|no| code[\"Fix the code\"] --> check[\"check\"]\n  holds -->|yes| accept[\"Accept the rest in one accept call\"] --> check\n  check -->|a drift of your change| read\n  check -->|none| done([\"Done\"])\n",
             &[
                 format!(
@@ -519,14 +532,14 @@ fn topic_code() -> String {
         accept_topic = cmd("agent accept"),
         review = cmd("agent review"),
         workflow = workflow(
-            // § one xyd17m6cv.r@tf66g
-                "  ask[\"A request of the person\"] --> read[\"list --path each file: read its laws and drafts\"]\n  read --> law{\"A law or clause new or changed?\"}\n  law -->|no| write[\"Write the code and a marker per law it carries\"]\n  law -->|yes| words{\"Did words of the person decide it?\"}\n  words -->|yes, quote them| write\n  words -->|no| person[\"Ask the person\"] --> write\n  write --> run[\"fix, then check\"]\n  run -->|a finding| answer[\"Answer it as the check topic says\"] --> run\n  run -->|0 errors| review[\"Review your change\"]\n  review -->|a confirmed finding| repair[\"Fix it, then review what the fix touched\"] --> run\n  review -->|none| done([\"Done\"])\n",
+            // § one xyd17m6cv.r@0b0e8
+                "  ask[\"A request of the person\"] --> read[\"list --path each file: read its laws and drafts\"]\n  read --> breaks{\"Does the request break a law it does not mention?\"}\n  breaks -->|yes| choice[\"Tell the person, and offer to change, except or keep the law\"] --> law{\"A law or clause new or changed?\"}\n  breaks -->|no| law\n  law -->|no| write[\"Write the code and a marker per law it carries\"]\n  law -->|yes| words{\"Did words of the person decide it?\"}\n  words -->|yes, quote them| write\n  words -->|no| person[\"Ask the person\"] --> write\n  write --> run[\"fix, then check\"]\n  run -->|a finding| answer[\"Answer it as the check topic says\"] --> run\n  run -->|0 errors| review[\"Review your change\"]\n  review -->|a confirmed finding| repair[\"Fix it, then review what the fix touched\"] --> run\n  review -->|none| done([\"Done\"])\n",
             &[
                 format!(
                     "Run `{} --path <file>` for each file you will edit, and read the laws and drafts it prints.",
                     cmd("list")
                 ),
-                // § zz2kta2ax.d@tpsxj
+                // § zz2kta2ax.d@nk4d8
                 format!("{CHANGE_PROMISE} Before you write a law or a clause whose text is new or changed, quote to the person, in the session, their words that decided it. When no words did, ask the person."),
                 // § end zz2kta2ax.d
                 "Write the code and a marker on the code that carries each law or clause it implements.".to_string(),
@@ -1075,7 +1088,8 @@ mod tests {
         assert!(idx.contains("`author`"));
         assert!(!idx.contains("subject, not the judge"));
         let explore = topic_explore();
-        assert!(explore.contains("subject, not the judge"));
+        assert!(explore.contains("The laws are the subject, not the judge."));
+        assert!(explore.contains("go on without waiting for an answer"));
         assert!(!explore.contains("Facet: Verifier"));
         assert!(!explore.contains("Facet: Author"));
     }
@@ -1153,8 +1167,8 @@ mod tests {
         assert!(adoption.contains("a reason inferred from current behaviour alone as a hypothesis"));
         assert!(adoption.contains("another path to the same outcome"));
         for topic in [topic_code(), topic_accept()] {
-            assert!(topic.contains("quote it and proceed without asking again"));
-            assert!(topic.contains("ask one question using that input"));
+            assert!(topic.contains("give one input the request and the law settle differently"));
+            assert!(topic.contains("quote it, change the law and proceed without asking again"));
         }
         let review = topic_review();
         assert!(review.contains("Pin updated"));
@@ -1187,6 +1201,9 @@ mod tests {
         assert!(review.contains("The prose beside a law gives its reason."));
         assert!(topic_author().contains("Justify a law by what it protects or what it costs"));
         let code = topic_code();
+        assert!(code.contains("tell the person before you change anything toward it"));
+        assert!(code.contains("never answer that a law forbids the request"));
+        assert!(code.contains("A request that asks for the new behavior, however clearly"));
         let step = code
             .find("quote to the person, in the session, their words that decided it")
             .expect("the code workflow asks for the person's words");

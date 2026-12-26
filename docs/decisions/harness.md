@@ -186,6 +186,8 @@ An agent reads every file of the tree as the product it works on. A promise writ
 
 - (d) Before an agent writes a law or a clause whose text is new or changed, the code topic's workflow has it quote the words of the person that decided it, and ask the person when no words did.
 
+What an agent does when a request breaks a law is in [requests](harness/requests.md).
+
 ## Explore
 
 The framework is also argued about. A session that compares designs or brainstorms needs to read the laws as material, not as a judge of the argument, or it can never propose the law that should replace the current one. No verb reads a chat, so explore is guidance, and its home is the skill text.

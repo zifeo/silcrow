@@ -146,13 +146,13 @@ impl Others {
 /// Check each project on its own and merge the reports. With `prefix`, every finding names its
 /// project path.
 pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Result<CheckReport> {
-    // § egfcsmhyg.b@aez34
+    // § egfcsmhyg.b@09g1x
     let mut report = CheckReport::empty();
     // Projects share no code, so each is checked beside the others and merged in order.
     let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
         let runs: Vec<_> = projects
             .iter()
-            .map(|project| crate::par::spawn(s, || validate_project(ws, project)))
+            .map(|project| crate::par::spawn(s, || validate_project(ws, project, true)))
             .collect();
         runs.into_iter().map(joined).collect()
     });
@@ -1267,7 +1267,7 @@ fn unheld_struck_mentions(
         if unheld.is_empty() {
             continue;
         }
-        // § f46qcnawn.h@nax4b
+        // § f46qcnawn.h@ebrf9
         // An external project keeps its history in its own repository.
         let own_repo;
         let holder = match named.external {
@@ -1309,8 +1309,21 @@ fn unheld_struck_mentions(
 }
 
 /// One project, held to its own policy and its own markers.
-fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport> {
-    // § xs2e8kj86.d@18xqp
+/// The errors `validate` finds in each project, drifted pins left out. What moved under a drift is
+/// not read: it takes a walk of the history that costs more than the rest of the check.
+pub fn errors_of(ws: &Workspace, projects: &[&ProjectRef]) -> Result<Vec<Vec<String>>> {
+    let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
+        let runs: Vec<_> = projects
+            .iter()
+            .map(|project| crate::par::spawn(s, || validate_project(ws, project, false)))
+            .collect();
+        runs.into_iter().map(joined).collect()
+    });
+    reports.into_iter().map(|one| Ok(one?.errors)).collect()
+}
+
+fn validate_project(ws: &Workspace, project: &ProjectRef, explain: bool) -> Result<CheckReport> {
+    // § xs2e8kj86.d@vbq7t
     let root = project.dir.as_path();
     let policy = match ProjectPolicy::explicit_at(root) {
         Ok(policy) => policy,
@@ -1325,7 +1338,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
     // The code parse and its follow index and the provisional scan do not depend on the note
     // scan, so they run beside it. Errors still surface in the order of the sequential steps.
     std::thread::scope(|s| {
-        // § r4dndth75.f@wcaws
+        // § r4dndth75.f@37cwr
         let code = crate::par::spawn(s, || {
             let code = span::CodeFile::read_all(root)?;
             let follow = crate::follow::FollowIndex::from_files(&code, &policy.tests);
@@ -1349,7 +1362,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             .extend(unheld_struck_mentions(ws, project, &scan)?);
         let drafts = drafts_of(&scan, Some(root));
         report.drafts = drafts.iter().map(|(line, _)| line.clone()).collect();
-        // § one k4b5m9ywj.a@ejx8r
+        // § one k4b5m9ywj.a@yvxb5
         if policy.drafts == crate::policy::Drafts::Error {
             report.refused = drafts;
         }
@@ -1399,7 +1412,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             );
         }
         report.errors.extend(blocked_errors(&code, blocked));
-        // § wwam5ewba@xv9fe
+        // § wwam5ewba@ed39a
         let wide = crate::par::map(
             code.iter()
                 .filter(|f| f.too_deep().is_none() && f.text.contains('§'))
@@ -1430,8 +1443,8 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
             .warnings
             .extend(untracked_reads(root, &code, &follow)?);
         let reads = drift_reads(ws, root, &code, &follow, &scan, &scans, &drifts);
-        let messages = drift_messages(root, &scan, &texts, code, follow, &drifts)?;
-        // § t01d8tt8q.l@6vcy5
+        let messages = drift_messages(root, &scan, &texts, (code, follow), &drifts, explain)?;
+        // § t01d8tt8q.l@jt1rw
         // A pin only the spans nested in it moved is no drift to read and accept: `fix` re-pins it.
         let mut kept = (Vec::new(), Vec::new(), Vec::new());
         for ((d, read), (text, scheme_only, punched)) in drifts.into_iter().zip(reads).zip(messages)
@@ -1447,7 +1460,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef) -> Result<CheckReport>
         }
         let (drifts, reads, messages) = kept;
         // § end t01d8tt8q.l
-        // § jncrstyg1.ba@v36xk
+        // § jncrstyg1.ba@gnwzk
         // The scheme moved no code the callers of a boundary reach.
         report.warnings.extend(
             drifts
@@ -1674,15 +1687,16 @@ fn drift_reads(
 /// wrote its digest when the block records a scheme, and names every input
 /// when that commit holds nothing either. Each message comes with whether the scheme is the
 /// drift's only cause, and whether only the pinned spans nested in it moved it since `HEAD`.
+/// Without `explain`, a drift names no cause.
 fn drift_messages(
     root: &Path,
     scan: &Scan,
     texts: &span::PinTexts,
-    code: Vec<span::CodeFile>,
-    follow: crate::follow::FollowIndex,
+    (code, follow): (Vec<span::CodeFile>, crate::follow::FollowIndex),
     drifts: &[span::Drift],
+    explain: bool,
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@a0vj5
+    // § z0xqn70bp.a@rtj8w
     let fallback = || {
         drifts
             .iter()
@@ -1698,6 +1712,13 @@ fn drift_messages(
     let now = crate::diff::Tree::of(code, follow, &scan.laws);
     let then = crate::diff::Tree::at_reusing(root, "HEAD", Some(&now))?;
     let punched = punch_only_drifts(root, &then, &now, texts, drifts)?;
+    if !explain {
+        let named = |(d, punched): (&span::Drift, bool)| match punched {
+            true => (d.punched_message(), false, true),
+            false => (d.message(None), false, false),
+        };
+        return Ok(drifts.iter().zip(punched).map(named).collect());
+    }
     let recorded = scheme::recorded_in(root)?;
     let binary = scheme::Scheme::binary();
     let bump = |recorded: Option<&scheme::Scheme>, path: &Path| {
@@ -1760,7 +1781,7 @@ fn drift_messages(
         .collect();
     let mut out = Vec::new();
     for (i, ((d, found), punched)) in drifts.iter().zip(causes).zip(punched).enumerate() {
-        // § t01d8tt8q.l@stz5k
+        // § t01d8tt8q.l@wq6wr
         if punched {
             out.push((d.punched_message(), false, true));
             continue;
@@ -1777,17 +1798,17 @@ fn drift_messages(
             Some(rev) => scheme::recorded_at(root, rev)?,
             None => None,
         };
-        // § z0xqn70bp.f@s4zb6
+        // § z0xqn70bp.f@81cbz
         // A merge can bring a digest that a commit wrote under this binary's scheme while the
         // block records another: the scheme then moved nothing under it.
         let current = written.is_some() && bump(written.as_ref(), &d.path).is_none();
         // § end z0xqn70bp.f
         let scheme_only = found.is_none() && moved.is_some() && !current;
-        // § one t01d8tt8q.k@5355v
+        // § one t01d8tt8q.k@hssc2
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
             None if scheme_only => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@ef70a
+            // § one z0xqn70bp.e@pwdmn
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
@@ -4264,7 +4285,7 @@ pub fn fork_point(
 /// The absolute paths of the files changed since `base`, in a commit, the index or the worktree,
 /// untracked files included.
 fn changed_since(ws: &Workspace, base: &str) -> std::result::Result<BTreeSet<PathBuf>, String> {
-    // § j7vy53sbp.a@qhyvq
+    // § j7vy53sbp.a@3e1zm
     let root = ws.root.as_path();
     let hidden = unlanded_block_edits(ws, base).map_err(|e| format!("{e:#}"))?;
     let changed = changed_from(root, base).map_err(|e| format!("{e:#}"))?;
@@ -4399,7 +4420,7 @@ pub fn read_structure(
     untagged: &Path,
     report: &mut CheckReport,
 ) {
-    // § j7vy53sbp.e@6ztb9
+    // § j7vy53sbp.e@qm1y7
     let Ok((base, _)) = fork else {
         return;
     };

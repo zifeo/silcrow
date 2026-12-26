@@ -4,6 +4,20 @@ Run `silcrow upgrade` for the latest release. Each **Upgrade** section targets t
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-26
+
+### Upgrade
+
+Run `silcrow upgrade --version 0.5.1`. That alone suffices from 0.5.0: no remint and no reinstall was needed, and the agent reads the new instructions from the binary at its next session.
+
+### Changed
+
+- `diff` answered at least five times faster on a large monorepo, with the same output: it named the errors of every project in one parallel pass, and asked git each question once per run. On an adopted monorepo, the diff of one law went from 172 seconds to between 23 and 35.
+- `silcrow agent` told an agent to speak first when a request breaks a law it does not mention: name the law and its reason, then offer to change it, make an exception or keep it. A request that names the law, or speaks of it as a decision to change, was carried out without asking again. Before, a clear request was enough for the agent to rewrite the law on its own.
+- `silcrow agent explore` served any project whose session turns to design, where the laws are mentioned and hold nothing up. It had described itself as the mode of Silcrow's own repository.
+
+[0.5.1]: https://github.com/zifeo/silcrow/compare/v0.5.0...v0.5.1
+
 ## [0.5.0] - 2026-12-24
 
 ### Upgrade

@@ -10,7 +10,7 @@ use crate::workspace::Workspace;
 /// or as `origin/<branch>`, so a detached `HEAD` is held like any branch, and `HEAD` itself on
 /// the default branch. None before the first commit. Outside git it fails.
 pub fn published(ws: &Workspace) -> Result<Option<String>> {
-    // § f46qcnawn@tj29z
+    // § f46qcnawn@qh1hb
     if !crate::side::in_git(&ws.root) {
         bail!("silcrow compares against git history: not a git repository");
     }

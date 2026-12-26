@@ -17,7 +17,7 @@ fn read_if_present(path: &Path) -> Result<Option<String>> {
 
 /// Writes one harness file, or in a dry run prints the diff of what it would write.
 pub fn write_file(root: &Path, path: &Path, old: &str, body: &str, dry_run: bool) -> Result<()> {
-    // § z50y8eyxx.a@hzp37
+    // § z50y8eyxx.a@mfb2v
     eprintln!(
         "  {} {}",
         crate::out::step(dry_run, "WRITE"),

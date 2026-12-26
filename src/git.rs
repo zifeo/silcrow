@@ -134,6 +134,11 @@ pub fn run(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(printed(output(dir, args)?, args)?.trim().to_string())
 }
 
+/// What `git <args>` prints, `None` when it fails, asked once between two writes of the run.
+pub fn once(dir: &Path, args: &[&str]) -> Option<String> {
+    crate::walk::answered(dir, &args.join("\0"), || run(dir, args).ok())
+}
+
 /// Whether `git <args>` succeeds.
 pub fn ok(dir: &Path, args: &[&str]) -> bool {
     output(dir, args).is_ok_and(|out| out.status.success())
