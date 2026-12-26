@@ -28,6 +28,10 @@ A pin hashes its closure as the language reads it, not as its bytes are laid out
 
 - (k) Erasures too: the name of a followed function or constant or of a declaration around the span, the visibility of any declaration followed or around the span, and a followed call, written as the hashes of the cycles it denotes, with the member's name in a cycle of several. A followed class keeps its name, read at run time.
 
+- (l) In SQL, an optimizer hint `/*+ */` and a MySQL `/*! */` are code, since the engine runs them.
+
+- (m) The dollar-quoted body of a SQL routine reads as the SQL it holds when it opens with a word that opens a SQL body and its quotes, comments and brackets close in it, and as its bytes otherwise, since in Python the indentation decides.
+
 A pin on a Django setting, a Next.js route handler or two error classes stayed when the name changed, since a module name was numbered as a local and a TypeScript class name was erased as a type. A framework, an importer or a macro reads such a name, so numbering is the exception a function body proves.
 
 A protobuf field reads its number, its type and its name: the binary encoding reads the number and the type, while the JSON mapping and the generated code read the name. A WIT doc comment documents the interface, as a Rust one does. Lua binds a `local` whose initialiser reads the outer name it shadows, so its names keep their text.

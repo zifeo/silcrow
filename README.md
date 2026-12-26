@@ -4,7 +4,7 @@ Silcrow is an overlay for your coding agent that binds the code it writes to the
 
 [Lade](https://github.com/zifeo/lade) and [Substantial](https://github.com/zifeo/substantial) run on it, and Silcrow governs its own code the same way.
 
-It reads Rust, Python, JavaScript, TypeScript, HTML, CSS, Terraform, Bash, Lua, YAML and Helm, Dockerfile, Prisma, TOML, Protobuf, WIT, Markdown and a few more with tested grammars, listed in [Languages](#languages). Another language works with a coarser fallback until it gets a grammar: [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) to request one.
+It reads Rust, Python, JavaScript, TypeScript, HTML, CSS, Terraform, Bash, Lua, YAML and Helm, Dockerfile, Prisma, TOML, Protobuf, WIT, SQL, Markdown and a few more with tested grammars, listed in [Languages](#languages). Another language works with a coarser fallback until it gets a grammar: [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) to request one.
 
 ## Why
 
@@ -505,14 +505,15 @@ Tested grammars, parsed with Tree-sitter, Helm templates included under YAML:
 | Lua | `.lua` |
 | Protobuf | `.proto` |
 | WIT | `.wit` |
+| SQL | `.sql` |
 | Markdown | `.md`, `.markdown`, `.mdx` |
 
-Some give a marker a construct of its own: a JSX child, a Rust macro entry, a Cedar policy, a Dockerfile instruction, a TOML table or pair, a YAML entry or sequence item. In Protobuf and WIT the file is a construct, so a marker at its top spans the file, and one above a message, an interface or a world spans that item.
+Some give a marker a construct of its own: a JSX child, a Rust macro entry, a Cedar policy, a Dockerfile instruction, a TOML table or pair, a YAML entry or sequence item, a SQL statement. In Protobuf and WIT the file is a construct, so a marker at its top spans the file, and one above a message, an interface or a world spans that item.
 
 Every other language, Go, Java, Kotlin, C, C++ and Ruby included, gets a fallback pin over the text from the marker to the end of the file, or to its `§ end`, so any edit in that stretch drifts it. `fix` and `check` warn once per such file and link an issue to request the grammar:
 
 ```text
-WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), toml (.toml), ini (.service, .mount, .socket, .timer, .path, .target), kcl (.k), lua (.lua), protobuf (.proto), wit (.wit), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
+WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), toml (.toml), ini (.service, .mount, .socket, .timer, .path, .target), kcl (.k), lua (.lua), protobuf (.proto), wit (.wit), sql (.sql), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
 ```
 
 Avoid the fallback for code that carries laws. To request the grammar of another language, check the [existing requests](https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar) and [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) if yours is missing.

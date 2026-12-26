@@ -141,6 +141,7 @@ pub const CODE_EXTS: &[&str] = &[
     "lua",
     "proto",
     "wit",
+    "sql",
     "md",
 ];
 

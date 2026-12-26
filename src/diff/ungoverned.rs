@@ -98,7 +98,7 @@ pub(super) fn ungoverned(
     texts: &FileMap,
     sides: Option<&[Side; 2]>,
 ) -> Result<Vec<FileHunks>> {
-    // § gtp41g8tf@9g8yz
+    // § gtp41g8tf@71npn
     let files = git_hunks(root, base)?;
     // § gtp41g8tf.b@9mg0k
     let rows = test_rows(texts, sides);
@@ -129,7 +129,7 @@ struct Read {
 impl Read {
     /// `tests` the 0-based inclusive rows of the side's test code.
     fn of(rel: &Path, text: &str, tests: &[(usize, usize)]) -> Self {
-        // § gtp41g8tf.b@3mvd5
+        // § gtp41g8tf.b@c8zjn
         let file = span::CodeFile::new(rel.to_path_buf(), text.to_string());
         let tests = tests
             .iter()

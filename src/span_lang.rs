@@ -226,7 +226,7 @@ lang! {
     language: tree_sitter_bash::LANGUAGE
 }
 
-// § k6rfj5k37.g@6ny0j
+// § k6rfj5k37.g@7z89y
 lang! {
     YAML,
     id: "yaml",
@@ -388,6 +388,28 @@ lang! {
     language: wit::LANGUAGE
 }
 
+/// The SQL grammar under `vendor/tree-sitter-sql`, which `build.rs` compiles.
+mod sql {
+    use tree_sitter_language::LanguageFn;
+
+    extern "C" {
+        fn tree_sitter_sql() -> *const ();
+    }
+
+    pub const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_sql) };
+}
+
+lang! {
+    SQL,
+    id: "sql",
+    exts: ["sql"],
+    // § one k6rfj5k37.l@ffm5b
+    skip: ["line_comment", "block_comment"],
+    span: ["statement"],
+    scoping: Scoping::Free,
+    language: sql::LANGUAGE
+}
+
 // A Helm template reads as YAML, its own entry so the parse blanks its actions. It stays out
 // of `PINNED`, which lists its extensions under YAML.
 lang! {
@@ -430,7 +452,7 @@ lang! {
 // § end xs2e8kj86.i
 
 pub static PINNED: &[&LangSpec] = &[
-    // § d1bc2zca5.f@6tqz5
+    // § d1bc2zca5.f@7b1h3
     &RUST,
     &PYTHON,
     &JAVASCRIPT,
@@ -451,6 +473,7 @@ pub static PINNED: &[&LangSpec] = &[
     &LUA,
     &PROTOBUF,
     &WIT,
+    &SQL,
     &MARKDOWN,
 ];
 
@@ -467,7 +490,7 @@ pub fn lang_for_path(path: &Path) -> Option<&'static LangSpec> {
         return Some(lang);
     }
     let ext = path.extension()?.to_string_lossy().to_ascii_lowercase();
-    // § k6rfj5k37.h@gn5e2
+    // § k6rfj5k37.h@ncr6c
     let templates = path
         .parent()
         .is_some_and(|dir| dir.components().any(|c| c.as_os_str() == "templates"));
@@ -1928,7 +1951,7 @@ fn top_function(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.l@6q1wm
+    // § rr512n5e2.l@4njma
     let (start, end) = one_span(lang, source, tree, marker_line)?;
     let mut node = tree
         .root_node()
@@ -1961,9 +1984,12 @@ fn top_function(
                 | "unification_stmt"
         )
     };
+    // § one rr512n5e2.v@34hwv
+    let sql = |n: Node<'_>| lang.id == "sql" && n.kind() == "statement";
     let holds = function(node)
         || (lang.id == "cedar" && node.kind() == "policy")
         || (lang.id == "kcl" && kcl(node))
+        || sql(node)
         || (node.kind() == "decorated_definition" && named(node, "definition"))
         || (node.kind() == "export_statement" && named(node, "declaration"));
     holds.then_some((start, end))
@@ -1973,7 +1999,7 @@ fn top_function(
 /// a statement of a body, a field, an argument, a match arm or case clause, an enum variant,
 /// an object or dict entry, a class member, an element of a document.
 fn holds_members(lang: &LangSpec, kind: &str) -> bool {
-    // § rr512n5e2.i@d05qy
+    // § rr512n5e2.i@kcvxz
     match lang.id {
         "rust" => matches!(
             kind,
@@ -2029,6 +2055,8 @@ fn holds_members(lang: &LangSpec, kind: &str) -> bool {
             "source_file" | "message_body" | "enum_body" | "oneof" | "service" | "extend" | "rpc"
         ),
         "wit" => matches!(kind, "source_file" | "body" | "nested_package_definition"),
+        // § one rr512n5e2.u@w4ksz
+        "sql" => matches!(kind, "source_file" | "group"),
         "bash" => matches!(
             kind,
             "program" | "compound_statement" | "do_group" | "case_statement"
@@ -2048,7 +2076,7 @@ fn one_span(
     tree: &Tree,
     marker_line: usize,
 ) -> Option<(usize, usize)> {
-    // § rr512n5e2.h@4cnw4
+    // § rr512n5e2.h@22gj2
     let at = line_to_byte(source, marker_line)?;
     let at = at + (source[at..].len() - source[at..].trim_start().len());
     let mut comment = tree.root_node().descendant_for_byte_range(at, at + 1)?;
@@ -2877,7 +2905,7 @@ type Step<'a> = (Node<'a>, Option<&'a str>);
 const CLOSE: &str = ".";
 
 fn walk_node<'a>(walk: &mut Walk<'a>, node: Node<'a>, field: Option<&'a str>) {
-    // § k6rfj5k37.a@za34c
+    // § k6rfj5k37.a@4brk9
     if node.end_byte() <= walk.start || node.start_byte() >= walk.end {
         return;
     }
@@ -3573,7 +3601,8 @@ fn literal_effect(lang: &LangSpec, source: &str, node: Node<'_>) -> Option<bool>
         // The keyword of the `string` type is a token of the same kind.
         "protobuf" => kind == "string" && node.is_named(),
         "wit" => kind == "string_literal",
-        // § one k6rfj5k37.i@121zz
+        "sql" => matches!(kind, "string" | "quoted_name" | "dollar_string" | "hint"),
+        // § one k6rfj5k37.i@d46nd
         "ini" => kind == "setting_value",
         "dockerfile" => matches!(
             kind,

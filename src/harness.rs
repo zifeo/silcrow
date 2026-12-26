@@ -235,7 +235,7 @@ fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(Pat
         .map(crate::scheme::attr_names)
         .unwrap_or_default();
     // § end qmvyyezgg.b
-    // § one sz5rb62rg.b@84xm1, qmvyyezgg.b@d2jv3
+    // § one sz5rb62rg.b@64h03, qmvyyezgg.b@gxz6y
     let scheme = match current.and_then(|text| crate::scheme::attr_from_agents(&text, "scheme")) {
         Some(found) => Some(found),
         None if record && !holds_a_pin(root)? => Some(crate::scheme::Scheme::binary().to_string()),

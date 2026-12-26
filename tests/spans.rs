@@ -1260,6 +1260,45 @@ fn a_clause_pin_reads_the_lines_under_its_law_head() {
         )));
 }
 
+/// A SQL schema, as a host marks it: a marker reads its statement and a `§ one` its column, so
+/// another table moves neither, and no warning asks for a grammar.
+#[test]
+fn sql_statements_and_columns_pin_with_their_grammar() {
+    let (dir, fee, cap) = tree(REST.trim_start());
+    let sql = "-- § FEE\nCREATE TABLE users (\n  id bigint PRIMARY KEY,\n  -- § one CAP\n  email text NOT NULL UNIQUE,\n  name text\n);\n\n-- § FEE.a\nCREATE POLICY own ON users USING (auth.uid() = id);\n\n-- § FEE.b\nCREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$\nBEGIN\n  RETURN 1;\nEND $$;\n\nCREATE TABLE orders (id bigint);\n";
+    let sql = sql.replace("FEE", &fee).replace("CAP", &cap);
+    write(dir.path(), "db/schema.sql", &sql);
+    run(dir.path(), &["fix", "--write"]).success();
+    run(dir.path(), &["check"])
+        .success()
+        .stdout(predicate::str::contains("no tested grammar").not());
+    let sql = fs::read_to_string(dir.path().join("db/schema.sql")).unwrap();
+    let edit = |from: &str, to: &str| {
+        assert!(sql.contains(from), "{from}");
+        write(dir.path(), "db/schema.sql", &sql.replace(from, to));
+        run(dir.path(), &["check"])
+    };
+    edit("orders (id bigint)", "orders (id uuid, total int)").success();
+    edit("  RETURN 1;", "  -- the default\n    RETURN 1;").success();
+    edit(" UNIQUE", "")
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "db/schema.sql:4: § {cap} changed"
+        )))
+        .stdout(predicate::str::contains(format!("§ {fee}.a changed")).not());
+    edit("uid() = id", "uid() <> id")
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "db/schema.sql:9: § {fee}.a changed"
+        )))
+        .stdout(predicate::str::contains(format!("§ {cap} changed")).not());
+    edit("RETURN 1", "RETURN 2")
+        .failure()
+        .stdout(predicate::str::contains(format!(
+            "db/schema.sql:12: § {fee}.b changed"
+        )));
+}
+
 /// A Redis script's stretches, a protobuf law above `syntax` and a WIT law with a clause on its
 /// package line, as a host marks them: each pins with a tested grammar and drifts on its own code.
 #[test]

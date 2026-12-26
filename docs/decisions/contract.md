@@ -62,6 +62,10 @@ A marker above a method of an `impl`, a trait or a class, or among the attribute
 
 - (t) In a Helm template, a YAML entry holds each action line below it that stands deeper than it, since the action renders the value of that entry.
 
+- (u) A member is also an item of a parenthesised SQL list, a column or a constraint of a table among them.
+
+- (v) In SQL a statement is a grouping construct, and a marker that no statement holds spans the one right below it as a `§ one` marker would. A statement that creates a routine or a trigger runs through the end of its body, the `;` inside it included.
+
 A span that only calls a boundary of its own law guards that law through the boundary's pin, yet failed as guarding nothing. A Python docstring opens its construct by convention, so a marker right below it sits at its top, and the outer pin never reads a member that a pinned nested span cuts out.
 
 A Kubernetes manifest carries its law above `apiVersion`, and the marker there read that one key, while 0.1 read the document to its end.
@@ -69,6 +73,8 @@ A Kubernetes manifest carries its law above `apiVersion`, and the marker there r
 A Lua chunk reads as a Python module body: no construct, so a marker there spans a function below it or runs to its `§ end`. A protobuf or WIT file carries its law above `syntax` or `package`, as a manifest does above `apiVersion`, so the file is a construct, and an item below it is spanned as a module-level function is.
 
 The most frequent misplacement an adoption sweep found was a `§ one` on a binding whose value the code below uses: the pin guards the name and not the decision. A name read again below is no sign of that, since a binding that holds the decision is read further down as well, so the review protocol asks the reviewer to judge each such marker.
+
+Much of what a business forbids lives in a schema: a unique email, a row only its owner reads, an amount never negative. SQL has as many dialects as engines, and Silcrow reads the structure they share, since a pin needs where a statement starts and ends and not what each clause means.
 
 A React host decides in its JSX what a person sees, and a JSX child holds no statement a marker could name.
 

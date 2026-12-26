@@ -4,6 +4,14 @@ Run `silcrow upgrade` for the latest release. Each **Upgrade** section targets t
 
 ## [Unreleased]
 
+### Upgrade
+
+Run `silcrow upgrade`, then `silcrow fix --remint` (add `--all` in a monorepo). Commit the migration separately. The scheme moved for SQL alone: only pins in `.sql` files needed new digests. A marker with no `§ end` in a `.sql` file read to the end of the file and now reads its statement, so read each law the remint names.
+
+### Added
+
+- SQL gained a tested grammar, for every dialect: a marker reads the statement below it, a function, procedure or trigger through the end of its body included, and a `§ one` marker reads one column or constraint. An edit of another table no longer moves the pin, and `check` no longer warns about `.sql` files.
+
 ## [0.5.1] - 2026-12-26
 
 ### Upgrade
