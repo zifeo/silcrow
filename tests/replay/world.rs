@@ -309,7 +309,7 @@ impl World {
             .args(args)
             .current_dir(&self.root)
             .env_clear()
-            .env("PATH", "/usr/bin:/bin:/usr/local/bin")
+            .env("PATH", std::env::var("PATH").unwrap_or_default())
             .env("HOME", &self.home)
             .env("GIT_CONFIG_GLOBAL", self.home.join("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

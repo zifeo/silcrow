@@ -222,7 +222,7 @@ pub fn plan_scoped(
     project: &ProjectRef,
     staged_only: Option<&[PathBuf]>,
 ) -> Result<ResolvePlan> {
-    // § fxas3vhge.c@a1h3b
+    // § fxas3vhge.c@g48kd
     let mut actions = Vec::new();
     let mut warnings = Vec::new();
     let mut name_to_id: BTreeMap<String, String> = BTreeMap::new();
@@ -658,7 +658,7 @@ pub(crate) fn burned(
 /// longer does, is refused as a taken id is: the letter would name a second obligation. A
 /// shallow clone cuts that history, so there the comparing `check` judges the letter.
 fn refuse_burned_letters(ws: &Workspace, root: &Path, scan: &parse::Scan) -> Result<()> {
-    // § pxb8k3rpp.o@51frr
+    // § pxb8k3rpp.o@dnnt1
     if crate::side::is_shallow(root) {
         return Ok(());
     }
@@ -1061,7 +1061,7 @@ fn repin_punched(
     only: Option<&[PathBuf]>,
     dry_run: bool,
 ) -> Result<WritePlan> {
-    // § t01d8tt8q.l@w4tc6
+    // § t01d8tt8q.l@6zddw
     let (dir, born) = (project.dir.as_path(), crate::side::has_commit(root));
     let blobs: BTreeMap<PathBuf, String> = match born {
         true => crate::diff::listed_at(root, "HEAD")?
@@ -1190,10 +1190,10 @@ pub fn project_pin_texts(ws: &Workspace, project: &ProjectRef) -> Result<crate::
 }
 
 pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: bool) -> Result<()> {
-    // § jed5hb8sa@4fycj
+    // § jed5hb8sa@vtm8z
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@bspgv
+    // § jed5hb8sa.a@15763
     // The pins in the tree were written under the scheme the block of their project records.
     let recorded = match scheme_remint {
         true => crate::scheme::recorded_in(root)?,
@@ -1325,7 +1325,7 @@ fn run_plan(
     };
     // A pin hashes the id it names: the pins of a reminted law that held before the remint
     // re-pin with it, since nothing they bind but the id moved.
-    // § xnsbksxv6.e@xs1cm
+    // § xnsbksxv6.e@jsrp6
     let reworded = match scheme_remint && !plan.writes.writes.is_empty() {
         true => head_sentences(
             root,
@@ -2107,7 +2107,7 @@ fn plan_scheme_remint(
     project: &ProjectRef,
     base: Option<&str>,
 ) -> Result<ResolvePlan> {
-    // § d1bc2zca5.f@npyfr
+    // § d1bc2zca5.f@fabh3
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let base_tree = base
@@ -2175,7 +2175,7 @@ fn plan_scheme_remint(
     }
     let Remap { mut plan, mut kept } = plan_remap(root, remap.clone())?;
     let mut warnings = warnings;
-    // § one tavfa9ps9.g@gj9ej
+    // § one tavfa9ps9.g@ccz78
     for other in ws.local().into_iter().filter(|o| o.key != project.key) {
         let theirs = plan_remap_qualified(&other.dir, &project.key, &remap)?;
         kept.extend(theirs.kept);
@@ -2238,7 +2238,7 @@ fn plan_scheme_remint(
     refuse_taken_ids(ws, root, &scan, &minting)?;
     // § end n78k6apjw.g
     for law in &scan.laws {
-        // § b73qzqyt9@f4vmn
+        // § b73qzqyt9@7v8rw
         let Some(new_id) = remap.get(&law.id) else {
             continue;
         };

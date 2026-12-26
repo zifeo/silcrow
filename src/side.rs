@@ -75,22 +75,22 @@ pub fn is_dir(path: impl AsRef<Path>) -> bool {
 
 /// Whether `root` is in a git worktree.
 pub fn in_git(root: &Path) -> bool {
-    git::ok(root, &["rev-parse", "--is-inside-work-tree"])
+    git::once(root, &["rev-parse", "--is-inside-work-tree"]).is_some()
 }
 
 /// Whether `HEAD` names a commit: false outside git and on a branch with no commit yet.
 pub fn has_commit(root: &Path) -> bool {
-    git::ok(root, &["rev-parse", "--verify", "-q", "HEAD^{commit}"])
+    git::once(root, &["rev-parse", "--verify", "-q", "HEAD^{commit}"]).is_some()
 }
 
 pub(crate) fn is_shallow(root: &Path) -> bool {
-    git::run(root, &["rev-parse", "--is-shallow-repository"]).is_ok_and(|out| out == "true")
+    git::once(root, &["rev-parse", "--is-shallow-repository"]).is_some_and(|out| out == "true")
 }
 
 /// The history reads fail outside git, and in a shallow clone rather than read a cut history as
 /// the whole.
 pub fn require_history(root: &Path) -> Result<()> {
-    // § f46qcnawn.e@x1vr5
+    // § f46qcnawn.e@7c5my
     if !in_git(root) {
         bail!(
             "silcrow reads git history here, and `{}` is in no git repository",
@@ -143,9 +143,19 @@ pub fn commit(root: &Path, rev: &str) -> Result<String> {
 /// The tree the worktree of the repository holding `root` commits after `git add -A`: `HEAD`
 /// with every tracked edit, deletion and untracked file the ignore rules admit. It is built in a
 /// scratch index, so what is staged never shows (g4vqb5q5m.o) and git pairs a moved file
-/// whether or not its new path is tracked. Read anew each time: a verb may write in between.
+/// whether or not its new path is tracked. A run builds it again after each of its writes.
 pub fn worktree_tree(root: &Path) -> Result<String> {
-    built_tree(root).context("cannot read the worktree")
+    let mut failed = None;
+    // Asked of the repository, so its projects share one answer.
+    let top = git::once(root, &["rev-parse", "--show-toplevel"]).map_or(root.into(), PathBuf::from);
+    let tree = crate::walk::answered(&top, "worktree tree", || {
+        built_tree(root).map_err(|e| failed = Some(e)).ok()
+    });
+    match (tree, failed) {
+        (Some(tree), _) => Ok(tree),
+        (None, failed) => Err(failed.unwrap_or_else(|| anyhow::anyhow!("git built no tree")))
+            .context("cannot read the worktree"),
+    }
 }
 
 fn built_tree(root: &Path) -> Result<String> {

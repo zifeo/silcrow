@@ -384,7 +384,7 @@ fn find_branch_ref(root: &Path, name: &str) -> Result<Option<String>> {
     })
 }
 
-// § one cmx8g7zp2.b@pqd1d, n78k6apjw.f@6qce5, n78k6apjw.g@x9w32, n78k6apjw.h@2hj77
+// § one cmx8g7zp2.b@qpytq, n78k6apjw.f@qyxnm, n78k6apjw.g@tpcwk, n78k6apjw.h@j8v3d
 /// The ids of `ids` that a removed law carried: the first-parent history of the default
 /// branch held them in the decision notes of the project at `dir`, and neither its tip nor
 /// `HEAD` declares them as a law's id or alias anchor, or the fork point of `HEAD` with that
@@ -843,7 +843,7 @@ impl Located {
 /// the rename git reads between the two, so a moved project reads what it published before the
 /// move and what a later revision holds after it.
 pub fn locate(root: &Path, rev: &str) -> Result<Located> {
-    // § cmx8g7zp2.c@jsybw
+    // § cmx8g7zp2.c@htcxc
     let top = crate::workspace::root_of(root);
     let rel = root.strip_prefix(&top).unwrap_or(Path::new(""));
     let here = match rel.to_string_lossy() {

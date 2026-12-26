@@ -206,6 +206,14 @@ fn a_moved_nested_end_leaves_the_outer_to_fix_and_the_inner_a_drift() {
     assert!(text.contains(&drifted(&inner)), "{text}");
     let line = accept_line(&text);
     assert!(line.contains(&inner) && !line.contains(&outer), "{text}");
+    // j38jtk0t2: `diff` names the same error, and the drift is what it reviews.
+    let (review, passed) = run(root, &["diff"]);
+    assert!(passed, "{review}");
+    assert!(
+        review.contains("the graph is broken (1 error(s))"),
+        "{review}"
+    );
+    assert!(review.contains(&fixable(&outer)), "{review}");
     let held = marker(root, &outer);
     let (fixed, _) = run(root, &["fix", "--write"]);
     assert_ne!(marker(root, &outer), held, "{fixed}");

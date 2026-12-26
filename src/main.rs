@@ -578,7 +578,7 @@ fn run() -> Result<()> {
                 None if args.all => ws.local(),
                 None => vec![ws.require(&cwd)?],
             };
-            // § d0ta3jafx.z@42kzh
+            // § d0ta3jafx.z@ewb2z
             for project in &projects {
                 side::require_commits(&project.dir)?;
             }
@@ -642,9 +642,7 @@ fn run() -> Result<()> {
             };
             let laws: Vec<String> = laws.iter().map(address::Address::rooted).collect();
             // § end d0ta3jafx.a
-            for project in &projects {
-                name_broken_graph(read, project, end.as_deref())?;
-            }
+            name_broken_graphs(read, &projects, end.as_deref())?;
             diff::run(
                 read,
                 &projects,
@@ -683,13 +681,13 @@ fn run() -> Result<()> {
             )
         }
         Some(Commands::Fix(args)) => {
-            // § one egfcsmhyg@ps2a3
+            // § one egfcsmhyg@p7d0q
             let mut projects = if args.all {
                 ws.local()
             } else {
                 vec![ws.require(&cwd)?]
             };
-            // § sz5rb62rg.f@gmwmy
+            // § sz5rb62rg.f@8n32d
             let mut unrecorded: Vec<&workspace::ProjectRef> = Vec::new();
             if !args.remint {
                 let mut recorded = Vec::new();
@@ -709,7 +707,7 @@ fn run() -> Result<()> {
                 anyhow::bail!("{unrecorded_error}");
             }
             // § end sz5rb62rg.f
-            // § z0xqn70bp.h@ckt19
+            // § z0xqn70bp.h@4fpgs
             let spelled = |project: &workspace::ProjectRef, text: &str| {
                 format!("[{}] {}", project.key, check::spelled(&ws, project, text))
             };
@@ -717,7 +715,7 @@ fn run() -> Result<()> {
                 out::release(spelled_output(&ws, project, written).as_bytes());
             };
             // § end z0xqn70bp.h
-            // § sz5rb62rg.g@n03cn
+            // § sz5rb62rg.g@47fsw
             if args.remint {
                 let binary = scheme::Scheme::binary();
                 for project in &projects {
@@ -732,7 +730,7 @@ fn run() -> Result<()> {
                 }
             }
             // § end sz5rb62rg.g
-            // § fcknw57x1.c@2ygyp
+            // § fcknw57x1.c@77q16
             let resolved = conflict::resolve_digests(&ws, &projects, mode.is_dry())?;
             conflict::refuse(&ws, &resolved)?;
             // A dry run reads each file it resolved as the write leaves it, so both read one tree.
@@ -742,7 +740,7 @@ fn run() -> Result<()> {
                 }
             }
             // § end fcknw57x1.c
-            // § egfcsmhyg.g@6c8hx
+            // § egfcsmhyg.g@tj67a
             let mut failed: Vec<String> = unrecorded
                 .iter()
                 .map(|project| spelled(project, &unrecorded_error))
@@ -858,7 +856,7 @@ fn run() -> Result<()> {
             require_schemes(&ws)?;
             let (project, addrs) = address::resolve_one_project(&ws, near, &args.addrs)?;
             let project = ws.require(&project.dir)?;
-            // § d0ta3jafx.c@6q5gg
+            // § d0ta3jafx.c@ef3ch
             let mut addrs: Vec<String> = addrs.iter().map(address::Address::local).collect();
             addrs.sort();
             addrs.dedup();
@@ -876,7 +874,7 @@ fn run() -> Result<()> {
             )
         }
         Some(Commands::Eject(args)) => {
-            // § qeka6zh48.a@stmav
+            // § qeka6zh48.a@7jgnw
             let projects = if args.all {
                 ws.local()
             } else {
@@ -885,7 +883,7 @@ fn run() -> Result<()> {
             eject::run(&ws, &projects, mode.is_dry())
         }
         Some(Commands::Accept(args)) if args.drifted => {
-            // § xnsbksxv6.h@yybea
+            // § xnsbksxv6.h@cm6k4
             let projects = if args.all {
                 ws.local()
             } else {
@@ -893,7 +891,7 @@ fn run() -> Result<()> {
             };
             // § end xnsbksxv6.h
             require_schemes(&ws)?;
-            // § xnsbksxv6.i@7w6f5
+            // § xnsbksxv6.i@zhqfv
             let filter = check_filter(&ws, &projects, &cwd, &args.path)?;
             let paths = filter.as_ref().map_or(&[][..], |f| f.paths.as_slice());
             let label = filter.as_ref().map(|f| f.label.as_str());
@@ -907,7 +905,7 @@ fn run() -> Result<()> {
                 .iter()
                 .map(|addr| address::resolve(&ws, near, addr))
                 .collect::<Result<Vec<_>>>()?;
-            // § xnsbksxv6.l@zazwk
+            // § xnsbksxv6.l@5vdft
             let here = match (near, addrs.first()) {
                 (Some(here), _) => here,
                 (None, Some(first)) if !first.project.external => first.project,
@@ -918,9 +916,9 @@ fn run() -> Result<()> {
         }
         Some(Commands::Log(args)) => {
             side::require_commits(&cwd)?;
-            // § j38jtk0t2.c@tjwfb
+            // § j38jtk0t2.c@3pd8s
             let head = side::Tree::at(&ws.root, "HEAD")?;
-            // § g4vqb5q5m.t@czs3s
+            // § g4vqb5q5m.t@gr2ve
             // The worktree is hidden to revisions: the address resolves in the projects `HEAD`
             // holds, from the project `HEAD` holds where the run starts, and an address spelled
             // with a path the worktree moved resolves where `HEAD` held that project.
@@ -966,7 +964,7 @@ fn run() -> Result<()> {
             log::run(&held.dir, Some(&held.dir), &id, args.verbose)
         }
         Some(Commands::Stats(args)) if args.history => {
-            // § f46qcnawn.g@x0wmm
+            // § f46qcnawn.g@vw9ct
             side::require_commits(&cwd)?;
             let range = match &args.range {
                 // The range is read in a checkout of its end, where `HEAD` names that end.
@@ -1124,7 +1122,7 @@ fn run_check(
     prefix: bool,
     output: CheckOutput,
 ) -> Result<()> {
-    // § f46qcnawn.h@t3vfd
+    // § f46qcnawn.h@rh14b
     let point = check_point(ws, base, output.json)?;
     // § j44p1s9z8.f@6d83a
     let every = ws.local();
@@ -1240,7 +1238,7 @@ fn check_point(
     base: Option<&str>,
     json: bool,
 ) -> Result<Option<String>> {
-    // § j44p1s9z8.h@39t8j
+    // § j44p1s9z8.h@vnzwb
     if let Some(base) = base {
         return base::named(&ws.root, base).map(Some);
     }
@@ -1309,18 +1307,19 @@ fn require_closed_graph(ws: &workspace::Workspace, project: &workspace::ProjectR
     Ok(())
 }
 
-/// Each error of the graph `diff` reviews, on stderr before the review, which still shows every
+/// Each error of the graphs `diff` reviews, on stderr before the review, which still shows every
 /// law it can read. A drifted pin is what the review exists to show, so it is none. A range
 /// names the errors of the graph its right end commits, `at`, never those of the worktree.
-fn name_broken_graph(
+fn name_broken_graphs(
     ws: &workspace::Workspace,
-    project: &workspace::ProjectRef,
+    projects: &[&workspace::ProjectRef],
     at: Option<&str>,
 ) -> Result<()> {
-    // § j38jtk0t2@p0kjg
-    let report = check::validate(ws, &[project], false)?;
-    // § one j38jtk0t2.b@g3red
-    print_graph_errors(&report.errors, at);
+    // § j38jtk0t2@md3wg
+    for errors in check::errors_of(ws, projects)? {
+        // § one j38jtk0t2.b@eawcy
+        print_graph_errors(&errors, at);
+    }
     Ok(())
 }
 

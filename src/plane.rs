@@ -10,7 +10,7 @@ fn dry_run_notes(ws: &Workspace) {
     }
 }
 
-// § one f46qcnawn.d@fqbg9, qmvyyezgg.e@b05q3
+// § one f46qcnawn.d@jg1s1, qmvyyezgg.e@73xpz
 /// The change of `default-branch` that every comparison reads past, or why the default branch
 /// cannot be read. Nothing before the first commit, or outside git.
 fn published_rewrite(ws: &Workspace) -> Option<String> {
