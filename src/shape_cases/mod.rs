@@ -25,6 +25,7 @@ mod prisma;
 mod protobuf;
 mod python;
 mod rust;
+mod sql;
 mod toml;
 mod tsx;
 mod typescript;
@@ -95,7 +96,7 @@ fn every_byte_reaches_the_walk(lang: &LangSpec, src: &str, line: usize) {
 
 #[test]
 fn a_crlf_file_hashes_as_its_lf_form() {
-    let cases: [(&LangSpec, &str, usize); 21] = [
+    let cases: [(&LangSpec, &str, usize); 22] = [
         (&RUST, "fn f() -> String {\n    // pin\n    let s = \"a\nb\";\n    let r = r#\"c\nd\"#;\n    go(s, r)\n}\n", 2),
         (&PYTHON, "def f(x):\n    # pin\n    s = \"\"\"a\nb\"\"\"\n    t = f\"\"\"c\n{x}\nd\"\"\"\n    return 'e\\\nf' + s + t\n", 2),
         (&JAVASCRIPT, "function f(x) {\n  // pin\n  const s = `a\nb${x}\nc`;\n  const t = 'd\\\ne';\n  return <p>\n    g\n  </p>;\n}\n", 2),
@@ -117,6 +118,7 @@ fn a_crlf_file_hashes_as_its_lf_form() {
         (&LUA, "local function f()\n  -- pin\n  local s = [[a\nb]]\n  return s .. \"c\"\nend\n", 2),
         (&PROTOBUF, "message A {\n  // pin\n  string b = 1 [default = \"c\"];\n}\n", 2),
         (&WIT, "interface a {\n  /// b\n  /// c\n  // pin\n  d: func() -> string;\n}\n", 4),
+        (&SQL, "-- pin\nCREATE FUNCTION f() AS $$\nBEGIN\n  x := 'a\nb';\nEND $$, $t$c\nd$t$;\n", 1),
     ];
     for (lang, src, line) in cases {
         let crlf = src.replace('\n', "\r\n");
@@ -150,6 +152,7 @@ fn every_byte_of_a_span_reaches_the_walk() {
         (&LUA, "function f(s)\n  return s .. 'a b' .. [[c d]] .. \"e\\n f\" .. 0x1f\nend\n"),
         (&PROTOBUF, "// pin\nsyntax = \"proto3\";\nmessage A {\n  string b = 1 [json_name = \"c d\"];\n}\n"),
         (&WIT, "// pin\npackage a:b@1.0.0;\ninterface c {\n  d: func(e: list<u8>) -> option<u32>;\n}\n"),
+        (&SQL, "-- pin\nCREATE TABLE \"a b\" (c text DEFAULT 'd e', f int[] CHECK (f <> ARRAY[1, 2])) /*+ g */;\n"),
     ] {
         every_byte_reaches_the_walk(lang, src, 1);
     }

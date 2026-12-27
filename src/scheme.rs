@@ -3,8 +3,8 @@ use std::path::Path;
 
 /// Each part of the hashing scheme and the version this binary hashes it with, in the order the
 /// `scheme` attribute of a Silcrow block names them.
-pub const PARTS: [(&str, u32); 22] = [
-    // § d1bc2zca5.h@j645x
+pub const PARTS: [(&str, u32); 23] = [
+    // § d1bc2zca5.h@7qxg3
     ("core", 26),
     ("md", 25),
     ("rust", 27),
@@ -26,6 +26,7 @@ pub const PARTS: [(&str, u32); 22] = [
     ("lua", 26),
     ("protobuf", 26),
     ("wit", 26),
+    ("sql", 29),
     ("fallback", 25),
 ];
 
@@ -54,7 +55,7 @@ impl Scheme {
     /// The scheme a `scheme` attribute writes. A part this binary does not know concerns none of
     /// its pins and is passed over.
     pub fn parse(value: &str) -> anyhow::Result<Self> {
-        // § sz5rb62rg.d@4ffmb
+        // § sz5rb62rg.d@zcpy3
         let bad = || {
             anyhow::anyhow!(
                 "`scheme=\"{value}\"` is not a hashing scheme: a version, then `<part>=<version>` for each part at another"
@@ -96,7 +97,7 @@ impl Scheme {
 
 impl std::fmt::Display for Scheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // § sz5rb62rg.d@3aj11
+        // § sz5rb62rg.d@ha3fg
         let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
         let base = self
             .0

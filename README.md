@@ -4,7 +4,7 @@ Silcrow is an overlay for your coding agent that binds the code it writes to the
 
 [Lade](https://github.com/zifeo/lade) and [Substantial](https://github.com/zifeo/substantial) run on it, and Silcrow governs its own code the same way.
 
-It reads Rust, Python, JavaScript, TypeScript, HTML, CSS, Terraform, Bash, Lua, YAML and Helm, Dockerfile, Prisma, TOML, Protobuf, WIT, Markdown and a few more with tested grammars, listed in [Languages](#languages). Another language works with a coarser fallback until it gets a grammar: [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) to request one.
+It reads Rust, Python, JavaScript, TypeScript, HTML, CSS, Terraform, Bash, Lua, YAML and Helm, Dockerfile, Prisma, TOML, Protobuf, WIT, SQL, Markdown and a few more with tested grammars, listed in [Languages](#languages). Another language works with a coarser fallback until it gets a grammar: [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) to request one.
 
 ## Why
 
@@ -238,7 +238,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-`VERSION=0.5.1` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
+`VERSION=0.6.0` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
 
 Then, at the root of a git repository:
 
@@ -505,14 +505,15 @@ Tested grammars, parsed with Tree-sitter, Helm templates included under YAML:
 | Lua | `.lua` |
 | Protobuf | `.proto` |
 | WIT | `.wit` |
+| SQL | `.sql` |
 | Markdown | `.md`, `.markdown`, `.mdx` |
 
-Some give a marker a construct of its own: a JSX child, a Rust macro entry, a Cedar policy, a Dockerfile instruction, a TOML table or pair, a YAML entry or sequence item. In Protobuf and WIT the file is a construct, so a marker at its top spans the file, and one above a message, an interface or a world spans that item.
+Some give a marker a construct of its own: a JSX child, a Rust macro entry, a Cedar policy, a Dockerfile instruction, a TOML table or pair, a YAML entry or sequence item, a SQL statement. In Protobuf and WIT the file is a construct, so a marker at its top spans the file, and one above a message, an interface or a world spans that item.
 
 Every other language, Go, Java, Kotlin, C, C++ and Ruby included, gets a fallback pin over the text from the marker to the end of the file, or to its `§ end`, so any edit in that stretch drifts it. `fix` and `check` warn once per such file and link an issue to request the grammar:
 
 ```text
-WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), toml (.toml), ini (.service, .mount, .socket, .timer, .path, .target), kcl (.k), lua (.lua), protobuf (.proto), wit (.wit), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
+WRN svc/pay.go: `Go` has no tested grammar, so its pins use a fallback heuristic. Each span runs to the end of the file, or to its `§ end` line, so a pin is coarse and will drift often. Tested languages: rust (.rs), python (.py), javascript (.js, .jsx, .mjs, .cjs), typescript (.ts, .mts, .cts), tsx (.tsx), html (.html, .htm), css (.css), hcl (.hcl, .tf, .tfvars), bash (.sh, .bash), yaml (.yaml, .yml), cedar (.cedar), dockerfile (.dockerfile, .containerfile), prisma (.prisma), jsonc (.jsonc), toml (.toml), ini (.service, .mount, .socket, .timer, .path, .target), kcl (.k), lua (.lua), protobuf (.proto), wit (.wit), sql (.sql), markdown (.md, .markdown, .mdx). Search existing requests: https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar%3A+Go  Request support: https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+Go
 ```
 
 Avoid the fallback for code that carries laws. To request the grammar of another language, check the [existing requests](https://github.com/zifeo/silcrow/issues?q=is%3Aissue+Add+tested+grammar) and [open an issue](https://github.com/zifeo/silcrow/issues/new?title=Add+tested+grammar%3A+) if yours is missing.
@@ -619,11 +620,11 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.5.1 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.6.0 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.5.1` with `version: 0.5.1` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.5.1` holds it for a container job.
+`uses: zifeo/silcrow@v0.6.0` with `version: 0.6.0` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.6.0` holds it for a container job.
 
 With `CI` set, `check` compares against the merge-base of `HEAD` and the merge target the forge names (GitHub, GitLab, Bitbucket, Azure Pipelines, Jenkins, Buildkite, Woodpecker), or `--base <ref>`. It prints the `diff --md` packet, appends it to the GitHub job summary where the person who merges reads it, and names each change under it. Those pass: only what breaks the graph fails, so a legitimate `accept` never turns CI red. Under `drafts="error"`, each draft the tree holds fails it too. The check reads the history of the target for the ids a removed law held, so a shallow clone fails: hence `fetch-depth: 0`.
 
@@ -638,7 +639,7 @@ silcrow:
     GIT_DEPTH: 0
   script:
     - apk add --no-cache bash curl git
-    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.5.1 OUT_DIR=/usr/local/bin bash
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.6.0 OUT_DIR=/usr/local/bin bash
     - silcrow check --all --review-out silcrow-review.md
   artifacts:
     paths: [silcrow-review.md]

@@ -1696,7 +1696,7 @@ fn drift_messages(
     drifts: &[span::Drift],
     explain: bool,
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@rtj8w
+    // § z0xqn70bp.a@t1bwc
     let fallback = || {
         drifts
             .iter()
@@ -3947,7 +3947,7 @@ fn older_steps(
     if groups.is_empty() {
         return None;
     }
-    // § a4wspz4b2.f@x4y9p
+    // § a4wspz4b2.f@cbz1k
     let mut moved: Vec<scheme::Move> = Vec::new();
     for (recorded, _) in &groups {
         for part in recorded.moved_all(binary) {

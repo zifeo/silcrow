@@ -54,12 +54,12 @@ const HELP_AFTER: &str = "\
 `install` writes the `AGENTS.md` block and the hooks in this repo, \
 and `install --dry-run` reports each one that differs from this binary.";
 
-// § a4wspz4b2.d@6v5h3
+// § a4wspz4b2.d@8esv7
 /// The version `--version` prints, with the hashing scheme of `scheme::PARTS` written as a block
 /// records it, which a test holds equal, so `upgrade` can read the scheme of the binary it installed.
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    ", hashing scheme 26 md=25 rust=27 js=27 python=27 html=25 css=25 hcl=25 helm=28 cedar=25 dockerfile=25 prisma=25 jsonc=25 fallback=25"
+    ", hashing scheme 26 md=25 rust=27 js=27 python=27 html=25 css=25 hcl=25 helm=28 cedar=25 dockerfile=25 prisma=25 jsonc=25 sql=29 fallback=25"
 );
 // § end a4wspz4b2.d
 
@@ -715,7 +715,7 @@ fn run() -> Result<()> {
                 out::release(spelled_output(&ws, project, written).as_bytes());
             };
             // § end z0xqn70bp.h
-            // § sz5rb62rg.g@47fsw
+            // § sz5rb62rg.g@w5rtm
             if args.remint {
                 let binary = scheme::Scheme::binary();
                 for project in &projects {
@@ -1132,7 +1132,7 @@ fn run_check(
     };
     // § end j44p1s9z8.f
     let mut report = check::validate(ws, projects, prefix)?;
-    // § a4wspz4b2.b@ft927
+    // § a4wspz4b2.b@ryefz
     // A block whose scheme does not read fails the check of its project, which names it.
     let recorded = check::recorded_schemes(&ws.root, projects);
     let several = ws.local().len() > 1;
@@ -1361,7 +1361,7 @@ mod tests {
 
     #[test]
     fn the_version_names_the_hashing_scheme_of_this_binary() {
-        // § a4wspz4b2.d@xjsre
+        // § a4wspz4b2.d@89d7x
         assert!(
             VERSION.ends_with(&format!(", hashing scheme {}", scheme::Scheme::binary())),
             "{VERSION}"

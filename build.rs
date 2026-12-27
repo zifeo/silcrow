@@ -1,4 +1,4 @@
-//! Compiles the vendored KCL and WIT grammars and fixes the build of this binary when it is
+//! Compiles the vendored KCL, SQL and WIT grammars and fixes the build of this binary when it is
 //! compiled, the key of its cache entries. It reads the crate's own sources and starts the
 //! compiler, no project of a run.
 #![allow(clippy::disallowed_methods)]
@@ -6,12 +6,14 @@
 use std::path::{Path, PathBuf};
 
 const KCL: &str = "vendor/tree-sitter-kcl/src";
+const SQL: &str = "vendor/tree-sitter-sql/src";
 const WIT: &str = "vendor/tree-sitter-wit/src";
 
 fn main() {
     grammar(KCL, "tree-sitter-kcl");
+    grammar(SQL, "tree-sitter-sql");
     grammar(WIT, "tree-sitter-wit");
-    // § faq86xmas.i@p6svy
+    // § faq86xmas.i@jhpf6
     let mut hasher = blake3::Hasher::new();
     let mut files = vec![
         PathBuf::from("build.rs"),
@@ -20,6 +22,7 @@ fn main() {
     ];
     rust_files(Path::new("src"), &mut files);
     vendored_files(Path::new(KCL), &mut files);
+    vendored_files(Path::new(SQL), &mut files);
     vendored_files(Path::new(WIT), &mut files);
     files.sort();
     for file in &files {

@@ -20,7 +20,7 @@ pub fn language_label(ext: &str) -> String {
 /// The warning for a file whose extension has no tested grammar: its pins are coarse, so it
 /// names the languages that pin a construct and where to ask for one more.
 pub fn notice(path: &Path, ext: &str) -> String {
-    // § k6rfj5k37.e@wwrbz
+    // § k6rfj5k37.e@jmfy5
     let lang = language_label(ext);
     let title = format!("Add tested grammar: {lang}");
     let search = format!("{ISSUES}?q={}", query_encode(&format!("is:issue {title}")));
@@ -157,7 +157,7 @@ enum Comment {
 /// name strips nothing: a wrapper its language does not use may be code there, as `#define`
 /// in C, `n--` in Go or `//` in Nix, its merge operator.
 fn comment_syntax(ext: &str) -> &'static [Comment] {
-    // § k6rfj5k37.e@5j8q7
+    // § k6rfj5k37.e@tepa2
     use Comment::*;
     match ext {
         "go" | "java" | "kt" | "kts" | "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx"
@@ -166,7 +166,7 @@ fn comment_syntax(ext: &str) -> &'static [Comment] {
         "rb" | "pl" | "pm" | "r" | "cmake" | "ex" | "exs" | "jl" | "ps1" | "psm1" | "tcl"
         | "awk" | "zsh" | "fish" | "ksh" | "mk" | "nim" | "cr" | "coffee" => &[Hash],
         "nix" => &[Hash, Block],
-        "sql" | "hs" | "elm" | "ada" | "adb" | "ads" | "vhd" | "vhdl" => &[DashDash],
+        "hs" | "elm" | "ada" | "adb" | "ads" | "vhd" | "vhdl" => &[DashDash],
         "xml" | "svg" | "xhtml" | "xsl" | "xslt" | "plist" => &[Html],
         _ => &[],
     }
@@ -454,8 +454,8 @@ struct Quotes {
 }
 
 /// The quotes of a language with no tested grammar, `None` where the table does not know its
-/// string rules: a quote whose meaning depends on where it stands, as in YAML or XML, a dialect
-/// that decides what a backslash does, as in SQL, or an extension several languages share.
+/// string rules: a quote whose meaning depends on where it stands, as in YAML or XML, or an
+/// extension several languages share.
 fn quote_rules(ext: &str) -> Option<Quotes> {
     // § k6rfj5k37.e@7wbhz
     let (lines, raw): (&[char], &[char]) = match ext {
@@ -621,10 +621,7 @@ mod tests {
         assert_eq!(token(clean), token("save(x); // line\n"));
         assert_eq!(token(clean), token("save(x); /* block */\n"));
         assert_eq!(token_in("rb", clean), token_in("rb", "save(x); # hash\n"));
-        assert_eq!(
-            token_in("sql", clean),
-            token_in("sql", "save(x); -- dash\n")
-        );
+        assert_eq!(token_in("hs", clean), token_in("hs", "save(x); -- dash\n"));
         assert_eq!(
             token_in("xml", clean),
             token_in("xml", "save(x); <!-- html -->\n")
@@ -807,8 +804,8 @@ mod tests {
             token("post(\"https://pay.example.com/v2/charge-anyway\")\n")
         );
         assert_ne!(
-            token_in("sql", "q('a -- b')\n"),
-            token_in("sql", "q('a -- c')\n")
+            token_in("hs", "q(\"a -- b\")\n"),
+            token_in("hs", "q(\"a -- c\")\n")
         );
         assert_ne!(
             token_in("rb", "p(`x # y`)\n"),

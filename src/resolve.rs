@@ -1193,7 +1193,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     // § jed5hb8sa@vtm8z
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@15763
+    // § jed5hb8sa.a@6a8xt
     // The pins in the tree were written under the scheme the block of their project records.
     let recorded = match scheme_remint {
         true => crate::scheme::recorded_in(root)?,
@@ -1262,7 +1262,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     }
 }
 
-// § one sz5rb62rg.a@2py83, qmvyyezgg.g@1h2ap
+// § one sz5rb62rg.a@deba1, qmvyyezgg.g@4cp4e
 /// Writes this binary's hashing scheme in the block of the project at `root`, which then records
 /// that every pin of the project was written under it or is a drift to read.
 fn record_scheme(root: &Path, dry_run: bool) -> Result<()> {
@@ -1455,7 +1455,7 @@ fn run_remint_digests(
     dry_run: bool,
     recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@r6cd1
+    // § jed5hb8sa.a@8d4yh
     let root = project.dir.as_path();
     let binary = crate::scheme::Scheme::binary();
     if let Some(recorded) = &recorded {
