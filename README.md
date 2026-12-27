@@ -238,7 +238,7 @@ Prebuilt binaries for macOS (x86_64, aarch64) and Linux (x86_64, aarch64, gnu an
 curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | bash
 ```
 
-`VERSION=0.6.0` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
+`VERSION=0.5.2` pins a release, `OUT_DIR=~/.local/bin` changes the folder, `PLATFORM=x86_64-unknown-linux-musl` overrides detection, each on the `bash` side of the pipe. From crates.io: `cargo install silcrow --locked`.
 
 Then, at the root of a git repository:
 
@@ -596,6 +596,8 @@ The diff of each file follows the list. Here `AGENTS.md` held only the block, so
 | `post-merge` | Runs `check` after a pull or merge, and fails on a law changed by one side and its marker by the other. |
 | `post-rewrite` | Runs `check` after a rebase or `commit --amend`. |
 
+In a monorepo, `pre-push` checks every project. The other hooks check the projects the change touches, and those that cite a project whose Markdown it changed, so a commit outside every project costs a tenth of a second. Set `SILCROW_TIMINGS=1` to see where a slow run spends its time.
+
 Each hook is a three-line script that runs `exec silcrow hook <event>`. Silcrow never overwrites a hook it did not write: where hk, husky, lefthook, pre-commit or `core.hooksPath` runs your hooks, `install` writes none and names the line `silcrow hook <event> "$@"` to add for each event. Run Silcrow after your formatters and the linters that fix in place, so it checks the code they leave.
 
 While a merge conflict is unresolved, the verbs fail before reading the graph and name each conflicted file. Two branches that each re-pinned one marker conflict on its line alone: `silcrow fix` writes each such marker bare and names its address to read and accept. Never resolve such a conflict by taking one side's `@digest`.
@@ -620,11 +622,11 @@ check:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.6.0 OUT_DIR="$RUNNER_TEMP" bash
+    - run: curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.5.2 OUT_DIR="$RUNNER_TEMP" bash
     - run: $RUNNER_TEMP/silcrow check --all
 ```
 
-`uses: zifeo/silcrow@v0.6.0` with `version: 0.6.0` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.6.0` holds it for a container job.
+`uses: zifeo/silcrow@v0.5.2` with `version: 0.5.2` installs the same binary and puts it on `PATH`, and the image `ghcr.io/zifeo/silcrow:0.5.2` holds it for a container job.
 
 With `CI` set, `check` compares against the merge-base of `HEAD` and the merge target the forge names (GitHub, GitLab, Bitbucket, Azure Pipelines, Jenkins, Buildkite, Woodpecker), or `--base <ref>`. It prints the `diff --md` packet, appends it to the GitHub job summary where the person who merges reads it, and names each change under it. Those pass: only what breaks the graph fails, so a legitimate `accept` never turns CI red. Under `drafts="error"`, each draft the tree holds fails it too. The check reads the history of the target for the ids a removed law held, so a shallow clone fails: hence `fetch-depth: 0`.
 
@@ -639,7 +641,7 @@ silcrow:
     GIT_DEPTH: 0
   script:
     - apk add --no-cache bash curl git
-    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.6.0 OUT_DIR=/usr/local/bin bash
+    - curl -fsSL https://raw.githubusercontent.com/zifeo/silcrow/main/installer.sh | VERSION=0.5.2 OUT_DIR=/usr/local/bin bash
     - silcrow check --all --review-out silcrow-review.md
   artifacts:
     paths: [silcrow-review.md]

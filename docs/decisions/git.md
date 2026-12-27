@@ -72,9 +72,11 @@ Git runs a hook as a script in a directory it chooses. The script stays a few li
 
 - (e) A hook that runs after git acted, `post-merge` or `post-rewrite`, reports and exits non-zero on failure, and never undoes what git did.
 
-- (f) Every hook event acts on every project of the workspace that is not external, as `--all` does.
+- (f) ~~Every hook event acts on every project of the workspace that is not external, as `--all` does.~~
 
-Hooks are thin technical commands, one per git event. Clause (f) follows from P6 in the [theory](theory.md): a hook checks the whole change, whichever projects it touches.
+- (g) `pre-push` acts on every project of the workspace that is not external, as `--all` does. Every other event acts on each that holds a file the change touches, on each that cites a project whose Markdown it touches, and on every one when the change touches an `AGENTS.md` or a file that tells git what to list.
+
+Hooks follow from P6 in the [theory](theory.md): a hook checks the whole change. A project outside (g) reads as before.
 
 A repository whose hooks a manager runs, through `core.hooksPath` or its own configuration, had Silcrow's scripts written beside the manager's, where git never ran them or where they replaced what the manager wrote. The manager owns the hooks there, and the person adds Silcrow's line to it.
 
@@ -90,13 +92,15 @@ A branch nobody else has seen is a draft. A hook that blocks its work-in-progres
 
 - (b) A partially staged file that `fix` would rewrite is refused, and nothing is written.
 
-- (c) When the worktree holds a project whose `AGENTS.md` the index does not hold as one, the commit fails and names it, so a commit is never checked under other projects than the worktree's.
+- (c) ~~When the worktree holds a project whose `AGENTS.md` the index does not hold as one, the commit fails and names it, so a commit is never checked under other projects than the worktree's.~~
 
 - (d) `check` run by hand warns on an untracked file that changes what a pin reads, and names it, since a hook and a CI checkout do not read it.
 
 - (e) While the current branch is not shared, `pre-commit` prints each finding as a warning, says the branch is not shared, and lets the commit through, writing nothing `fix` rewrote. Once the branch is shared, it blocks as (a) to (c) say.
 
 - (f) A branch is shared when it is the default branch, or when a remote-tracking ref of its name exists for any remote.
+
+- (g) When the change touches a project and the worktree holds one whose `AGENTS.md` the index does not hold, the commit fails and names it, so a commit is never checked under other projects than the worktree's.
 
 The warning on a branch nobody shares must not become a way to share what it let through. A merge into the default branch runs no `pre-commit`, and a push shares what it carries whatever branch it was committed on. So the gate sits where the change becomes shared: at a merge commit into a shared branch and at a push that updates a branch a remote already holds or the default branch. A new branch pushed for review shares nothing yet, and CI checks it anyway.
 

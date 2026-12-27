@@ -4,17 +4,26 @@ Run `silcrow upgrade` for the latest release. Each **Upgrade** section targets t
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-26
+## [0.5.2] - 2026-12-27
 
 ### Upgrade
 
-Run `silcrow upgrade --version 0.6.0`, then `silcrow fix --remint` (add `--all` in a monorepo). Commit the migration separately. The scheme moved for SQL alone: only pins in `.sql` files needed new digests. A marker with no `§ end` in a `.sql` file read to the end of the file and now reads its statement, so read each law the remint names.
+Run `silcrow upgrade --version 0.5.2`, then `silcrow fix --remint` (add `--all` in a monorepo). Commit the migration separately. The scheme moved for SQL alone: only pins in `.sql` files needed new digests. A marker with no `§ end` in a `.sql` file read to the end of the file and now reads its statement, so read each law the remint names.
 
 ### Added
 
 - SQL gained a tested grammar, for every dialect: a marker reads the statement below it, a function, procedure or trigger through the end of its body included, and a `§ one` marker reads one column or constraint. An edit of another table no longer moves the pin, and `check` no longer warns about `.sql` files.
+- `SILCROW_TIMINGS=1` printed the time of each phase and of git on stderr, with no path and no id, so a slow run can be reported.
 
-[0.6.0]: https://github.com/zifeo/silcrow/compare/v0.5.1...v0.6.0
+### Changed
+
+- In a monorepo, a commit, a merge and a rebase checked only the projects they touched, and those that cite a project whose Markdown they changed. The hooks had copied the whole repository and checked every project each time. `pre-push` and `check --all` in CI still read them all. On a synthetic repository of 25 projects and 2,000 commits, a commit outside every project went from 8.4 seconds to 0.1, one that changed 100 pins from 3.8 to 2.1, and the check after a rebase from 8.4 to 1.1.
+- Every command started faster in a large repository: it searched the whole tree for conflict markers and read every directory for a project before it did its work.
+- A new or reminted law in a monorepo no longer cost a pattern per law and per line of every other project.
+- `fix --remint` read the history of a large project faster: it moved one copy from commit to commit, where it had written the whole project again for each.
+- `silcrow agent check` told an agent to run `check` once, before it hands a change on.
+
+[0.5.2]: https://github.com/zifeo/silcrow/compare/v0.5.1...v0.5.2
 
 ## [0.5.1] - 2026-12-26
 

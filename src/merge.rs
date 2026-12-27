@@ -14,7 +14,7 @@ pub struct MergeReport {
 }
 
 pub fn parent_conflicts(ws: &Workspace) -> Result<MergeReport> {
-    // § dveb6b5vj@66n6z
+    // § dveb6b5vj@kz0k0
     let root = ws.root.as_path();
     let parents = head_parents(root);
     if parents.len() < 2 {
@@ -131,7 +131,7 @@ fn changed_law_ids(
     rev: &str,
     changed: &BTreeSet<PathBuf>,
 ) -> Result<BTreeSet<String>> {
-    // § dveb6b5vj.a@gvqgk
+    // § dveb6b5vj.a@71vhp
     let mut sides: [BTreeMap<String, LawSnapshot>; 2] = Default::default();
     for rel in changed {
         if !is_decision(ws, base, rel)? && !is_decision(ws, rev, rel)? {
@@ -154,7 +154,7 @@ fn changed_marker_ids(
     rev: &str,
     changed: &BTreeSet<PathBuf>,
 ) -> Result<BTreeSet<String>> {
-    // § dveb6b5vj.a@d7yaq
+    // § dveb6b5vj.a@1zexz
     let mut sides: [BTreeMap<String, Vec<String>>; 2] = Default::default();
     for rel in changed {
         if is_decision(ws, base, rel)? || is_decision(ws, rev, rel)? {
@@ -234,7 +234,7 @@ fn law_map(scan: &Scan) -> BTreeMap<String, LawSnapshot> {
 /// The key of the project `rev` holds a workspace-relative path in: the deepest nested project
 /// that revision holds above it, or the root.
 fn project_at(ws: &Workspace, rev: &str, rel: &Path) -> Result<String> {
-    // § f46qcnawn.g@9b923
+    // § f46qcnawn.g@dx5qr
     Ok(crate::published::projects_at(&ws.root, rev)?
         .into_iter()
         .filter(|dir| rel.starts_with(dir))
@@ -246,7 +246,7 @@ fn project_at(ws: &Workspace, rev: &str, rel: &Path) -> Result<String> {
 /// Whether `rel`, relative to the workspace root, is a decision note at `rev`, under the block
 /// and the nested projects `rev` holds.
 fn is_decision(ws: &Workspace, rev: &str, rel: &Path) -> Result<bool> {
-    // § f46qcnawn.g@g9q8e
+    // § f46qcnawn.g@881sh
     let key = project_at(ws, rev, rel)?;
     let (dir, inner) = match key.as_str() {
         "." => (ws.root.clone(), rel),

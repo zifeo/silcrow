@@ -14,7 +14,7 @@ pub fn run(
     json: bool,
     id: Option<String>,
 ) -> Result<()> {
-    // § v0nc7pmm7@9kqha
+    // § v0nc7pmm7@915wn
     let mut registers = Vec::new();
     for project in projects {
         let scan = parse::scan_root(&project.dir)?;

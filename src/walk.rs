@@ -71,6 +71,17 @@ pub fn forget() {
     walks().lock().expect("walk cache").clear();
 }
 
+/// `forget`, for what was read at or below `dir` alone: a directory whose writer is its one reader.
+pub fn forget_below(dir: &Path) {
+    let elsewhere = |path: &Path| !path.starts_with(dir);
+    let mut answers = answers().lock().expect("git answers");
+    answers.retain(|(root, _), _| elsewhere(root));
+    let mut listings = listings().lock().expect("listing cache");
+    listings.retain(|(root, _), _| elsewhere(root));
+    let mut walks = walks().lock().expect("walk cache");
+    walks.retain(|(_, root), _| elsewhere(root));
+}
+
 /// `walk()` of `root`, once between two writes of a run `read_only_run` marked.
 fn walked(
     kind: &'static str,
@@ -228,13 +239,16 @@ const SKIP_DIRS: &[&str] = &["target", "node_modules", ".cargo"];
 /// Whether a walk leaves out the directory at `path`: `.git`, and a directory named in
 /// `SKIP_DIRS` outside git or, in git, holding no file git tracks or does not ignore.
 pub fn skips_dir(path: &Path) -> Result<bool> {
-    // § r4dndth75.b@vca7d
+    // § r4dndth75.b@1rny9
     let name = path.file_name().unwrap_or_default();
     if name == ".git" {
         return Ok(true);
     }
     if !SKIP_DIRS.iter().any(|skip| name == *skip) {
         return Ok(false);
+    }
+    if let Some(held) = held_in_listing(path) {
+        return Ok(!held);
     }
     match git_listed(path)? {
         Some(listed) => Ok(listed.is_empty()),
@@ -279,7 +293,7 @@ impl Project {
     /// The project at `root` as revision `rev` holds it: the block it held and the nested
     /// projects it held, nothing read from the worktree.
     pub fn at_rev(root: &Path, rev: &str) -> Result<Self> {
-        // § f46qcnawn.g@z1jx4
+        // § f46qcnawn.g@1wvvq
         let agents = crate::published::agents_at(root, rev)?;
         let mut project = Self::configured(
             root,
@@ -752,36 +766,116 @@ fn respelled(dir: &Path, path: &Path) -> Result<Option<PathBuf>> {
 /// The files under `dir` that git tracks or that are untracked and not ignored, none outside
 /// git, where every file counts.
 fn git_listed(dir: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@ekbxs
+    // § r4dndth75.c@abgqs
     git_ls_files(dir, &["--cached", "--others", "--exclude-standard"])
 }
 
-/// Every directory at or below `root` that holds a file git tracks or does not ignore, `None`
-/// outside a git repository git can read, where every directory counts.
-pub fn listed_dirs(root: &Path) -> Result<Option<HashSet<PathBuf>>> {
-    // § r4dndth75.c@3ak66
-    if !crate::side::in_git(root) {
+/// Whether a file git tracks or does not ignore lies below `path`, read from the listing of its
+/// repository when the run holds one: asking git for each build directory starts a process each.
+fn held_in_listing(path: &Path) -> Option<bool> {
+    if !READ_ONLY.load(Ordering::Relaxed) {
+        return None;
+    }
+    let which = ["--cached", "--others", "--exclude-standard"];
+    let key = (
+        crate::workspace::root_of(path),
+        which.iter().map(|w| w.to_string()).collect(),
+    );
+    let listings = listings().lock().expect("listing cache");
+    let files = listings.get(&key)?.as_ref()?;
+    Some(files.iter().any(|file| file.starts_with(path)))
+}
+
+/// What git lists of a repository that says where its projects are.
+pub struct RepoListing {
+    /// Each directory whose `AGENTS.md` git tracks, or that holds a file git tracks or does not
+    /// ignore beside an `AGENTS.md` git ignores.
+    pub blocks: BTreeSet<PathBuf>,
+    /// Each nested repository, a submodule or a checkout git does not track.
+    pub nested: BTreeSet<PathBuf>,
+    /// Each directory git ignores whole.
+    pub ignored: BTreeSet<PathBuf>,
+}
+
+/// The listing of the repository at `root`, none outside a git repository git can read. One
+/// walk of the tree answers it, and the run keeps the files it lists for its later walks.
+pub fn listing(root: &Path) -> Result<Option<RepoListing>> {
+    if !crate::side::in_git(root) || in_index_tree(root) {
         return Ok(None);
     }
-    let Some(files) = git_listed(root)? else {
+    let Ok(staged) = crate::git::staged(root) else {
         return Ok(None);
     };
-    let mut dirs = HashSet::new();
-    for file in &files {
-        for dir in file.ancestors().skip(1) {
-            if !dir.starts_with(root) || !dirs.insert(dir.to_path_buf()) {
-                break;
-            }
+    let Ok((untracked, ignored)) = crate::git::unstaged(root) else {
+        return Ok(None);
+    };
+    let names_block = |path: &Path| {
+        path.file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("AGENTS.md"))
+    };
+    let mut out = RepoListing {
+        blocks: BTreeSet::new(),
+        nested: BTreeSet::new(),
+        ignored: BTreeSet::new(),
+    };
+    let mut files = HashSet::new();
+    let mut tracked = HashSet::new();
+    for ([mode, _, _], rel) in staged {
+        let path = root.join(rel.as_str());
+        if mode == "160000" {
+            out.nested.insert(path.clone());
+        }
+        tracked.insert(path);
+    }
+    for rel in untracked {
+        let path = root.join(rel.as_str());
+        if rel.as_str().ends_with('/') {
+            out.nested.insert(path.clone());
+        }
+        files.insert(path);
+    }
+    files.extend(tracked.iter().cloned());
+    let mut hidden = BTreeSet::new();
+    for rel in ignored {
+        let path = root.join(rel.as_str());
+        if rel.as_str().ends_with('/') {
+            out.ignored.insert(path);
+        } else if names_block(&path) {
+            hidden.extend(path.parent().map(Path::to_path_buf));
         }
     }
-    // A nested repository git lists as one entry, its path ending in `/`.
-    dirs.extend(files.into_iter().filter(|file| crate::side::is_dir(file)));
-    Ok(Some(dirs))
+    for path in files.iter().filter(|path| names_block(path)) {
+        out.blocks.extend(path.parent().map(Path::to_path_buf));
+    }
+    // A block git ignores counts where git lists a file beside or below it.
+    hidden.retain(|dir| files.iter().any(|file| file.starts_with(dir)));
+    out.blocks.append(&mut hidden);
+    if READ_ONLY.load(Ordering::Relaxed) {
+        let mut held = listings().lock().expect("listing cache");
+        let key = |which: &[&str]| {
+            (
+                root.to_path_buf(),
+                which.iter().map(|w| w.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        held.insert(key(&["--cached"]), Some(tracked));
+        held.insert(
+            key(&["--cached", "--others", "--exclude-standard"]),
+            Some(files),
+        );
+    }
+    Ok(Some(out))
 }
 
 /// The files under `dir` that git does not track and does not ignore, which the walk reads and
 /// the index the hooks check does not hold. None outside git and in the hooks' index tree.
 pub fn untracked_files(dir: &Path) -> Result<BTreeSet<PathBuf>> {
+    // Listing what is not tracked walks the whole tree, and the run may hold that walk already.
+    if READ_ONLY.load(Ordering::Relaxed) {
+        let tracked = git_ls_files(dir, &["--cached"])?.unwrap_or_default();
+        let listed = git_listed(dir)?.unwrap_or_default();
+        return Ok(listed.difference(&tracked).cloned().collect());
+    }
     let listed = git_ls_files(dir, &["--others", "--exclude-standard"])?;
     Ok(listed.into_iter().flatten().collect())
 }
@@ -805,20 +899,19 @@ fn git_ls_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> 
     Ok(found)
 }
 
-fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
-    let root = crate::workspace::root_of(dir);
-    let dot_git = root.join(".git");
-    if !crate::side::exists(&dot_git) {
-        return Ok(None);
-    }
-    // The hooks read the index as a tree written inside the git directory itself, with a `.git`
-    // file pointing back to it: git cannot list from there, and every file of it is staged.
-    let link = crate::side::read_to_string(&dot_git).unwrap_or_default();
-    if link
-        .trim()
+/// Whether `root` is the tree the hooks write the index out as, inside the git directory itself
+/// with a `.git` file pointing back to it: git cannot list from there, and every file of it is
+/// staged.
+fn in_index_tree(root: &Path) -> bool {
+    let link = crate::side::read_to_string(root.join(".git")).unwrap_or_default();
+    link.trim()
         .strip_prefix("gitdir: ")
         .is_some_and(|git_dir| root.starts_with(git_dir))
-    {
+}
+
+fn list_files(dir: &Path, which: &[&str]) -> Result<Option<HashSet<PathBuf>>> {
+    let root = crate::workspace::root_of(dir);
+    if !crate::side::exists(root.join(".git")) || in_index_tree(&root) {
         return Ok(None);
     }
     // From the root: a hook gets GIT_INDEX_FILE relative to the root, which a nested project

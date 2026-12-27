@@ -33,7 +33,7 @@ struct Step {
 /// The log of the law `id` of the project at `root`, its current law read from `head`, the
 /// project as `HEAD` holds it, `None` when `HEAD` holds none.
 pub fn run(root: &Path, head: Option<&Path>, id: &str, verbose: bool) -> Result<()> {
-    // § s4rc762ft.a@vzs3m
+    // § s4rc762ft.a@s5bcq
     if id.len() != 9 {
         bail!("log expects a 9-character law id");
     }
@@ -163,7 +163,7 @@ pub fn rewrite_counts(root: &Path, id: &str) -> Result<Rewrites> {
 }
 
 fn rewrites_in(git: &History<'_>, id: &str) -> Result<Rewrites> {
-    // § s4rc762ft.a@d9kfs
+    // § s4rc762ft.a@fpj46
     let family = expand_family(git, id)?;
     let (steps, digests) = std::thread::scope(|s| {
         let digests = crate::par::spawn(s, || digest_changes(git.root, &family));
@@ -205,7 +205,7 @@ pub struct Repin {
 /// grain: the re-pins, oldest first, and the full hashes of those where the scheme changed,
 /// which are remints.
 fn digest_changes(root: &Path, family: &BTreeSet<String>) -> Result<(Vec<Repin>, Vec<String>)> {
-    // § s4rc762ft.b@nsj07
+    // § s4rc762ft.b@e11c6
     let mut repins: BTreeMap<String, (i64, Repin)> = BTreeMap::new();
     let mut remints = BTreeSet::new();
     for id in family {
@@ -344,7 +344,7 @@ fn repinned_addresses(
 /// the block of the project at `root` records, and nothing but minted tokens and that scheme.
 /// Both are read from the trees, which every merge of the commit carries whole.
 pub fn is_scheme_remint(root: &Path, commit: &str) -> Result<bool> {
-    // § d1bc2zca5.f@ayns8
+    // § d1bc2zca5.f@xdrac
     let parent = format!("{commit}^1");
     if !git::ok(root, &["rev-parse", "--verify", "--quiet", &parent]) {
         return Ok(false);
@@ -403,7 +403,7 @@ fn only_minted_tokens(diff: &str) -> Result<bool> {
 /// Whether `commit` changes nothing against `parent` but digests, ids, alias anchors and the
 /// scheme a block records, as a scheme remint does.
 fn moves_only_tokens(root: &Path, parent: &str, commit: &str) -> Result<bool> {
-    // § s4rc762ft.b@pq51h
+    // § s4rc762ft.b@ypqbk
     only_minted_tokens(&git::patch(
         root,
         &["diff", "--no-renames", parent, commit],
@@ -421,7 +421,7 @@ pub fn genealogy_check(
     ids: &[String],
     existed_before: &BTreeSet<String>,
 ) -> (Vec<String>, Vec<String>) {
-    // § s4rc762ft.d@q3ezd
+    // § s4rc762ft.d@h3yfn
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     for id in ids {
@@ -460,7 +460,7 @@ fn expand_family(git: &History<'_>, start: &str) -> Result<BTreeSet<String>> {
 }
 
 fn accept_pairs(git: &History<'_>, id: &str) -> Result<Vec<(String, String)>> {
-    // § s4rc762ft.a@nkjca
+    // § s4rc762ft.a@310k6
     let mut pairs = Vec::new();
     for hit in pickaxe_commits(git, id, true)? {
         let commit = hit.hash;
@@ -486,7 +486,7 @@ fn collect_steps(git: &History<'_>, family: &BTreeSet<String>, verbose: bool) ->
 
     let mut steps = Vec::new();
     for (hash, hit) in by_commit {
-        // § s4rc762ft.c@8y2rw
+        // § s4rc762ft.c@ydv16
         let diff = git_show_decisions(git, &hash)?;
         let step = if hit.remint {
             remint_step_from_diff(&diff, family, &hit.author, &hit.date)
@@ -757,7 +757,7 @@ struct PickaxeHit {
 /// that edit a line of its decision notes holding it, which a strike does without changing the
 /// count.
 fn pickaxe_commits(git: &History<'_>, id: &str, verbose: bool) -> Result<Vec<PickaxeHit>> {
-    // § s4rc762ft@17egt
+    // § s4rc762ft@s3t43
     let mut entries = Vec::new();
     for (pickaxe, paths) in [("-S", &git.dirs), ("-G", &git.notes)] {
         let out = git.read((pickaxe, id), || {
@@ -855,7 +855,7 @@ struct History<'a> {
 
 impl<'a> History<'a> {
     fn new(root: &'a Path) -> Result<Self> {
-        // § f46qcnawn.g@hdscd
+        // § f46qcnawn.g@4mqb7
         let (dirs, mut commits) = crate::published::held_dirs(root)?;
         // A first commit is read before any block was.
         let first = git::run(root, &["rev-list", "--max-parents=0", "HEAD"])?;

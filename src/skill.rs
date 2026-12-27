@@ -167,7 +167,7 @@ fn topic_explore() -> String {
 }
 
 fn topic_check() -> String {
-    // § xyd17m6cv.j@qsxd4
+    // § xyd17m6cv.j@4pak3
     format!(
         concat!(
             "# check\n\
@@ -182,6 +182,8 @@ fn topic_check() -> String {
              - A drifted pin over a whole function also warns with the laws of the callers that do not follow it: a pinned function is a boundary that only a `functional` or `follow` mark pierces. Re-read those spans too.\n\
              - It checks the nearest project above the working directory, `{run} -C <dir> check` the project of `<dir>`, and `--all` every project of the workspace in one report, each finding prefixed by its project path, as `{monorepo}` details.\n\
              - `{fix}` only pins bare markers and rewrites ids, links and marker digests, never code or secrets, so an agent sandbox can allowlist it.\n\
+             - Run it once, when the change is whole and before you hand it on. The hooks check each commit again, and CI every project, so a run after each edit or before each commit finds nothing they do not.\n\
+             - When a run is slow, set `SILCROW_TIMINGS=1` on it: it prints on stderr the time of each phase and of git, with no path and no id, to report with the slowness.\n\
              \n\
              ## Your findings first\n\
              \n\
@@ -190,7 +192,7 @@ fn topic_check() -> String {
              - `--json` prints the same findings as one JSON object, each with its kind, project, file, line, the address it names, what moved under a drift, its text, and whether it is yours. `list`, `diff` and `stats` take `--json` too.\n\
              - On a branch that no remote holds, the pre-commit hook prints each error as a warning and lets the commit through. Repair them before you push: once the branch is shared, the hooks block.\n\
              \n",
-            // § xyd17m6cv.l@6x567
+            // § xyd17m6cv.l@aha3s
             "## Formatters\n\
              \n\
              Run formatters and the linters that fix in place, such as `cargo fmt`, `cargo clippy --fix`, `ruff format`, `ruff check --fix`, `prettier` or `eslint --fix`, before Silcrow, and keep its hook last in the pre-commit order, so it checks the code they leave. A formatter rewrite moves no pin, but for the few the stated limits list. A linter autofix may, and its drift is read as any other: read each with `{diff} --law <address>`, then accept them in one call, `{run} accept <a> <b> ...`.\n\
@@ -205,7 +207,7 @@ fn topic_check() -> String {
              \n\
              ## A check that compares\n\
              \n",
-            // § j44p1s9z8@dpjcn
+            // § j44p1s9z8@qn406
             "- Without `--base`, and outside CI, it reads the tree as it stands and compares nothing. A deletion that leaves no pointer behind passes, and `diff` lists it as deleted, or as removed when the published tree held it struck. A struck clause, a tombstone or an alias anchor that no law holds fails: it is what a deletion left.\n\
          - With `--base <ref>`, or under `CI` where the forge names a merge target, it compares every project against that point, the merge-base of `HEAD` and the target in CI, and names each change a person must see before the merge, without failing on it: every pin the point held that now carries another digest, is bare or is gone, every pin added for an address it held, every id reminted, every law deleted, struck or kept only as an alias anchor, every change to the text of a law or of a clause it held, even with no pin moved, every law or clause the point did not hold, every draft the point did not hold and every `?` added to a law or clause, every `!` added to or dropped from a head, and every attribute of the Silcrow block written otherwise. It prints the count of its named changes per law, then the `diff --md` packet whenever it holds a change under a law, named or not, appends both to the file `GITHUB_STEP_SUMMARY` names, writes them to the file `--review-out` names on a forge with no job summary, ends with the named changes grouped per law, and a person reads it before the merge, which is the approval. It still fails a head whose id a removed law carried, a law the point holds struck that the tree writes active, a law or a clause the point holds struck whose struck text the tree writes otherwise, a letter the point wrote for a law that the tree still declares and no longer writes, and an active clause on a letter the point holds struck or as a tombstone, or that its history wrote. Where the block writes `drafts=\"error\"`, it also fails on each draft the tree holds, named with its text and its age. CI runs `{ci}` on a pull request, and a target the clone does not hold fails and names the fetch.\n",
             // § end j44p1s9z8
@@ -218,7 +220,7 @@ fn topic_check() -> String {
         run = run(),
         ci = cmd("check --all"),
         workflow = workflow(
-            // § one xyd17m6cv.r@khjnf
+            // § one xyd17m6cv.r@res5v
                 "  run[\"fix, then check\"] --> found{\"What does check report?\"}\n  found -->|a defect of your change| repair[\"Repair it\"]\n  found -->|a drift of your change| read[\"diff --law address: read it against its clause\"]\n  read -->|the clause no longer holds| code[\"Fix the code\"]\n  read -->|it holds| accept[\"Accept the rest in one accept call\"]\n  repair --> again[\"check again\"]\n  code --> again\n  accept --> again\n  again --> found\n  found -->|0 errors| done([\"Done\"])\n",
             &[
                 format!("Run `{}`, then `{}`.", cmd("fix"), cmd("check")),

@@ -58,6 +58,54 @@ fn unmerged(root: &Path) -> Result<BTreeSet<PathBuf>> {
     Ok(paths.map(PathBuf::from).collect())
 }
 
+/// The paths, relative to `root`, of the files git reads there with a line opening a conflict
+/// block. Opening every file of a large repository costs more than the rest of most runs, so the
+/// tree `HEAD` commits is searched once and kept, and only what differs from it is read again.
+fn opening_paths(root: &Path) -> Result<BTreeSet<PathBuf>> {
+    const OPENS: &str = "^<<<<<<<( |$)";
+    let as_paths = |found: Vec<crate::git::TopPath>| -> BTreeSet<PathBuf> {
+        found
+            .iter()
+            .map(|rel| PathBuf::from(rel.as_str()))
+            .collect()
+    };
+    let tree = crate::git::run(root, &["rev-parse", "--verify", "-q", "HEAD^{tree}"]);
+    let Ok(tree) = tree else {
+        let args = ["--untracked", "-E", OPENS];
+        return Ok(as_paths(crate::git::grep(root, &args, None, ".")?));
+    };
+    // § faq86xmas.k@05kb7
+    // A failure is not kept: it reads as none, and the run searches the tree again.
+    let committed: Option<BTreeSet<PathBuf>> =
+        crate::cache::memo(Path::new(""), &tree, &"conflict openings of a tree", || {
+            let found = crate::git::grep(root, &["-E", OPENS], Some(&tree), ".");
+            found.ok().map(as_paths)
+        });
+    let mut out = match committed {
+        Some(found) => found,
+        None => as_paths(crate::git::grep(root, &["-E", OPENS], Some(&tree), ".")?),
+    };
+    // § end faq86xmas.k
+    let mut fresh = BTreeSet::new();
+    for change in crate::git::changes(root, &["diff", "HEAD"])? {
+        for side in [change.old, change.new] {
+            fresh.insert(PathBuf::from(side.as_str()));
+        }
+    }
+    for path in crate::walk::untracked_files(root)? {
+        fresh.insert(path.strip_prefix(root).unwrap_or(&path).to_path_buf());
+    }
+    for rel in fresh {
+        let open = crate::side::read_to_string(root.join(&rel))
+            .is_ok_and(|text| text.lines().any(|line| opens(line, "<<<<<<<")));
+        match open {
+            true => out.insert(rel),
+            false => out.remove(&rel),
+        };
+    }
+    Ok(out)
+}
+
 /// Each text file of a project of `ws` that is not external with a line opening a conflict
 /// block, by absolute path, as the walk reads git: tracked, or untracked and not ignored. It
 /// reads git rather than the walk, which reads the block, so a conflict in `AGENTS.md` is named
@@ -66,10 +114,9 @@ fn opening_files(ws: &Workspace) -> Result<Vec<PathBuf>> {
     if !crate::side::exists(ws.root.join(".git")) {
         return Ok(Vec::new());
     }
-    let args = ["--untracked", "-E", "^<<<<<<<( |$)"];
-    Ok(crate::git::grep(&ws.root, &args, None, ".")?
+    Ok(opening_paths(&ws.root)?
         .iter()
-        .map(|rel| ws.root.join(rel.as_str()))
+        .map(|rel| ws.root.join(rel))
         // Git searches every file as text, and one that is not text holds no conflict block.
         .filter(|path| crate::side::read_to_string(path).is_ok())
         .filter(|path| {
@@ -82,7 +129,7 @@ fn opening_files(ws: &Workspace) -> Result<Vec<PathBuf>> {
 
 /// The operation a stopped rebase, cherry-pick or merge records in the git directory.
 fn operation(root: &Path) -> Result<Option<&'static str>> {
-    // § fcknw57x1.b@p91ht
+    // § fcknw57x1.b@rv5wp
     for (head, name) in [
         ("REBASE_HEAD", "a rebase"),
         ("CHERRY_PICK_HEAD", "a cherry-pick"),
@@ -102,7 +149,7 @@ fn operation(root: &Path) -> Result<Option<&'static str>> {
 pub fn refuse(ws: &Workspace, texts: &BTreeMap<PathBuf, String>) -> Result<()> {
     // § fcknw57x1@te6rk
     let git = crate::side::exists(ws.root.join(".git"));
-    // § fcknw57x1.a@3cgas
+    // § fcknw57x1.a@h0pa1
     let mut found: BTreeMap<PathBuf, Option<usize>> = BTreeMap::new();
     let mut digest_only = false;
     if git {
@@ -242,7 +289,7 @@ fn resolve_text(text: &str) -> Option<(String, Vec<(usize, String)>)> {
     Some((joined, bare))
 }
 
-// § one fcknw57x1.c@hf7rc, t01d8tt8q.h@5pwv1
+// § one fcknw57x1.c@cgqr9, t01d8tt8q.h@0v4q9
 /// Resolves, in each file of `projects`, every conflict block whose sides differ only in marker
 /// digests, writing it, or showing its diff in a dry run, and names each address it left bare
 /// for `accept`. The text of each file it resolved, by absolute path.
