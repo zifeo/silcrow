@@ -296,12 +296,7 @@ pub fn grep_in(
     Ok(found)
 }
 
-fn grep_once(
-    dir: &Path,
-    args: &[&str],
-    rev: Option<&str>,
-    under: &[&str],
-) -> Result<Vec<TopPath>> {
+fn grep_once(dir: &Path, args: &[&str], rev: Option<&str>, under: &[&str]) -> Result<Vec<TopPath>> {
     let mut args = [&["grep", "--text", "-l", "-z", "--full-name"], args].concat();
     args.extend(rev);
     args.push("--");
