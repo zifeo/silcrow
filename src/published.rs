@@ -129,7 +129,7 @@ pub fn merge_target(env: impl Fn(&str) -> Option<String>) -> Option<MergeTarget>
 /// The merge-base of `HEAD` and `target` in the clone at `root`, which fails and names the
 /// fetch when the clone does not hold the target or the history that joins it to `HEAD`.
 pub fn merge_point(root: &Path, target: &MergeTarget) -> Result<String> {
-    // § j44p1s9z8.j@zv95g
+    // § j44p1s9z8.j@m4sxm
     match target {
         MergeTarget::Commit { var, sha } => {
             git(root, &["rev-parse", "--verify", "--quiet", &format!("{sha}^{{commit}}")])
@@ -181,7 +181,7 @@ pub fn on_default_branch(root: &Path, projects: &[&Path]) -> Result<bool> {
     }
 }
 
-// § one f46qcnawn.d@4dcbb, qmvyyezgg.e@6rsnn
+// § one f46qcnawn.d@nsftq, qmvyyezgg.e@f057t
 /// The default branch as the published side holds it. The tree names a branch in
 /// `default-branch`, and the first-parent history of `HEAD` and the worktree may each have changed
 /// that value. A change is landed when the branch named before it holds it at its tip. The oldest
@@ -223,7 +223,7 @@ fn unlanded(dir: &Path, head: Option<&str>) -> Result<Option<(String, String)>> 
     let now = crate::side::read_to_string(dir.join("AGENTS.md"))
         .ok()
         .and_then(|text| crate::policy::attr_or_default(&text, "default-branch"));
-    // § faq86xmas.j@hc4a7
+    // § faq86xmas.j@57cf9
     let kept = head.and_then(|head| {
         crate::cache::memo(dir, head, &"default-branch history", || {
             branch_history(dir).ok()
@@ -367,7 +367,7 @@ fn branch_ref(root: &Path, published: &str) -> Result<String> {
 /// exists. When both do, the one that holds the other, so a local branch behind its remote
 /// never hides what was published since. Two that diverged fail.
 fn find_branch_ref(root: &Path, name: &str) -> Result<Option<String>> {
-    // § f46qcnawn.c@0mnja
+    // § f46qcnawn.c@p0qkn
     let local = format!("refs/heads/{name}");
     let remote = format!("refs/remotes/origin/{name}");
     let exists = |r: &str| ok(root, &["rev-parse", "--verify", "--quiet", r]);
@@ -384,7 +384,7 @@ fn find_branch_ref(root: &Path, name: &str) -> Result<Option<String>> {
     })
 }
 
-// § one cmx8g7zp2.b@qpytq, n78k6apjw.f@qyxnm, n78k6apjw.g@tpcwk, n78k6apjw.h@j8v3d
+// § one cmx8g7zp2.b@wbrwr, n78k6apjw.f@gbv79, n78k6apjw.g@67cj6, n78k6apjw.h@131r2
 /// The ids of `ids` that a removed law carried: the first-parent history of the default
 /// branch held them in the decision notes of the project at `dir`, and neither its tip nor
 /// `HEAD` declares them as a law's id or alias anchor, or the fork point of `HEAD` with that
@@ -469,7 +469,7 @@ struct NoteHistory {
 
 impl NoteHistory {
     fn of(dir: &Path, tip: &str) -> Result<Self> {
-        // § cmx8g7zp2.c@fv3wf
+        // § cmx8g7zp2.c@qw8zh
         let top = crate::workspace::root_of(dir);
         let own = dir.strip_prefix(&top).unwrap_or(Path::new(""));
         let nested = projects_at(dir, tip)?;
@@ -538,7 +538,7 @@ pub(crate) fn declared_at(dir: &Path, rev: &str) -> Result<BTreeSet<String>> {
 /// its `AGENTS.md` held, followed through renames from `tip` and from `HEAD` so a moved project
 /// still reads the notes it held, and per list each version held, so moved notes do too.
 fn note_lists(dir: &Path, tip: &str) -> Result<Vec<(PathBuf, walk::Notes)>> {
-    // § cmx8g7zp2.c@bt5br
+    // § cmx8g7zp2.c@e5rd1
     let mut versions = Vec::new();
     for rev in [tip, "HEAD"] {
         if !ok(
@@ -589,7 +589,7 @@ fn note_lists(dir: &Path, tip: &str) -> Result<Vec<(PathBuf, walk::Notes)>> {
 /// before reaches the branch's own commits through its first parents, which the default branch
 /// never held.
 pub fn held_point(root: &Path, projects: &[&Path], base: &str) -> Result<String> {
-    // § n78k6apjw.h@j0gx4
+    // § n78k6apjw.h@80wy6
     let branch = held_branch(root, projects)?.name;
     let Some(tip) = find_branch_ref(root, &branch)? else {
         bail!(
@@ -843,7 +843,7 @@ impl Located {
 /// the rename git reads between the two, so a moved project reads what it published before the
 /// move and what a later revision holds after it.
 pub fn locate(root: &Path, rev: &str) -> Result<Located> {
-    // § cmx8g7zp2.c@htcxc
+    // § cmx8g7zp2.c@x2evb
     let top = crate::workspace::root_of(root);
     let rel = root.strip_prefix(&top).unwrap_or(Path::new(""));
     let here = match rel.to_string_lossy() {
@@ -1070,52 +1070,164 @@ pub fn write_tree(root: &Path, rev: &str, dest: &Path) -> Result<()> {
 /// `write_tree` does: its own files, and the Markdown of the others, which holds every block and
 /// every note.
 pub fn write_project_tree(root: &Path, rev: &str, project: &Path, dest: &Path) -> Result<()> {
-    write_blobs(root, rev, dest, &|rel| {
-        rel.starts_with(project) || rel.extension().is_some_and(|ext| ext == "md")
-    })
+    write_blobs(root, rev, dest, &|rel| in_project(rel, project))
 }
 
-fn write_blobs(root: &Path, rev: &str, dest: &Path, keep: &dyn Fn(&Path) -> bool) -> Result<()> {
+/// Whether the project at `project` reads the file at `rel`: one of its own, or Markdown.
+fn in_project(rel: &Path, project: &Path) -> bool {
+    rel.starts_with(project) || rel.extension().is_some_and(|ext| ext == "md")
+}
+
+/// The blobs of the tree `rev` commits whose path `keep` holds, written as `write_tree` does.
+pub fn write_blobs(
+    root: &Path,
+    rev: &str,
+    dest: &Path,
+    keep: &dyn Fn(&Path) -> bool,
+) -> Result<()> {
+    move_blobs(root, rev, dest, keep, None).map(drop)
+}
+
+/// What a project reads of one commit after another, in one directory. A step writes only what
+/// differs from the commit before, so a walk of near commits costs their changes, not their trees.
+pub struct ProjectCopy {
+    dir: tempfile::TempDir,
+    project: PathBuf,
+    held: Option<Written>,
+}
+
+impl ProjectCopy {
+    /// An empty copy of the project at `project`, relative to the root.
+    pub fn of(project: &Path) -> Result<Self> {
+        Ok(Self {
+            dir: tempfile::tempdir()?,
+            project: project.to_path_buf(),
+            held: None,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    pub fn is_of(&self, project: &Path) -> bool {
+        self.project == project
+    }
+
+    /// Makes the copy what `write_project_tree` writes of `rev`.
+    pub fn move_to(&mut self, root: &Path, rev: &str) -> Result<()> {
+        walk::forget_below(self.dir.path());
+        let keep = |rel: &Path| in_project(rel, &self.project);
+        let held = self.held.take();
+        self.held = Some(move_blobs(root, rev, self.dir.path(), &keep, held)?);
+        Ok(())
+    }
+}
+
+/// An object a copy holds: its mode, its id and, for a tree, what the copy holds of it by name.
+struct Written {
+    mode: String,
+    id: String,
+    below: BTreeMap<std::ffi::OsString, Written>,
+}
+
+impl Written {
+    fn is_tree(&self) -> bool {
+        self.mode == "40000"
+    }
+
+    fn remove(&self, path: &Path) -> Result<()> {
+        match self.is_tree() {
+            true => std::fs::remove_dir_all(path)?,
+            false => std::fs::remove_file(path)?,
+        }
+        Ok(())
+    }
+}
+
+/// Makes `dest`, which holds `held`, the blobs of the tree `rev` commits whose path `keep` holds.
+fn move_blobs(
+    root: &Path,
+    rev: &str,
+    dest: &Path,
+    keep: &dyn Fn(&Path) -> bool,
+    held: Option<Written>,
+) -> Result<Written> {
     objects(root, |git| {
         let Some(tree) = git.read(&format!("{rev}^{{tree}}"))? else {
             bail!("`{rev}` names no tree");
         };
-        write_object(git, tree, dest, Path::new(""), keep)
+        move_tree(git, tree, dest, Path::new(""), keep, held)
     })
 }
 
-fn write_object(
+fn move_tree(
     git: &mut Batch,
     tree: Object,
     dest: &Path,
     at: &Path,
     keep: &dyn Fn(&Path) -> bool,
-) -> Result<()> {
+    held: Option<Written>,
+) -> Result<Written> {
     std::fs::create_dir_all(dest)?;
-    for (mode, name, id) in tree_entries(&tree)? {
-        let rel = at.join(&name);
-        if mode == "160000" || (mode != "40000" && !keep(&rel)) {
+    let mut held = held.map(|held| held.below).unwrap_or_default();
+    let mut entries = tree_entries(&tree)?;
+    entries.retain(|(mode, name, _)| mode == "40000" || (mode != "160000" && keep(&at.join(name))));
+    let mut below = BTreeMap::new();
+    // What goes is removed before anything is written: on a disk that ignores case, a file
+    // renamed by case alone is one file.
+    for (mode, name, id) in &entries {
+        let Some(was) = held.remove(name) else {
             continue;
-        }
-        let Some(object) = git.read(&id)? else {
-            bail!("git cat-file --batch: {id} is missing");
         };
-        let path = dest.join(&name);
-        match (mode.as_str(), object.kind.as_str()) {
-            (_, "tree") => write_object(git, object, &path, &rel, keep)?,
-            #[cfg(unix)]
-            ("120000", "blob") => {
-                std::os::unix::fs::symlink(std::str::from_utf8(&object.body)?, &path)?
-            }
-            (_, "blob") if name == "AGENTS.md" => match std::str::from_utf8(&object.body) {
-                Ok(text) => std::fs::write(&path, crate::scheme::at_commit(text).as_bytes())?,
-                Err(_) => std::fs::write(&path, &object.body)?,
-            },
-            (_, "blob") => std::fs::write(&path, &object.body)?,
-            (_, kind) => bail!("git cat-file --batch: {} is a {kind}", path.display()),
+        if was.mode == *mode && (was.is_tree() || was.id == *id) {
+            below.insert(name.clone(), was);
+        } else {
+            was.remove(&dest.join(name))?;
         }
     }
-    Ok(())
+    for (name, was) in &held {
+        was.remove(&dest.join(name))?;
+    }
+    for (mode, name, id) in entries {
+        let written = match below.remove(&name) {
+            Some(was) if was.id == id => was,
+            was => {
+                let Some(object) = git.read(&id)? else {
+                    bail!("git cat-file --batch: {id} is missing");
+                };
+                let (path, rel) = (dest.join(&name), at.join(&name));
+                match object.kind == "tree" {
+                    true => move_tree(git, object, &path, &rel, keep, was)?,
+                    false => write_blob(object, mode, &path)?,
+                }
+            }
+        };
+        below.insert(name, written);
+    }
+    Ok(Written {
+        mode: "40000".to_string(),
+        id: tree.id,
+        below,
+    })
+}
+
+fn write_blob(object: Object, mode: String, path: &Path) -> Result<Written> {
+    match (mode.as_str(), object.kind.as_str()) {
+        #[cfg(unix)]
+        ("120000", "blob") => std::os::unix::fs::symlink(std::str::from_utf8(&object.body)?, path)?,
+        (_, "blob") if path.ends_with("AGENTS.md") => match std::str::from_utf8(&object.body) {
+            Ok(text) => std::fs::write(path, crate::scheme::at_commit(text).as_bytes())?,
+            Err(_) => std::fs::write(path, &object.body)?,
+        },
+        (_, "blob") => std::fs::write(path, &object.body)?,
+        (_, kind) => bail!("git cat-file --batch: {} is a {kind}", path.display()),
+    }
+    Ok(Written {
+        mode,
+        id: object.id,
+        below: BTreeMap::new(),
+    })
 }
 
 /// Every note `list` matches under `object` at `path`, depth first in tree order as
@@ -1385,6 +1497,85 @@ mod tests {
         write_project_tree(dir.path(), "HEAD", Path::new("libs/a"), other.path()).unwrap();
         assert!(crate::side::is_file(other.path().join("AGENTS.md")));
         assert!(!crate::side::exists(other.path().join("src/x.rs")));
+    }
+
+    /// Every path below `dir` with what it is: a directory, the target of a link, or bytes.
+    fn listed(dir: &Path, at: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
+        for entry in std::fs::read_dir(dir.join(at)).unwrap() {
+            let entry = entry.unwrap();
+            let rel = at.join(entry.file_name());
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                out.insert(rel.clone(), None);
+                listed(dir, &rel, out);
+            } else if kind.is_symlink() {
+                let to = std::fs::read_link(entry.path()).unwrap();
+                let to = format!("-> {}", to.display());
+                out.insert(rel, Some(to.into_bytes()));
+            } else {
+                out.insert(rel, Some(std::fs::read(entry.path()).unwrap()));
+            }
+        }
+    }
+
+    /// A copy moved from commit to commit, in any order, holds what a copy written whole holds:
+    /// a file changed, deleted, renamed by case alone, or turned into a directory or a link.
+    #[test]
+    fn a_copy_moved_to_a_commit_equals_one_written_whole() {
+        let dir = project(None);
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let out = crate::test_git()
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(args)
+                .current_dir(root)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+        };
+        let put = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        git(&["init", "-q", "-b", "main"]);
+        let commit = |tag: &str| {
+            git(&["add", "-A"]);
+            git(&["commit", "-q", "--no-verify", "-m", tag]);
+            git(&["tag", tag]);
+        };
+        for rel in [
+            "a/x.rs",
+            "a/Case.rs",
+            "a/kind",
+            "a/deep/er/y.rs",
+            "b/z.rs",
+            "b/n.md",
+        ] {
+            put(rel, &format!("{rel}\n"));
+        }
+        commit("one");
+        put("a/x.rs", "changed\n");
+        std::fs::remove_file(root.join("a/kind")).unwrap();
+        put("a/kind/in.rs", "in\n");
+        std::fs::remove_dir_all(root.join("a/deep")).unwrap();
+        commit("two");
+        git(&["mv", "a/Case.rs", "a/case.rs"]);
+        std::fs::remove_dir_all(root.join("a/kind")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("x.rs", root.join("a/kind")).unwrap();
+        std::fs::remove_dir_all(root.join("b")).unwrap();
+        commit("three");
+        let mut copy = ProjectCopy::of(Path::new("a")).unwrap();
+        for rev in ["one", "two", "three", "one", "three", "two", "two", "one"] {
+            copy.move_to(root, rev).unwrap();
+            let whole = tempfile::tempdir().unwrap();
+            write_project_tree(root, rev, Path::new("a"), whole.path()).unwrap();
+            let (mut moved, mut fresh) = (BTreeMap::new(), BTreeMap::new());
+            listed(copy.path(), Path::new(""), &mut moved);
+            listed(whole.path(), Path::new(""), &mut fresh);
+            assert_eq!(moved, fresh, "{rev}");
+        }
     }
 
     /// f46qcnawn.g: a revision's blocks are keyed by the `AGENTS.md` blobs it holds, so a commit

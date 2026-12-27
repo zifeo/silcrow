@@ -633,7 +633,7 @@ pub fn listed_at(root: &Path, rev: &str) -> Result<Vec<(String, PathBuf)>> {
 /// The code files of the compared side, relative to `root`: those of the worktree, or those
 /// the right end of a range holds.
 fn new_side_paths(project: &walk::Project, new_rev: Option<&str>) -> Result<Vec<PathBuf>> {
-    // § cme63msgx.b@68v92
+    // § cme63msgx.b@cv9nj
     let root = project.root.as_path();
     let Some(rev) = new_rev else {
         return Ok(walk::code_files(root)?
@@ -758,7 +758,7 @@ pub fn range_end(rev: Option<&str>) -> Option<String> {
 /// as the commit it names in the repository at `root`, so a checkout of its end reads the same
 /// commits.
 pub fn pinned(root: &Path, rev: &str) -> Result<String> {
-    // § cme63msgx.e@xcd2z
+    // § cme63msgx.e@2zg4s
     let sep = match rev.contains("...") {
         true => "...",
         false => "..",
@@ -795,7 +795,7 @@ pub fn revision(revs: &[String]) -> Result<Option<String>> {
 /// else with git's own message and the arguments `diff` takes. Outside git, `ensure_git` names
 /// the repository it needs.
 pub fn refuse_unresolved(root: &Path, rev: Option<&str>) -> Result<()> {
-    // § cme63msgx.a@6da5m
+    // § cme63msgx.a@afs6k
     crate::side::require_history(root)?;
     for end in rev.into_iter().flat_map(|r| r.split("..")) {
         let end = end.trim_start_matches('.');
@@ -887,7 +887,7 @@ impl Sides {
     }
 }
 
-// § one cme63msgx.b@xnaw4, cme63msgx.c@31gqd
+// § one cme63msgx.b@2jcct, cme63msgx.c@k6yf4
 fn changed_paths(root: &Path, base: &str) -> Result<Vec<Touched>> {
     let sides = Sides::read(root, base)?;
     let args = sides.args(root, base)?;
@@ -973,7 +973,7 @@ impl Owners {
             .find(|project| project.dir == root)
             .map(|project| project.key.clone())
             .with_context(|| format!("{} is no project of the workspace", root.display()))?;
-        // § n4fbh9vd4.j@8mhtf
+        // § n4fbh9vd4.j@0h5yt
         let mut moved = Vec::new();
         for dir in &new {
             let Some(was) = crate::published::dir_at(&root.join(dir), &ends.old_rev)? else {
@@ -1178,7 +1178,7 @@ struct DiffEnds {
 }
 
 fn diff_ends(root: &Path, base: &str) -> Result<DiffEnds> {
-    // § cme63msgx.b@xcwdx
+    // § cme63msgx.b@yvxw8
     let end = |side: &str| match side.trim() {
         "" => "HEAD".to_string(),
         side => side.to_string(),
@@ -2727,7 +2727,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@gzm4z
+        // § n4fbh9vd4.d@d29xj
         let (
             Some(old_path),
             Some(new_path),
@@ -2756,7 +2756,7 @@ impl<'a> SchemeReads<'a> {
     /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
     /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@j5k78
+        // § n4fbh9vd4.d@05b92
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -2821,7 +2821,7 @@ impl<'a> AddressTexts<'a> {
 
     /// Whether `address`, `[<projectpath>:]<id>[.<letter>]`, reads the same text on both sides.
     fn unchanged(&self, address: &str) -> Result<bool> {
-        // § n4fbh9vd4.d@hcmt6
+        // § n4fbh9vd4.d@q956b
         let (project, local) = match address.rsplit_once(':') {
             Some((project, local)) => (project, local),
             None => ("", address),

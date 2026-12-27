@@ -1742,7 +1742,7 @@ impl DriftedBare {
 /// a commit of the bare marker hides no drift. Outside git, or before the first commit, no pin
 /// was held.
 pub fn drifted_bare(root: &Path, plan: &WritePlan) -> Result<Vec<DriftedBare>> {
-    // § jed5hb8sa.d@y9e7v
+    // § jed5hb8sa.d@bfrqj
     if plan.writes.is_empty() {
         return Ok(Vec::new());
     }
@@ -1776,7 +1776,7 @@ pub fn drifted_bare(root: &Path, plan: &WritePlan) -> Result<Vec<DriftedBare>> {
             }
         }
         for (addr, bare) in pinned {
-            // § t01d8tt8q.c@thj3a
+            // § t01d8tt8q.c@ww0fx
             let mut lost: Vec<String> = held
                 .get(&addr)
                 .into_iter()

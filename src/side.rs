@@ -90,7 +90,7 @@ pub(crate) fn is_shallow(root: &Path) -> bool {
 /// The history reads fail outside git, and in a shallow clone rather than read a cut history as
 /// the whole.
 pub fn require_history(root: &Path) -> Result<()> {
-    // § f46qcnawn.e@7c5my
+    // § f46qcnawn.e@r65mh
     if !in_git(root) {
         bail!(
             "silcrow reads git history here, and `{}` is in no git repository",
@@ -173,7 +173,7 @@ fn built_tree(root: &Path) -> Result<String> {
             on(&["read-tree", "HEAD"])?;
         }
     }
-    // § r4dndth75.g@tnafh
+    // § r4dndth75.g@98jsd
     // Git lists an untracked nested checkout as its directory, and no verb reads behind its
     // `.git`: the tree leaves it out.
     let untracked = ["--others", "--exclude-standard"];

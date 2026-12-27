@@ -329,7 +329,7 @@ pub fn accepted_pins(
             .iter()
             .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
             .collect();
-        // § j44p1s9z8.a@mn2ne
+        // § j44p1s9z8.a@0r3qt
         let touched = crate::diff::touched(root, base)?;
         let changed_now: BTreeSet<&PathBuf> = touched.values().collect();
         let mut bound_then = bindings_at(root, base, &touched)?;
@@ -423,7 +423,7 @@ pub fn accepted_pins(
             }
         }
         // § end j44p1s9z8.e
-        // § j44p1s9z8.a@pnn0c
+        // § j44p1s9z8.a@m58cb
         let active = active_addresses(&scan.laws);
         let base_files = crate::published::files_at(root, base)?;
         // The pins no published pin of their address in their file pairs with, while every
@@ -946,13 +946,13 @@ fn bindings_at(
 /// project: its laws left with it, so no marker carries those pins now. A vanished project
 /// inside one that still exists is that one's to name.
 fn vanished_pins(ws: &Workspace, project: &ProjectRef, base: &str) -> Result<Vec<String>> {
-    // § j44p1s9z8.a@fcwnw
+    // § j44p1s9z8.a@rrz18
     let root = project.dir.as_path();
     let short = crate::published::short(base);
     let mut out = Vec::new();
     let mut moved = None;
     for nested in crate::published::projects_at(root, base)? {
-        // § j44p1s9z8.c@3x9fx
+        // § j44p1s9z8.c@w0jk7
         let held = nested
             .ancestors()
             .filter(|dir| !dir.as_os_str().is_empty())
@@ -1183,7 +1183,7 @@ fn push_drift(d: crate::harness::Drift, report: &mut CheckReport) {
 /// active for its law, unless a branch's comparison point holds it, which `squash` there keeps.
 /// The tree owes such a letter no strike and no tombstone, and its history keeps it taken.
 fn keep_held_gaps(ws: &Workspace, root: &Path, scan: &mut Scan) -> Result<()> {
-    // § p3d0xmb3t.a@byseg
+    // § p3d0xmb3t.a@e3v7w
     if !scan.lints.iter().any(|lint| lint.gap.is_some()) {
         return Ok(());
     }
@@ -1267,7 +1267,7 @@ fn unheld_struck_mentions(
         if unheld.is_empty() {
             continue;
         }
-        // § f46qcnawn.h@ebrf9
+        // § f46qcnawn.h@j4wv0
         // An external project keeps its history in its own repository.
         let own_repo;
         let holder = match named.external {
@@ -1696,7 +1696,7 @@ fn drift_messages(
     drifts: &[span::Drift],
     explain: bool,
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@t1bwc
+    // § z0xqn70bp.a@f6grx
     let fallback = || {
         drifts
             .iter()
@@ -1808,7 +1808,7 @@ fn drift_messages(
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
             None if scheme_only => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@pwdmn
+            // § one z0xqn70bp.e@2rpwg
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
@@ -2092,7 +2092,11 @@ impl PinHistory {
         if let Some(found) = held.get(root) {
             return Ok(found.clone());
         }
-        let found = std::sync::Arc::new(Self::read(root)?);
+        let found =
+            crate::timing::phase("read the history, to say what moved under a drift", || {
+                Self::read(root)
+            })?;
+        let found = std::sync::Arc::new(found);
         held.insert(root.to_path_buf(), found.clone());
         Ok(found)
     }
@@ -2468,7 +2472,7 @@ fn untracked_reads(
     code: &[span::CodeFile],
     follow: &crate::follow::FollowIndex,
 ) -> Result<Vec<String>> {
-    // § pga7yfvm9.d@hmc3e
+    // § pga7yfvm9.d@63910
     let untracked: BTreeSet<PathBuf> = walk::untracked_files(root)?
         .into_iter()
         .filter_map(|path| path.strip_prefix(root).ok().map(Path::to_path_buf))
@@ -4285,7 +4289,7 @@ pub fn fork_point(
 /// The absolute paths of the files changed since `base`, in a commit, the index or the worktree,
 /// untracked files included.
 fn changed_since(ws: &Workspace, base: &str) -> std::result::Result<BTreeSet<PathBuf>, String> {
-    // § j7vy53sbp.a@3e1zm
+    // § j7vy53sbp.a@ajzgz
     let root = ws.root.as_path();
     let hidden = unlanded_block_edits(ws, base).map_err(|e| format!("{e:#}"))?;
     let changed = changed_from(root, base).map_err(|e| format!("{e:#}"))?;
@@ -4353,15 +4357,15 @@ fn structure_changes(ws: &Workspace, base: &str) -> Result<Vec<PathBuf>> {
 
 /// The pin tokens of `project` in `then`, the repository at a commit that holds it at `root`, with
 /// every address text under its project key when `keyed`. A project that commit lacks keeps its
-/// laws of `ws`.
+/// laws of `now`, the scans of the workspace.
 pub fn tokens_then(
-    ws: &Workspace,
+    now: &crate::workspace::LawScans,
     then: &Workspace,
     project: &ProjectRef,
     root: &Path,
     keyed: bool,
 ) -> Result<span::TreeTokens> {
-    let mut scans = ws.law_scans(&project.key)?;
+    let mut scans = now.clone();
     scans.scans.extend(then.law_scans(&project.key)?.scans);
     let texts = span::PinTexts::under(&scan_root(root)?, &scans, keyed);
     span::TreeTokens::new(root, texts)
@@ -4389,7 +4393,8 @@ fn held_at(ws: &Workspace, base: &str, pins: &[(&String, &DriftPin)]) -> Result<
         if !crate::side::exists(then_root.join("AGENTS.md")) {
             continue;
         }
-        let tokens = tokens_then(ws, &then_ws, project, &then_root, false)?;
+        let now = ws.law_scans(&project.key)?;
+        let tokens = tokens_then(&now, &then_ws, project, &then_root, false)?;
         for (text, pin) in pins {
             let Ok(source) = crate::side::read_to_string(then_root.join(&pin.rel)) else {
                 continue;
@@ -4420,7 +4425,7 @@ pub fn read_structure(
     untagged: &Path,
     report: &mut CheckReport,
 ) {
-    // § j7vy53sbp.e@qm1y7
+    // § j7vy53sbp.e@87876
     let Ok((base, _)) = fork else {
         return;
     };

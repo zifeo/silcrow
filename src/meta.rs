@@ -23,7 +23,7 @@ pub struct LawMeta {
 /// The metadata of one law, with its history counts when `full`: its history read from the
 /// repository at `root`, its markers from `scan`, read under the block of the project at `tree`.
 pub fn for_id(root: &Path, tree: &Path, scan: &Scan, id: &str, full: bool) -> LawMeta {
-    // § c5watr20f.a@8teap
+    // § c5watr20f.a@hcgee
     let mut meta = for_ids(root, tree, scan, &[id])
         .remove(id)
         .expect("for_ids holds every id it is asked for");
@@ -127,7 +127,7 @@ fn declared_in(
 /// The age of each draft: the date and age of the earliest commit that adds its head or its
 /// item line as the tree writes it, `None` for a line no commit adds. `None` outside git.
 pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Option<Declared>>> {
-    // § pxmeee9ra.f@f5jwj
+    // § pxmeee9ra.f@rq8mw
     let mut notes: BTreeMap<&Path, String> = BTreeMap::new();
     let lines: Vec<String> = drafts
         .iter()
@@ -168,7 +168,7 @@ pub fn draft_ages(root: &Path, drafts: &[crate::list::Draft]) -> Option<Vec<Opti
         .ok()?;
         Some(declared_in(&needles, || Some(history)))
     };
-    // § faq86xmas.j@syg5g
+    // § faq86xmas.j@hfwtw
     // Fetching the rest of a shallow history moves the answer and not `HEAD`.
     let found = match head_commit(root).filter(|_| !crate::side::is_shallow(root)) {
         Some(head) => crate::cache::memo(root, &head, &("draft commits", &needles), walk),
@@ -275,7 +275,7 @@ fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
 /// The distinct files of the project's own walk whose history ever changed the id, wherever the
 /// project stood then.
 fn past_marker_paths(root: &Path, id: &str) -> anyhow::Result<usize> {
-    // § f46qcnawn.g@401a6
+    // § f46qcnawn.g@awm93
     let (dirs, _) = crate::published::held_dirs(root)?;
     let mut args = vec!["log", "-S", id, "--"];
     args.extend(dirs.iter().map(String::as_str));

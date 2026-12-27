@@ -1702,7 +1702,7 @@ fn fix_idem(s: &Scene) -> Option<Vec<Failure>> {
 /// clean clone of the commit it pushes, a code file moved under a tracked build directory first,
 /// which the walk skips outside git alone.
 pub fn push(s: &Scene) -> Option<Vec<Failure>> {
-    // § d0ta3jafx.g@n2e6d
+    // § d0ta3jafx.ga@p7yyp
     let a = s.copy();
     let (rel, _) = a.tree().into_iter().find(|(rel, text)| {
         !rel.contains("docs/") && !rel.ends_with(".md") && text.contains("§ ")
@@ -1734,7 +1734,7 @@ pub fn push(s: &Scene) -> Option<Vec<Failure>> {
     .then_some(())?;
     let target = format!("HEAD:refs/heads/{}", s.facts.default);
     let o = a.git_with(Path::new(""), &["push", "-q", "oracle", &target], true);
-    // § end d0ta3jafx.g
+    // § end d0ta3jafx.ga
     Some(if o.ok == check.ok {
         vec![]
     } else {
@@ -1778,7 +1778,7 @@ pub fn leaks_temp_path(text: &str) -> Option<String> {
 /// MR6: `pre-commit` passes exactly when the branch is unshared or `check --all` passes on a
 /// clean checkout of the commit it would record, and records that tree.
 pub fn hook(s: &Scene) -> Option<Vec<Failure>> {
-    // § d0ta3jafx.g@reg22
+    // § d0ta3jafx.ga@wkggz
     let f = &s.facts;
     let shared = f.on_default
         || f.branch.is_none()
@@ -1865,7 +1865,7 @@ pub fn hook(s: &Scene) -> Option<Vec<Failure>> {
     if let Some(l) = leaks_temp_path(&text) {
         detail.push(format!("the hook names a path outside the tree: {l}"));
     }
-    // § end d0ta3jafx.g
+    // § end d0ta3jafx.ga
     Some(if detail.is_empty() {
         vec![]
     } else {

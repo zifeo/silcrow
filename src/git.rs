@@ -113,8 +113,7 @@ pub fn output(dir: &Path, args: &[&str]) -> Result<Output> {
 }
 
 fn finished(cmd: &mut Command, args: &[&str]) -> Result<Output> {
-    cmd.output()
-        .with_context(|| format!("git {}", args.join(" ")))
+    crate::timing::git(args, || cmd.output()).with_context(|| format!("git {}", args.join(" ")))
 }
 
 /// The text `git <args>` printed, or git's own message when it failed.
@@ -230,6 +229,29 @@ pub fn staged(dir: &Path) -> Result<Vec<([String; 3], TopPath)>> {
     entries(dir, &["ls-files"], &["-z", "--stage", "--full-name"])
 }
 
+/// The paths git does not track, then those it ignores, each directory it ignores whole and each
+/// nested repository named once with a `/` at its end.
+pub fn unstaged(dir: &Path) -> Result<(Vec<TopPath>, Vec<TopPath>)> {
+    // Without the lock, `status` leaves the index as it is.
+    let args = ["--no-optional-locks", "status"];
+    let flags = [
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignored=traditional",
+        "--no-renames",
+    ];
+    let (mut untracked, mut ignored) = (Vec::new(), Vec::new());
+    for field in fields(dir, &args, &flags)? {
+        match field.split_at_checked(3) {
+            Some(("?? ", path)) => untracked.push(TopPath::new(path)),
+            Some(("!! ", path)) => ignored.push(TopPath::new(path)),
+            _ => {}
+        }
+    }
+    Ok((untracked, ignored))
+}
+
 /// Each file the tree `rev` holds below `under`, a directory from the top, `""` for all: its
 /// mode, its type and its object, then its path.
 pub fn tree(top: &Path, rev: &str, under: &str) -> Result<Vec<([String; 3], TopPath)>> {
@@ -238,12 +260,36 @@ pub fn tree(top: &Path, rev: &str, under: &str) -> Result<Vec<([String; 3], TopP
     entries(top, &args, &["-r", "-z", "--full-tree"])
 }
 
+/// The commits `revs` in the order of their dates, so a read of each in turn meets near trees.
+pub fn by_date<'a>(dir: &Path, revs: impl Iterator<Item = &'a String>) -> Result<Vec<String>> {
+    let revs: Vec<&str> = revs.map(String::as_str).collect();
+    if revs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sorted = run(
+        dir,
+        &[&["rev-list", "--no-walk=sorted"], &revs[..]].concat(),
+    )?;
+    Ok(sorted.lines().map(str::to_string).collect())
+}
+
 /// The files below `under` that `git grep <args>` matches, whatever an attribute says of them,
 /// in the tree `rev` or in the worktree.
 pub fn grep(dir: &Path, args: &[&str], rev: Option<&str>, under: &str) -> Result<Vec<TopPath>> {
+    grep_in(dir, args, rev, &[under])
+}
+
+/// `grep` below each path of `under`, which is not empty: git reads no path as every path.
+pub fn grep_in(
+    dir: &Path,
+    args: &[&str],
+    rev: Option<&str>,
+    under: &[&str],
+) -> Result<Vec<TopPath>> {
     let mut args = [&["grep", "--text", "-l", "-z", "--full-name"], args].concat();
     args.extend(rev);
-    args.extend(["--", under]);
+    args.push("--");
+    args.extend(under);
     let out = finished(command(dir).args(&args), &args)?;
     // `git grep` exits 1 when no line matches.
     if out.status.code() == Some(1) && out.stdout.is_empty() {

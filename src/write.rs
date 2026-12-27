@@ -21,7 +21,7 @@ pub struct Sandbox {
 
 impl Sandbox {
     pub fn of(ws: &Workspace) -> anyhow::Result<Self> {
-        // § z50y8eyxx.e@9y2hs
+        // § z50y8eyxx.e@tm06b
         let dir = tempfile::tempdir()?;
         let mut files = Vec::new();
         let mut seen = std::collections::BTreeSet::new();

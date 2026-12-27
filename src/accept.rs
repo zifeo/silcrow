@@ -427,7 +427,7 @@ fn step<'a>(
 /// Refuses a struck law reworded as it was struck, or whose published strike reads otherwise,
 /// as `check` fails it.
 fn refuse_reworded(ws: &Workspace, project: &ProjectRef, law: &parse::Law) -> Result<()> {
-    // § sh08cg85f.p@mbqja
+    // § sh08cg85f.p@v7w06
     if !law.struck {
         return Ok(());
     }
@@ -505,7 +505,7 @@ fn run_one(
     if new_id == id {
         return repin(ws, project, id, addr, dry_run);
     }
-    // § sh08cg85f.o@ts447
+    // § sh08cg85f.o@n9stq
     if let Some(base) = published_base(ws)? {
         let tree = crate::published::at(root, &base)?;
         if let Some(refusal) = tree
@@ -605,7 +605,7 @@ fn run_one(
         };
         *text = add_alias(text, law.loc.line, &new_id, id)?;
     }
-    // § xnsbksxv6.e@xa5fs
+    // § xnsbksxv6.e@263jd
     let old = head_sentences(root, std::iter::once(law))?;
     let held = conserve::Held::before(
         ws,
@@ -806,7 +806,7 @@ fn base_of(ws: &Workspace, project: &ProjectRef) -> Result<Option<String>> {
 
 /// An id the base does not hold is provisional, so its remint keeps no alias anchor.
 fn is_published(ws: &Workspace, root: &Path, id: &str) -> Result<bool> {
-    // § b73qzqyt9.a@r3brx
+    // § b73qzqyt9.a@fwv47
     let Some(base) = published_base(ws)? else {
         return Ok(false);
     };

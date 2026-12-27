@@ -28,6 +28,7 @@ pub struct ProjectRef {
 }
 
 /// The notes of every project but one, scanned for the laws they declare.
+#[derive(Clone)]
 pub struct LawScans {
     pub own: String,
     pub scans: BTreeMap<String, Scan>,
@@ -71,15 +72,17 @@ pub fn root_of(start: &Path) -> PathBuf {
 
 impl Workspace {
     pub fn discover(start: &Path) -> Result<Self> {
-        // § r4dndth75.a@cqj69
+        // § r4dndth75.a@pgsqh
         Self::at(root_of(start))
     }
 
     /// The workspace whose root is `root`, whether or not git holds it.
     pub fn at(root: PathBuf) -> Result<Self> {
         let mut projects = Vec::new();
-        let listed = walk::listed_dirs(&root)?;
-        collect_projects(&root, &root, false, listed.as_ref(), false, &mut projects)?;
+        match walk::listing(&root)? {
+            Some(listing) => listed_projects(&root, &listing, &mut projects)?,
+            None => collect_projects(&root, &root, false, false, &mut projects)?,
+        }
         projects.sort_by(|a, b| a.key.cmp(&b.key));
         Ok(Self { root, projects })
     }
@@ -211,14 +214,41 @@ fn scan_laws(dir: &Path) -> Result<Scan> {
     Ok(parse::scan_notes(&notes))
 }
 
-/// Every project at or below `dir`. In git, `listed` holds each directory that holds a file git
-/// tracks or does not ignore. Below a directory it lacks, `ignored`, only a nested checkout
-/// holds a project.
+/// Every project of a repository, read from what git lists there rather than from each of its
+/// directories, which a large one has by the thousand.
+fn listed_projects(
+    root: &Path,
+    listing: &walk::RepoListing,
+    out: &mut Vec<ProjectRef>,
+) -> Result<()> {
+    // § r4dndth75.c@psn9e
+    for dir in &listing.blocks {
+        if walk::is_project(dir) {
+            out.push(ProjectRef {
+                key: project_key(root, dir)?,
+                dir: dir.clone(),
+                external: false,
+            });
+        }
+    }
+    // § end r4dndth75.c
+    // Git lists a nested repository as one entry, and names an ignored directory without what it
+    // holds, where a nested checkout may lie.
+    for dir in &listing.nested {
+        collect_below(root, dir, false, true, out)?;
+    }
+    for dir in &listing.ignored {
+        collect_below(root, dir, false, true, out)?;
+    }
+    Ok(())
+}
+
+/// Every project at or below `dir`, each directory read. Below an `ignored` one, only a nested
+/// checkout holds a project.
 fn collect_projects(
     root: &Path,
     dir: &Path,
     external: bool,
-    listed: Option<&std::collections::HashSet<PathBuf>>,
     ignored: bool,
     out: &mut Vec<ProjectRef>,
 ) -> Result<()> {
@@ -230,30 +260,35 @@ fn collect_projects(
         });
     }
     for entry in crate::side::read_dir(dir)? {
-        // § r4dndth75.g@4rm1d
+        // § r4dndth75.g@0p7z4
         let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
+        if entry.file_type()?.is_dir() {
+            collect_below(root, &entry.path(), external, ignored, out)?;
         }
-        let path = entry.path();
-        if walk::skips_dir(&path)? {
-            continue;
-        }
-        let nested_repo = crate::side::exists(path.join(".git"));
-        if nested_repo && !PROJECTPATH_RE.is_match(&relative_key(root, &path)?) {
-            continue;
-        }
-        // A nested repository lists its own files: git lists it from here as one entry.
-        if nested_repo {
-            collect_projects(root, &path, true, None, false, out)?;
-            continue;
-        }
-        // § r4dndth75.c@edn3d
-        let unlisted = ignored || listed.is_some_and(|listed| !listed.contains(&path));
-        // § end r4dndth75.c
-        collect_projects(root, &path, external, listed, unlisted, out)?;
     }
     Ok(())
+}
+
+/// The projects at or below `path`, a directory below the root.
+fn collect_below(
+    root: &Path,
+    path: &Path,
+    external: bool,
+    ignored: bool,
+    out: &mut Vec<ProjectRef>,
+) -> Result<()> {
+    // Git lists a submodule nobody checked out, and one deleted from the worktree.
+    if !crate::side::is_dir(path) || walk::skips_dir(path)? {
+        return Ok(());
+    }
+    if crate::side::exists(path.join(".git")) {
+        // A nested repository lists its own files: git lists it from here as one entry.
+        return match PROJECTPATH_RE.is_match(&relative_key(root, path)?) {
+            true => collect_projects(root, path, true, false, out),
+            false => Ok(()),
+        };
+    }
+    collect_projects(root, path, external, ignored, out)
 }
 
 fn project_key(root: &Path, dir: &Path) -> Result<String> {

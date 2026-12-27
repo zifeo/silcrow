@@ -63,7 +63,7 @@ static ENTRIES: OnceLock<Mutex<HashMap<blake3::Hash, Arc<Entry>>>> = OnceLock::n
 /// Opens the store of the repository that holds `root`, once per run. A run outside git, one
 /// with `SILCROW_CACHE=off` keep no store.
 pub fn open(root: &Path) {
-    // § faq86xmas.b@9q48j
+    // § faq86xmas.b@10sf9
     STORE.get_or_init(|| {
         // § one faq86xmas.f@cfd7d
         if std::env::var_os("SILCROW_CACHE").is_some_and(|v| v == "off") {
@@ -341,6 +341,11 @@ fn decode(bytes: &[u8], key: &blake3::Hash) -> Option<HashMap<Vec<u8>, Vec<u8>>>
 /// Writes every entry the run derived something new for. A write that fails costs a later
 /// run time only.
 pub fn flush() {
+    crate::timing::phase("write the cache", write_entries);
+    crate::timing::print();
+}
+
+fn write_entries() {
     if std::env::var_os("SILCROW_CACHE_TRACE").is_some() {
         eprintln!(
             "silcrow cache: {} file(s) parsed",

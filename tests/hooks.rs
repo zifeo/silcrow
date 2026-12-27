@@ -2285,3 +2285,193 @@ fn post_merge_reads_a_moved_law_and_a_renamed_code_file_as_unchanged() {
     assert!(!out.contains("semantic collision: §"), "{id}: {out}");
     run(root, &["hook", "post-merge"]).success();
 }
+
+/// Projects `a`, `b` and `c` below a root that is none, each closed and committed on `main`. `b`
+/// carries the law of `a`, whose id comes second.
+fn three_projects() -> (tempfile::TempDir, String) {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main", "--template="]);
+    write(root, "README.md", "# Root\n");
+    // It quotes the tag, and a colon after a dot, as prose does: neither makes a project of the
+    // root nor names one.
+    write(
+        root,
+        "AGENTS.md",
+        "# Root\n\nA project is a folder whose `AGENTS.md` holds a `<silcrow>` block.: see `a`.\n",
+    );
+    for key in ["a", "b", "c"] {
+        write(root, &format!("{key}/AGENTS.md"), "# P\n");
+        run(&root.join(key), &["install", "--write"]).success();
+    }
+    write(root, "a/docs/decisions/n.md", LAW);
+    write(root, "a/pay.py", CODE);
+    run(&root.join("a"), &["fix", "--write"]).success();
+    let id = read(root, "a/pay.py");
+    let id = id.split("# § ").nth(1).unwrap()[..9].to_string();
+    write(
+        root,
+        "b/bill.py",
+        &format!("def bill(x):\n    # § a:{id}.a\n    return int(x) + 1\n"),
+    );
+    write(
+        root,
+        "c/docs/decisions/n.md",
+        "# C\n\n**§ +c A case keeps its limit.**\n\nThe rest.: none.\n",
+    );
+    write(
+        root,
+        "c/c.py",
+        "def c(x):\n    # § +c\n    return min(x, 9)\n",
+    );
+    run(root, &["fix", "--all", "--write"]).success();
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "base");
+    assert!(ok, "{out}");
+    run(root, &["check", "--all"]).success();
+    (dir, id)
+}
+
+/// gyhzk1qye.g: a commit that touches no project says nothing and reads none, and a marker it
+/// brings outside every project is still refused.
+#[test]
+fn a_commit_outside_every_project_ends_at_once() {
+    let (dir, id) = three_projects();
+    let root = dir.path();
+    write(root, "c/c.py", &read(root, "c/c.py").replace("9", "8"));
+    git(root, &["commit", "-q", "--no-verify", "-am", "break c"]);
+    write(root, "README.md", "# Root\n\nMore.\n");
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "docs");
+    assert!(ok, "{out}");
+    assert_eq!(out, "");
+    write(root, "tool.py", &format!("# § a:{id}.a\nx = 1\n"));
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "stray");
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("tool.py:1:") && out.contains("outside every project"),
+        "{out}"
+    );
+}
+
+/// gyhzk1qye.g: a commit checks the projects it touches and those that cite a law it may have
+/// moved, and no other.
+#[test]
+fn a_commit_checks_the_projects_it_can_break_alone() {
+    let (dir, _) = three_projects();
+    let root = dir.path();
+    write(root, "c/c.py", &read(root, "c/c.py").replace("9", "8"));
+    git(root, &["commit", "-q", "--no-verify", "-am", "break c"]);
+    write(root, "a/new.py", "x = 1\n");
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "a alone");
+    assert!(ok && !out.contains("[c]"), "{out}");
+    // Code of `a` alone changes no law, so a break of `b`, which cites `a`, waits for its own.
+    let bill = read(root, "b/bill.py");
+    write(root, "b/bill.py", &bill.replace("+ 1", "+ 2"));
+    git(root, &["commit", "-q", "--no-verify", "-am", "break b"]);
+    write(root, "a/new.py", "x = 2\n");
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "a code alone");
+    assert!(ok && !out.contains("[b]"), "{out}");
+    write(root, "b/bill.py", &bill);
+    git(root, &["commit", "-q", "--no-verify", "-am", "mend b"]);
+    // The law of `a` moves, its own pins accepted: the pin of `b` reads the old text.
+    let note = read(root, "a/docs/decisions/n.md");
+    write(
+        root,
+        "a/docs/decisions/n.md",
+        &note.replace("Cents drop.", "Cents never round up."),
+    );
+    run(&root.join("a"), &["accept", "--drifted", "--write"]);
+    git(root, &["add", "a"]);
+    let (out, ok) = commit(root, "a moves its law");
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("[b] bill.py:2:") && !out.contains("[c]"),
+        "{out}"
+    );
+}
+
+/// gyhzk1qye.g: a digest carried from another project, and one written before its law changed,
+/// are refused in the project the commit touches.
+#[test]
+fn a_commit_refuses_a_digest_that_reads_another_tree() {
+    let (dir, id) = three_projects();
+    let root = dir.path();
+    let pinned = read(root, "b/bill.py");
+    let pin = pinned.lines().nth(1).unwrap().trim();
+    write(
+        root,
+        "c/taken.py",
+        &format!("def taken(x):\n    {pin}\n    return round(x)\n"),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "taken");
+    assert!(!ok && out.contains("[c] taken.py:2:"), "{out}");
+    git(root, &["rm", "-q", "--cached", "c/taken.py"]);
+    fs::remove_file(root.join("c/taken.py")).unwrap();
+    let note = read(root, "a/docs/decisions/n.md");
+    write(
+        root,
+        "a/docs/decisions/n.md",
+        &note.replace("Cents drop.", "Cents stay."),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "reused");
+    assert!(
+        !ok && out.contains(&format!("[a] pay.py:2: § {id}.a changed")),
+        "{out}"
+    );
+}
+
+/// gyhzk1qye.g: a rebase and a merge are checked once, on the projects they changed.
+#[test]
+fn a_rebase_and_a_merge_check_the_projects_they_changed() {
+    let (dir, _) = three_projects();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "side"]);
+    for n in 0..3 {
+        write(root, &format!("a/s{n}.py"), "x = 1\n");
+        git(root, &["add", "."]);
+        git(root, &["commit", "-q", "--no-verify", "-m", "side"]);
+    }
+    git(root, &["checkout", "-q", "main"]);
+    write(root, "c/c.py", &read(root, "c/c.py").replace("9", "8"));
+    git(root, &["commit", "-q", "--no-verify", "-am", "break c"]);
+    git(root, &["checkout", "-q", "side"]);
+    let rebase = git_cmd(root)
+        .args(["rebase", "-q", "main"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&rebase.stderr).into_owned();
+    // Git sends what a hook prints to its standard error. The rebase brought the break of `c` under `side`, and nothing of `a` or `b` moved.
+    assert_eq!(out.matches("Graph is broken").count(), 1, "{out}");
+    assert!(out.contains("[c] c.py:2:") && !out.contains("[a]"), "{out}");
+    git(root, &["checkout", "-q", "main"]);
+    let merge = git_cmd(root)
+        .args(["merge", "-q", "--ff-only", "side"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&merge.stderr).into_owned();
+    // `side` adds files to `a` alone, and `c` was broken on `main` before it.
+    assert!(!out.contains("[c]"), "{out}");
+}
+
+/// gyhzk1qye.g: a change of a block may move any file from one project to another.
+#[test]
+fn a_commit_that_changes_a_block_checks_every_project() {
+    let (dir, _) = three_projects();
+    let root = dir.path();
+    write(root, "c/c.py", &read(root, "c/c.py").replace("9", "8"));
+    git(root, &["commit", "-q", "--no-verify", "-am", "break c"]);
+    write(
+        root,
+        "a/AGENTS.md",
+        &format!("{}\nMore.\n", read(root, "a/AGENTS.md")),
+    );
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "block");
+    assert!(!ok && out.contains("[c] c.py:2:"), "{out}");
+}
