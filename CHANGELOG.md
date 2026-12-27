@@ -4,7 +4,7 @@ Run `silcrow upgrade` for the latest release. Each **Upgrade** section targets t
 
 ## [Unreleased]
 
-## [0.5.2] - 2026-12-27
+## [0.5.2] - 2026-12-28
 
 ### Upgrade
 

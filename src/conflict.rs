@@ -74,7 +74,7 @@ fn opening_paths(root: &Path) -> Result<BTreeSet<PathBuf>> {
         let args = ["--untracked", "-E", OPENS];
         return Ok(as_paths(crate::git::grep(root, &args, None, ".")?));
     };
-    // § faq86xmas.k@05kb7
+    // § faq86xmas.k@wz8g1
     // A failure is not kept: it reads as none, and the run searches the tree again.
     let committed: Option<BTreeSet<PathBuf>> =
         crate::cache::memo(Path::new(""), &tree, &"conflict openings of a tree", || {
@@ -149,7 +149,7 @@ fn operation(root: &Path) -> Result<Option<&'static str>> {
 pub fn refuse(ws: &Workspace, texts: &BTreeMap<PathBuf, String>) -> Result<()> {
     // § fcknw57x1@te6rk
     let git = crate::side::exists(ws.root.join(".git"));
-    // § fcknw57x1.a@h0pa1
+    // § fcknw57x1.a@p5jk2
     let mut found: BTreeMap<PathBuf, Option<usize>> = BTreeMap::new();
     let mut digest_only = false;
     if git {
@@ -289,7 +289,7 @@ fn resolve_text(text: &str) -> Option<(String, Vec<(usize, String)>)> {
     Some((joined, bare))
 }
 
-// § one fcknw57x1.c@cgqr9, t01d8tt8q.h@0v4q9
+// § one fcknw57x1.c@w9dnx, t01d8tt8q.h@562mm
 /// Resolves, in each file of `projects`, every conflict block whose sides differ only in marker
 /// digests, writing it, or showing its diff in a dry run, and names each address it left bare
 /// for `accept`. The text of each file it resolved, by absolute path.

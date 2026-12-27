@@ -2355,6 +2355,27 @@ fn a_commit_outside_every_project_ends_at_once() {
     );
 }
 
+/// gyhzk1qye.g: a commit of more paths than one command line holds is read whole.
+#[test]
+fn a_commit_of_a_vendored_tree_outside_every_project_passes() {
+    let (dir, id) = three_projects();
+    let root = dir.path();
+    let deep = ["d".repeat(200), "e".repeat(200), "f".repeat(200)].join("/");
+    for n in 0..3500 {
+        write(root, &format!("vendor/{deep}/{n}.js"), "x\n");
+    }
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "vendor");
+    assert!(ok, "{out}");
+    for n in 0..3500 {
+        write(root, &format!("vendor/{deep}/{n}.js"), "y\n");
+    }
+    write(root, "vendor/z.py", &format!("# § a:{id}.a\nx = 1\n"));
+    git(root, &["add", "."]);
+    let (out, ok) = commit(root, "stray");
+    assert!(!ok && out.contains("vendor/z.py:1:"), "{out}");
+}
+
 /// gyhzk1qye.g: a commit checks the projects it touches and those that cite a law it may have
 /// moved, and no other.
 #[test]
