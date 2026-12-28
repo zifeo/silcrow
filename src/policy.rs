@@ -12,8 +12,8 @@ pub const DEFAULT_NOTE_WORDS: usize = 3000;
 
 /// The attributes of the block that decide what the tree is held to, in the order the block
 /// writes them, each with the value a block that omits it reads.
-pub const DEFAULTS: [(&str, &str); 8] = [
-    // § mx2v8eyd9.c@j3exm
+pub const DEFAULTS: [(&str, &str); 9] = [
+    // § mx2v8eyd9.d@fvxys
     ("notes", crate::walk::DEFAULT_NOTES),
     ("default-branch", "main"),
     ("code", DEFAULT_CODE),
@@ -22,16 +22,18 @@ pub const DEFAULTS: [(&str, &str); 8] = [
     ("test-markers", "error"),
     ("note-words", "error:3000"),
     ("drafts", "allow"),
+    ("sealed", ""),
 ];
 
 /// The attributes of the block a pin reads, which say what is a note, code, documentation and
-/// test code: the default branch, the scheme and the verdicts are read by no pin.
-const READ_BY_PINS: [&str; 4] = ["notes", "code", "docs", "tests"];
+/// test code, and which files no run reads: the default branch, the scheme and the verdicts are
+/// read by no pin.
+const READ_BY_PINS: [&str; 5] = ["notes", "code", "docs", "tests", "sealed"];
 
 /// The value of each attribute of the block of `text` a pin reads, a default written and one
 /// omitted alike. `None` when `text` holds no block.
 pub fn read_by_pins(text: Option<&str>) -> Option<Vec<String>> {
-    // § z0xqn70bp.a@hqyvg
+    // § z0xqn70bp.a@wzqyk
     let text = text?;
     READ_BY_PINS
         .iter()
@@ -202,10 +204,13 @@ pub struct ProjectPolicy {
     pub note_words: NoteWords,
     /// What a comparing `check` does with a draft of the project.
     pub drafts: Drafts,
+    /// The records no verb reads or writes.
+    pub sealed: Patterns,
     note_words_attr: String,
     code_list: String,
     docs_list: String,
     tests_list: String,
+    sealed_list: String,
 }
 
 impl ProjectPolicy {
@@ -232,7 +237,7 @@ impl ProjectPolicy {
         Ok(policy)
     }
 
-    // § one xs2e8kj86.o@czs5a, qmvyyezgg.c@jrmf6
+    // § one xs2e8kj86.o@x4ps9, qmvyyezgg.c@fkdba
     pub fn from_agents(text: Option<&str>) -> Result<Self, String> {
         let Some(text) = text else {
             return Ok(Self::defaults());
@@ -263,9 +268,13 @@ impl ProjectPolicy {
         let drafts = drafts(scheme::attr_from_agents(text, "drafts").as_deref())?;
         let policy = Self::of(&code, docs.as_deref().unwrap_or(""))
             .map_err(|e| format!("AGENTS.md: {e}"))?;
-        let tests_list = scheme::attr_from_agents(text, "tests")
-            .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
-            .unwrap_or_default();
+        let words = |attr: &str| {
+            scheme::attr_from_agents(text, attr)
+                .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "))
+                .unwrap_or_default()
+        };
+        let (tests_list, sealed_list) = (words("tests"), words("sealed"));
+        let sealed = sealed(&sealed_list)?;
         Ok(Self {
             note_words,
             note_words_attr: note_words_attr
@@ -275,6 +284,8 @@ impl ProjectPolicy {
             test_markers,
             drafts,
             tests_list,
+            sealed,
+            sealed_list,
             ..policy
         })
     }
@@ -295,6 +306,8 @@ impl ProjectPolicy {
             code_list: words(code),
             docs_list: words(docs),
             tests_list: String::new(),
+            sealed: Patterns::parse("sealed", "")?,
+            sealed_list: String::new(),
         })
     }
 
@@ -304,6 +317,10 @@ impl ProjectPolicy {
 
     pub fn docs_attr(&self) -> &str {
         &self.docs_list
+    }
+
+    pub fn sealed_attr(&self) -> &str {
+        &self.sealed_list
     }
 
     /// The `note-words` value as `install` writes it: as the block writes it, or the default.
@@ -339,9 +356,19 @@ fn tests(value: Option<&str>) -> Result<TestPaths, String> {
     Ok(TestPaths { list: Some(list) })
 }
 
+/// The records a block's `sealed` list names, none when it omits it.
+fn sealed(list: &str) -> Result<Patterns, String> {
+    // § fdx2semgz.b@rtzh7
+    let sealed = Patterns::parse("sealed", list).map_err(|e| format!("AGENTS.md: {e}"))?;
+    if sealed.matches(Path::new("AGENTS.md")) {
+        return Err("AGENTS.md: the `sealed` list matches `AGENTS.md`, whose block Silcrow writes. Exclude it with `!AGENTS.md`, or name the records alone.".to_string());
+    }
+    Ok(sealed)
+}
+
 /// Fails on each attribute the block writes that this binary does not know.
 fn refuse_unknown(text: &str) -> Result<(), String> {
-    // § xs2e8kj86.d@f0028
+    // § xs2e8kj86.d@yshza
     let unknown: Vec<String> = scheme::attr_names(text)
         .into_iter()
         .filter(|attr| !DEFAULTS.iter().any(|(name, _)| name == attr) && attr != "scheme")
@@ -354,7 +381,7 @@ fn refuse_unknown(text: &str) -> Result<(), String> {
 
 /// What a block's `test-markers` does with a marker in test code, `error` when it omits it.
 fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
-    // § xs2e8kj86.p@xtnb8
+    // § xs2e8kj86.p@xcqk3
     let value = value.unwrap_or(default_of("test-markers"));
     let (first, rest) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
     let Some(default) = Verdict::read(first) else {
@@ -388,7 +415,7 @@ fn test_markers(value: Option<&str>) -> Result<TestMarkers, String> {
 
 /// What a block's `drafts` does with a draft at the merge, `allow` when it omits it.
 fn drafts(value: Option<&str>) -> Result<Drafts, String> {
-    // § k4b5m9ywj.a@njwec
+    // § k4b5m9ywj.a@0yqvj
     match value.unwrap_or(default_of("drafts")) {
         "allow" => Ok(Drafts::Allow),
         "error" => Ok(Drafts::Error),
@@ -401,14 +428,14 @@ fn drafts(value: Option<&str>) -> Result<Drafts, String> {
 /// The `note-words` limit a block writes, or the default when it omits it.
 fn note_words(value: Option<&str>) -> Result<NoteWords, String> {
     // § ht00zbbhg.b@fte5g
-    // § mx2v8eyd9.c@ydjpf
+    // § mx2v8eyd9.d@yqnyp
     let Some(value) = value else {
         return Ok(NoteWords {
             limit: DEFAULT_NOTE_WORDS,
             warn: false,
         });
     };
-    // § end mx2v8eyd9.c
+    // § end mx2v8eyd9.d
     let written = value.trim();
     let (warn, count) = match written.split_once(':') {
         Some(("error", count)) => (false, Some(count)),
@@ -482,7 +509,7 @@ mod tests {
 
     #[test]
     fn a_block_writing_each_default_reads_as_one_that_omits_them() {
-        // § mx2v8eyd9.c@zhxyt
+        // § mx2v8eyd9.d@ebrqw
         let written: String = DEFAULTS
             .iter()
             .map(|(attr, value)| format!(" {attr}=\"{value}\""))

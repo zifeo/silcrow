@@ -237,7 +237,7 @@ pub struct Range {
 }
 
 fn read(root: &Path, end: Option<&Path>, rev: &str, since: Option<&str>) -> Result<History> {
-    // § bx4hdwv3s@4sk4w
+    // § bx4hdwv3s@sxa7w
     let since_arg = since.map(|date| format!("--since={date}"));
     let mut args = vec![
         "log",
@@ -567,7 +567,7 @@ fn weigh(root: &Path, commit: &Commit, last: &mut Option<(String, Tree)>) -> Res
     if repinned.is_empty() {
         return Ok(facts);
     }
-    // § bx4hdwv3s.a@zbdd3
+    // § bx4hdwv3s.a@6666x
     let scheme = crate::log::is_scheme_remint(root, &commit.sha)?;
     let needs_trees = !scheme && repinned.iter().any(|(old, new)| old.addr.id == new.addr.id);
     let trees = match (needs_trees, &commit.parent) {
@@ -581,7 +581,7 @@ fn weigh(root: &Path, commit: &Commit, last: &mut Option<(String, Tree)>) -> Res
         }
         _ => None,
     };
-    // § bx4hdwv3s.aa@ddeec
+    // § bx4hdwv3s.aa@7947z
     let recorded = match (&trees, &commit.parent) {
         (Some(_), Some(parent)) => Some((
             crate::scheme::recorded_at(root, parent)?,
@@ -590,9 +590,13 @@ fn weigh(root: &Path, commit: &Commit, last: &mut Option<(String, Tree)>) -> Res
         _ => None,
     };
     let reschemed = |pin: &Pin| match &recorded {
-        Some((Some(before), Some(after))) => !before
-            .moved(after, &crate::scheme::parts_of(Path::new(&pin.path)))
-            .is_empty(),
+        Some((Some(before), Some(after))) => {
+            let path = Path::new(&pin.path);
+            let text = trees.as_ref().and_then(|(_, new)| new.text(path));
+            !before
+                .moved(after, &crate::scheme::parts_of(path, text))
+                .is_empty()
+        }
         Some((None, Some(_))) => true,
         _ => false,
     };
@@ -627,7 +631,7 @@ fn weigh(root: &Path, commit: &Commit, last: &mut Option<(String, Tree)>) -> Res
             cause => cause,
         };
         // § end bx4hdwv3s.a
-        // § bx4hdwv3s.f@f9mf1
+        // § bx4hdwv3s.f@51g6f
         let unedited = cause != Cause::Remint
             && read.as_ref().is_some_and(|read| {
                 !read.text

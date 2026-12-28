@@ -18,7 +18,7 @@ use crate::workspace::{ProjectRef, Workspace};
 const TOP_CALLEES: usize = 10;
 
 pub fn run(ws: &Workspace, project: &ProjectRef, json: bool) -> Result<()> {
-    // § a432vkc9m@kgxdn
+    // § a432vkc9m@nkbr5
     let root = project.dir.as_path();
     let scan = parse::scan_root(root)?;
     let code = CodeFile::read_all(root)?;
@@ -473,7 +473,7 @@ fn files_per_language(code: &[CodeFile]) -> BTreeMap<&'static str, usize> {
 
 /// The addresses `check` counts as resolved, read by the same evaluation of the graph.
 fn resolved_references(ws: &Workspace, project: &ProjectRef, scan: &Scan) -> Result<usize> {
-    // § a432vkc9m@4reyc
+    // § a432vkc9m@f8kgt
     let root = project.dir.as_path();
     let policy = ProjectPolicy::from_root(root).map_err(anyhow::Error::msg)?;
     let scans = ws.law_scans(&project.key)?;

@@ -35,10 +35,10 @@ pub fn write_file(root: &Path, path: &Path, old: &str, body: &str, dry_run: bool
     Ok(())
 }
 
-// § yymjgaqr0.n@thpnf
+// § yymjgaqr0.o@5q1te
 const OPEN_TAG: &str = "<silcrow";
 const CLOSE_TAG: &str = "</silcrow>";
-// § end yymjgaqr0.n
+// § end yymjgaqr0.o
 
 /// A component that differs from what this binary writes. Git versions the `AGENTS.md` block;
 /// hooks are local to one clone.
@@ -55,7 +55,7 @@ pub struct Drift {
     pub ours: bool,
 }
 
-// § one jktfe2atw@whyfs, qmvyyezgg.f@j5g2r
+// § one jktfe2atw@eyqph, qmvyyezgg.f@0vh9m
 /// The `AGENTS.md` block of one project, when it differs. Reads and writes nothing else.
 pub fn project_drift(project: &Path) -> Result<Option<Drift>> {
     let path = match default_branch_attr(project) {
@@ -193,7 +193,7 @@ pub fn report_drift(project: &Path) -> Result<()> {
 /// The default branch `install` writes into the block of `project`, read before any write, so a
 /// branch it cannot name leaves every file as it was.
 pub fn install_branch(ws_root: &Path, project: &Path) -> Result<String> {
-    // § yymjgaqr0.k@9cbbm
+    // § yymjgaqr0.k@xg9xf
     Ok(match default_branch_attr(project) {
         Some(branch) => branch,
         // § one qmvyyezgg.a@239yt
@@ -220,7 +220,7 @@ pub fn install_block_and_hooks(
 /// The path and the text `AGENTS.md` should hold, when it differs. `record` writes this binary's
 /// scheme in a block that records none while the project holds no pin, which no scheme wrote.
 fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(PathBuf, String)>> {
-    // § yymjgaqr0.j@pfkv4
+    // § yymjgaqr0.j@ydj9a
     let path = root.join("AGENTS.md");
     let notes = agents_notes(&path);
     let policy = match crate::policy::ProjectPolicy::from_root(root) {
@@ -235,7 +235,7 @@ fn agents_restore(root: &Path, branch: &str, record: bool) -> Result<Option<(Pat
         .map(crate::scheme::attr_names)
         .unwrap_or_default();
     // § end qmvyyezgg.b
-    // § one sz5rb62rg.b@64h03, qmvyyezgg.b@gxz6y
+    // § one sz5rb62rg.b@z6ymw, qmvyyezgg.b@5ad0b
     let scheme = match current.and_then(|text| crate::scheme::attr_from_agents(&text, "scheme")) {
         Some(found) => Some(found),
         None if record && !holds_a_pin(root)? => Some(crate::scheme::Scheme::binary().to_string()),
@@ -355,7 +355,7 @@ fn canonical_block(
     scheme: Option<&str>,
 ) -> String {
     let (tests, words) = (policy.tests_attr(), policy.note_words_attr());
-    // § one qmvyyezgg.a@vgjh5, qmvyyezgg.b@f6kzw, yymjgaqr0.n@hhk5a
+    // § one qmvyyezgg.a@e7wa9, qmvyyezgg.b@tp19t, yymjgaqr0.o@ajrtz
     let mut kept: Vec<(&str, &str)> = [
         ("notes", notes),
         ("default-branch", branch),
@@ -365,6 +365,7 @@ fn canonical_block(
         ("test-markers", policy.test_markers.attr()),
         ("note-words", words.as_str()),
         ("drafts", policy.drafts.attr()),
+        ("sealed", policy.sealed_attr()),
     ]
     .into_iter()
     .filter(|(attr, value)| {
@@ -372,7 +373,7 @@ fn canonical_block(
     })
     .chain(scheme.map(|scheme| ("scheme", scheme)))
     .collect();
-    // § qmvyyezgg.d@edvwf
+    // § qmvyyezgg.d@ehrkw
     // The order a block writes its attributes in sets no policy, so the block keeps it, and an
     // attribute it does not write yet goes after them in the order above.
     kept.sort_by_key(|(attr, _)| written.iter().position(|w| w == attr).unwrap_or(usize::MAX));
@@ -383,7 +384,7 @@ fn canonical_block(
         .collect();
     // The text names the `notes` list without writing it, so a change of the list leaves the
     // block current.
-    // § one yymjgaqr0.m@k3h3e, ptdmqhab4.a@yj120
+    // § one yymjgaqr0.m@p8xgr, ptdmqhab4.a@p1gqd
     format!(
         "<silcrow{attrs}>\n\
          This repo follows [Silcrow](https://github.com/zifeo/silcrow).\n\
@@ -438,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_new_block_writes_only_what_is_not_its_default() {
-        // § yymjgaqr0.k@by0tn
+        // § yymjgaqr0.k@4efzr
         let block = canonical_block(
             crate::walk::DEFAULT_NOTES,
             "master",

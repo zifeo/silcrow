@@ -30,7 +30,7 @@ fn published_rewrite(ws: &Workspace) -> Option<String> {
 }
 
 pub fn install(dry_run: bool) -> Result<()> {
-    // § nvvzsjhp1@2zbn0
+    // § nvvzsjhp1@sf505
     let cwd = std::env::current_dir()?;
     let ws = Workspace::discover(&cwd)?;
     if !crate::side::exists(ws.root.join(".git")) {

@@ -44,6 +44,18 @@ Not every law is a promise to a reader of the public documentation: a business r
 
 A project splits its notes into groups, so the block names them by glob.
 
+A record that a tool seals, such as the page of a finished run, is broken by any edit. It may cite a law under the id it had that day, and a remint of that law rewrote the id there as everywhere else.
+
+**§ <a id="fdx2semgz">fdx2semgz</a> A file that the `sealed` list of a project's block matches is a record: every verb leaves it as it is and reads no marker or cite in it.**
+
+- (a) The walk of the project and the resolution of merge conflicts skip a sealed file, so an id it holds stays the one its writer knew.
+
+- (b) The list holds patterns read as the `notes` list is and is empty by default. A list that matches `AGENTS.md`, or holds a pattern that is not a glob, fails `check`.
+
+- (c) A decision note the list matches fails every verb that reads the notes, since Silcrow writes the ids of its laws there.
+
+A sealed file that carried a marker would hold a pin nothing could renew, so its markers bind nothing and the law they name still owes one elsewhere.
+
 A name the block carried could collide with another or drift from the tree. The path cannot, and a marker can spell it.
 
 **§ <a id="as48vtffh">as48vtffh</a> A project is named by its directory relative to the workspace root, and its block carries no name.**

@@ -279,6 +279,8 @@ pub struct Project {
     pub docs: Patterns,
     /// The test code, the `tests` list of the block or each language's convention.
     pub tests: crate::policy::TestPaths,
+    /// The records no verb reads or writes, the `sealed` list of the block.
+    pub sealed: Patterns,
     /// The nested projects a revision holds, relative to the root, or `None` for the worktree,
     /// whose boundaries are read on disk.
     nested: Option<BTreeSet<PathBuf>>,
@@ -293,7 +295,7 @@ impl Project {
     /// The project at `root` as revision `rev` holds it: the block it held and the nested
     /// projects it held, nothing read from the worktree.
     pub fn at_rev(root: &Path, rev: &str) -> Result<Self> {
-        // § f46qcnawn.g@1wvvq
+        // § f46qcnawn.g@8k85b
         let agents = crate::published::agents_at(root, rev)?;
         let mut project = Self::configured(
             root,
@@ -336,6 +338,7 @@ impl Project {
                 .map_err(|e| anyhow::anyhow!("{}: {e}", root.join("AGENTS.md").display()))?,
             docs: policy.docs,
             tests: policy.tests,
+            sealed: policy.sealed,
             nested: None,
         })
     }
@@ -371,7 +374,12 @@ impl Project {
     /// Whether a file at `rel`, relative to the project root, is code or a documentation
     /// surface by its own path.
     pub fn holds_code(&self, rel: &Path) -> bool {
-        // § r4dndth75.h@942ed
+        // § fdx2semgz.a@1tfzb
+        if self.sealed.matches(rel) {
+            return false;
+        }
+        // § end fdx2semgz.a
+        // § r4dndth75.h@a2j4r
         let Some(ext) = rel.extension().and_then(|e| e.to_str()) else {
             // A name alone picks a grammar, as `Dockerfile` does.
             return crate::span_lang::lang_for_path(rel).is_some();
@@ -489,7 +497,7 @@ pub struct Notes {
 impl Notes {
     /// The list of `agents`, an `AGENTS.md` text, or `DEFAULT_NOTES` when its block omits it.
     pub fn from_agents(agents: Option<&str>) -> Result<Self> {
-        // § mx2v8eyd9.c@x0ftv
+        // § mx2v8eyd9.d@r33te
         match agents.and_then(|text| crate::scheme::attr_from_agents(text, "notes")) {
             Some(list) => Self::parse(&list),
             None => Self::parse(DEFAULT_NOTES),
@@ -543,19 +551,36 @@ impl Notes {
 }
 
 pub fn decision_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § r40mp2y8s@d9qx4
+    // § r40mp2y8s@zg28c
     walked("notes", root, || {
         let project = Project::at(root)?;
         let mut out = Vec::new();
         walk(root, &mut out, &|path| {
             project.is_note(path.strip_prefix(&project.root).unwrap_or(path))
         })?;
+        // § fdx2semgz.c@hzhcd
+        let rel = |path: &Path| {
+            path.strip_prefix(&project.root)
+                .unwrap_or(path)
+                .to_path_buf()
+        };
+        if let Some(note) = out
+            .iter()
+            .map(|p| rel(p))
+            .find(|p| project.sealed.matches(p))
+        {
+            bail!(
+                "{} is a decision note, and the `sealed` list of `AGENTS.md` matches it: Silcrow writes the ids of its laws there. Exclude it from `sealed`, or from `notes`.",
+                slashed(&note)
+            );
+        }
+        // § end fdx2semgz.c
         Ok(out)
     })
 }
 
 pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@s9ngn
+    // § xs2e8kj86.f@463sd
     let project = Project::at(root)?;
     Ok(code_files(root)?
         .into_iter()
@@ -564,7 +589,7 @@ pub fn doc_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub fn code_files(root: &Path) -> Result<Vec<PathBuf>> {
-    // § xs2e8kj86.f@1rrh6
+    // § xs2e8kj86.f@ejrg5
     walked("code", root, || {
         read_each(code_candidates(root)?, ReadAs::Text)
     })

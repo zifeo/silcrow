@@ -1038,7 +1038,7 @@ fn plan_lines(
     lines: &BTreeSet<(PathBuf, usize)>,
     mode: Mode,
 ) -> Result<Repins> {
-    // § xnsbksxv6.i@smhsb
+    // § xnsbksxv6.i@jmnr3
     let root = project.dir.as_path();
     let texts = resolve::project_pin_texts(ws, project)?;
     let of = |p: &MarkerAddr| addrs.contains(&p.display());

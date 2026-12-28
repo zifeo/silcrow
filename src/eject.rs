@@ -37,7 +37,7 @@ impl Plan {
 }
 
 pub fn run(ws: &Workspace, projects: &[&ProjectRef], dry_run: bool) -> Result<()> {
-    // § qeka6zh48.i@z6rna
+    // § qeka6zh48.i@rwxj0
     refuse_dangling(ws, projects)?;
     let laws = law_ids(ws)?;
     let mut plan = Plan::default();
@@ -183,7 +183,7 @@ fn plan_workspace(ws: &Workspace, projects: &[&ProjectRef], plan: &mut Plan) -> 
     Ok(())
 }
 
-// § one qeka6zh48.n@ahvme, tavfa9ps9.o@m5jjj
+// § one qeka6zh48.n@xvbpv, tavfa9ps9.o@cf73g
 fn strip_marks(rel: &Path, text: &str) -> String {
     // A follow mark holds no `§`, so the lines that open in a string are read from the
     // literals themselves, not from `span::unmarked_lines`.

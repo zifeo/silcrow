@@ -32,11 +32,13 @@ Silcrow is an overlay on the agent CLI a project already uses, and it replaces n
 
 - (m) The block names the decision notes, tells any agent to run `silcrow agent` before a change and follow its output, and never copies a law.
 
-- (n) The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the configuration of the project, each of `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words` and `drafts` it sets, and `scheme`, the hashing scheme its pins were written in.
+- (n) ~~The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the configuration of the project, each of `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words` and `drafts` it sets, and `scheme`, the hashing scheme its pins were written in.~~
+
+- (o) The block is `<silcrow>` … `</silcrow>`, and its opening tag carries the configuration of the project, each of `notes`, `default-branch`, `code`, `docs`, `tests`, `test-markers`, `note-words`, `drafts` and `sealed` it sets, and `scheme`, the hashing scheme its pins were written in.
 
 The block is read by every agent at every session, so it stays one `AGENTS.md` tag of generic guidelines that holds no law, and points any agent at `silcrow agent` for the rest.
 
-The block also takes the `drafts` attribute of [k4b5m9ywj](compare.md#k4b5m9ywj), so (n) took the place of (l).
+The block also takes the `drafts` attribute of [k4b5m9ywj](compare.md#k4b5m9ywj), so (n) took the place of (l). The `sealed` list of [fdx2semgz](projects.md#fdx2semgz) joined them in (o).
 
 **§ <a id="mx2v8eyd9">mx2v8eyd9</a> An attribute of the configuration that the block omits reads as its default, a value fixed in the binary that a release keeps, so a block written at its defaults and one that omits them hold the tree to the same policy.**
 
@@ -44,11 +46,13 @@ The block also takes the `drafts` attribute of [k4b5m9ywj](compare.md#k4b5m9ywj)
 
 - (b) A comparison reads an omitted attribute at its default, so writing one at its default or dropping it changes no attribute of the block.
 
-- (c) The defaults are `notes="docs/decisions/**/*.md"`, `default-branch="main"`, `code="**/*"`, `docs=""`, `tests="conventions"`, `test-markers="error"`, `note-words="error:3000"` and `drafts="allow"`.
+- (c) ~~The defaults are `notes="docs/decisions/**/*.md"`, `default-branch="main"`, `code="**/*"`, `docs=""`, `tests="conventions"`, `test-markers="error"`, `note-words="error:3000"` and `drafts="allow"`.~~
+
+- (d) The defaults are `notes="docs/decisions/**/*.md"`, `default-branch="main"`, `code="**/*"`, `docs=""`, `tests="conventions"`, `test-markers="error"`, `note-words="error:3000"`, `drafts="allow"` and `sealed=""`.
 
 Of the blocks of 14 hosts, only `test-markers` and `code` departed from the defaults, so every attribute is optional and its default is fixed.
 
-The `drafts` attribute joined them, so (c) took the place of (a).
+The `drafts` attribute joined them, so (c) took the place of (a), and `sealed` after it, so (d) took the place of (c).
 
 ## The skill
 

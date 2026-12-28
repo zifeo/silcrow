@@ -483,6 +483,18 @@ pub fn lang_for_extension(ext: &str) -> Option<&'static LangSpec> {
         .find(|lang| lang.extensions.contains(&ext))
 }
 
+/// The grammar that reads a file at `path` holding `text`, `None` where the fallback does.
+pub fn lang_of(path: &Path, text: &str) -> Option<&'static LangSpec> {
+    lang_for_path(path).filter(|lang| lang.id != "lua" || !crate::luau::holds(text))
+}
+
+/// Whether the Lua grammar finds an error in `text`, a file that nests too deep to read aside.
+pub fn lua_errs(text: &str) -> bool {
+    parse(&LUA, text).is_some_and(|tree| tree.root_node().has_error())
+}
+
+/// The grammar a path picks. Where the text is at hand, `lang_of` answers instead: a `.lua` file
+/// may hold Luau.
 pub fn lang_for_path(path: &Path) -> Option<&'static LangSpec> {
     // § k6rfj5k37.g@8dv8m
     let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();

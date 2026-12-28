@@ -4,6 +4,22 @@ Run `silcrow upgrade` for the latest release. Each **Upgrade** section targets t
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-29
+
+### Upgrade
+
+Run `silcrow upgrade --version 0.5.3`, then `silcrow fix --remint` (add `--all` in a monorepo), and commit that change alone. The scheme moved for Lua alone: only a pin in a `.lua` file that holds Luau got a new digest, and the pins of a plain Lua file stayed. Upgrade every machine and CI before you write the new `sealed` attribute, since 0.5.2 refuses a block that holds it.
+
+### Added
+
+- The `sealed` attribute of the `AGENTS.md` block listed the records Silcrow must never rewrite, such as the pages of finished runs: `sealed="runs/**"`. No verb wrote or read them, so an id they cite stayed when `accept` reminted its law. Such a record had been rewritten as any Markdown. `check` failed on a list that matches `AGENTS.md` or a decision note.
+
+### Fixed
+
+- A `.lua` file that holds Luau, such as `local x: string` or `type T = { a: string }`, was read as a `.luau` file. Its pins had failed `check` as a file that does not parse. A plain Lua file kept its grammar, and a file broken in both languages still failed.
+
+[0.5.3]: https://github.com/zifeo/silcrow/compare/v0.5.2...v0.5.3
+
 ## [0.5.2] - 2026-12-28
 
 ### Upgrade
