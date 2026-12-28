@@ -5287,7 +5287,7 @@ mod tests {
 
     #[test]
     fn an_import_formatter_rewrite_stays_and_another_import_moves() {
-        // § kv22y3ap6.n@q7dzg
+        // § kv22y3ap6.n@w02af
         type Case<'a> = (
             &'a str,
             &'a str,

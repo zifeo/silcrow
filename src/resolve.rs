@@ -222,7 +222,7 @@ pub fn plan_scoped(
     project: &ProjectRef,
     staged_only: Option<&[PathBuf]>,
 ) -> Result<ResolvePlan> {
-    // § fxas3vhge.c@4d8vh
+    // § fxas3vhge.c@akgyb
     let mut actions = Vec::new();
     let mut warnings = Vec::new();
     let mut name_to_id: BTreeMap<String, String> = BTreeMap::new();
@@ -760,7 +760,7 @@ fn rewrite_file(
         .map(|(name, id)| Ok((name_cite(name)?, name, id)))
         .collect::<Result<Vec<_>>>()?;
     if !cites.is_empty() {
-        // § fxas3vhge.d@awz8d
+        // § fxas3vhge.d@9yxsy
         // A `§ +name` the program holds as a value is no pointer and stays as written.
         next = rewrite_outside(&next, 0, &crate::span::literal_ranges(rel, &next), |code| {
             let mut code = code.to_string();
@@ -1061,7 +1061,7 @@ fn repin_punched(
     only: Option<&[PathBuf]>,
     dry_run: bool,
 ) -> Result<WritePlan> {
-    // § t01d8tt8q.l@1575z
+    // § t01d8tt8q.l@1spt0
     let (dir, born) = (project.dir.as_path(), crate::side::has_commit(root));
     let blobs: BTreeMap<PathBuf, String> = match born {
         true => crate::diff::listed_at(root, "HEAD")?
@@ -1193,7 +1193,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     // § jed5hb8sa@vpymb
     let root = project.dir.as_path();
     print_fallback_logs(root)?;
-    // § jed5hb8sa.a@r9265
+    // § jed5hb8sa.a@rechg
     // The pins in the tree were written under the scheme the block of their project records.
     let recorded = match scheme_remint {
         true => crate::scheme::recorded_in(root)?,
@@ -1262,7 +1262,7 @@ pub fn run(ws: &Workspace, project: &ProjectRef, dry_run: bool, scheme_remint: b
     }
 }
 
-// § one sz5rb62rg.a@deba1, qmvyyezgg.g@4cp4e
+// § one sz5rb62rg.a@vqwmh, qmvyyezgg.g@9jc33
 /// Writes this binary's hashing scheme in the block of the project at `root`, which then records
 /// that every pin of the project was written under it or is a drift to read.
 fn record_scheme(root: &Path, dry_run: bool) -> Result<()> {
@@ -1402,7 +1402,7 @@ fn held_since_written(
     if let Some(held) = READ.lock().expect("held claims").get(&asked) {
         return Ok(held.clone());
     }
-    // § jed5hb8sa.e@zpw49
+    // § jed5hb8sa.e@znswr
     // No reader of the recorded scheme is kept, and `HEAD` may not have passed `check` under it: a
     // commit with `--no-verify`, a cherry-pick or `git am` runs no hook. A later commit may write
     // the digest again over other code: a revert of an `accept`, or a copy of the marker.
@@ -1462,7 +1462,7 @@ fn run_remint_digests(
     dry_run: bool,
     recorded: Option<crate::scheme::Scheme>,
 ) -> Result<()> {
-    // § jed5hb8sa.a@8d4yh
+    // § jed5hb8sa.a@ca8rb
     let root = project.dir.as_path();
     let binary = crate::scheme::Scheme::binary();
     if let Some(recorded) = &recorded {
@@ -1471,11 +1471,12 @@ fn run_remint_digests(
             crate::scheme::describe(&recorded.moved_all(&binary))
         );
     }
-    // § jed5hb8sa.c@4rxk7
+    // § jed5hb8sa.c@gtkcd
     let reads_moved = |rel: &Path| {
         recorded.as_ref().is_none_or(|recorded| {
+            let text = crate::side::read_to_string(root.join(rel)).ok();
             !recorded
-                .moved(&binary, &crate::scheme::parts_of(rel))
+                .moved(&binary, &crate::scheme::parts_of(rel, text.as_deref()))
                 .is_empty()
         })
     };
@@ -1490,7 +1491,7 @@ fn run_remint_digests(
     let head_ws = Workspace::at(head.path().to_path_buf())?;
     let head_root = head.path().join(dir);
     let at_head = crate::check::tokens_then(&scans, &head_ws, project, &head_root, false)?;
-    // § t01d8tt8q.g@czzyf
+    // § t01d8tt8q.g@pfpec
     let keyed_at_head = match recorded.as_ref().is_some_and(|r| r.keys_own_laws()) {
         true => Some(crate::check::tokens_then(
             &scans, &head_ws, project, &head_root, true,
@@ -1512,7 +1513,7 @@ fn run_remint_digests(
         Some(recorded) => format!("scheme {recorded}"),
         None => "another scheme".to_string(),
     };
-    // § z0xqn70bp.g@srt2m
+    // § z0xqn70bp.g@xp89t
     for (pin, _, moved) in &drifted {
         match moved {
             true => crate::say!(
@@ -1546,7 +1547,7 @@ fn run_remint_digests(
             rel.display()
         );
     }
-    // § d1bc2zca5.i@0ebgm
+    // § d1bc2zca5.i@b4atm
     for line in &reminted {
         crate::say!("  {} {line}", crate::out::step(dry_run, "REMINT"));
     }
@@ -1636,7 +1637,7 @@ fn replacement_pairs(name: &str, id: &str, anchor: bool) -> Vec<(String, String)
 /// The byte ranges of `text`, the file at `rel`, that quote a reference and make none: a string,
 /// a heredoc or a template of code, a fence or an inline code span of Markdown.
 fn quotes(rel: &Path, text: &str) -> Vec<(usize, usize)> {
-    // § one xs2e8kj86.a@qve16
+    // § one xs2e8kj86.a@1x0g6
     if !crate::marker::is_markdown(rel) {
         return crate::cache::memo(rel, text, &"literal ranges", || {
             crate::span::literal_ranges(rel, text)
@@ -2319,7 +2320,7 @@ fn rewrite_project(
     remap: &BTreeMap<String, String>,
     rewrite: Rewrite<'_>,
 ) -> Result<Remap> {
-    // § b73qzqyt9.c@zpnqd
+    // § b73qzqyt9.c@zjs34
     let mut writes = Vec::new();
     let mut warnings = Vec::new();
     let mut kept = BTreeSet::new();
@@ -2466,7 +2467,7 @@ fn replace_token(text: &str, from: &str, to: &str, before: impl Fn(char) -> bool
     out
 }
 
-// § one z75jh6fxe@8nkyy, tavfa9ps9.g@yvasm
+// § one z75jh6fxe@jptrj, tavfa9ps9.g@3kea2
 /// In a project other than the one that declares them, only the pointers qualified with the
 /// declaring project's path name its ids, the cite anchor included.
 pub fn plan_remap_qualified(

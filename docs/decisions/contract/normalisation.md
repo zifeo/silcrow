@@ -32,6 +32,10 @@ A pin hashes its closure as the language reads it, not as its bytes are laid out
 
 - (m) The dollar-quoted body of a SQL routine reads as the SQL it holds when it opens with a word that opens a SQL body and its quotes, comments and brackets close in it, and as its bytes otherwise, since in Python the indentation decides.
 
+- (n) A `.lua` file that does not parse as Lua and parses as Luau reads as a `.luau` file does, with no tested grammar.
+
 A pin on a Django setting, a Next.js route handler or two error classes stayed when the name changed, since a module name was numbered as a local and a TypeScript class name was erased as a type. A framework, an importer or a macro reads such a name, so numbering is the exception a function body proves.
 
 A protobuf field reads its number, its type and its name: the binary encoding reads the number and the type, while the JSON mapping and the generated code read the name. A WIT doc comment documents the interface, as a Rust one does. Lua binds a `local` whose initialiser reads the outer name it shadows, so its names keep their text.
+
+An editor colours `.lua` and opens `.luau` as plain text, so projects keep typed scripts under the first, where the Lua grammar takes a type for a syntax error. The Luau grammar tree-sitter publishes, last released in 2024, failed on 16 of the 17 valid scripts of one project, on `typeof(...)` among others, so a Luau parser decides what the file is and the fallback pins it. A file broken in both languages stays Lua and fails, since nothing shows what it means.

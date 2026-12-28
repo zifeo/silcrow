@@ -93,7 +93,7 @@ fn gather(
     laws: &[String],
     verbose: bool,
 ) -> Result<review::Review> {
-    // § cme63msgx.b@0dr79
+    // § cme63msgx.b@ymgb5
     let Some(first) = projects.first() else {
         bail!("silcrow diff found no project to read");
     };
@@ -301,7 +301,7 @@ fn project_piece(
     laws: &[String],
     verbose: bool,
 ) -> Result<Piece> {
-    // § n4fbh9vd4.d@nwvy5
+    // § n4fbh9vd4.d@khe3x
     let root = project.dir.as_path();
     let key = (project.key != ".").then(|| project.key.clone());
     let kept = |change: &Change| {
@@ -532,7 +532,7 @@ fn collect_stable_markers(
     changes: &[Change],
     listed: &[Change],
 ) -> Result<Vec<Change>> {
-    // § yjrm4q97t.a@p1jxx
+    // § yjrm4q97t.a@gzdh0
     // A recall is context: the law it names gains no unchanged pin from it.
     let addresses: BTreeSet<String> = changes
         .iter()
@@ -2017,7 +2017,7 @@ fn marker_diff(
     [old, new]: [Option<&str>; 2],
     [old_key, new_key]: [Option<&str>; 2],
 ) -> Vec<Change> {
-    // § n4fbh9vd4@gb8y6
+    // § n4fbh9vd4@7gw1t
     let old_map = marker_pins(path, old.unwrap_or(""), old_key);
     let new_map = marker_pins(path, new.unwrap_or(""), new_key);
     let rel = path_of(path);
@@ -2027,7 +2027,7 @@ fn marker_diff(
     let parsed = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
     let punched = |side: usize, line: usize| -> Option<String> {
         let text = [old, new][side]?;
-        if span_lang::lang_for_path(path).is_none() {
+        if span_lang::lang_of(path, text).is_none() {
             return extract_punched(path, text, line);
         }
         let markers = parsed[side].get_or_init(|| {
@@ -2061,7 +2061,7 @@ fn marker_diff(
             }
         });
         for (old_line, new_line, text) in shared {
-            // § n4fbh9vd4.c@ay3zy
+            // § n4fbh9vd4.c@pmgth
             // A pin that kept its token is weighed by `sort_markers`, callees included.
             if is_pinned(&text) || span_moved(path, old, new, old_line, new_line) {
                 out.push(change(
@@ -2274,11 +2274,9 @@ type ParsedMap = BTreeMap<String, [Option<Vec<span::SpanMarker>>; 2]>;
 fn parse_files(files: &FileMap) -> ParsedMap {
     let mut jobs = Vec::new();
     for (path, (old, new)) in files {
-        if span_lang::lang_for_path(Path::new(path)).is_none() {
-            continue;
-        }
         for (side, text) in [old, new].into_iter().enumerate() {
-            if let Some(text) = text {
+            let tested = |text: &&String| span_lang::lang_of(Path::new(path), text).is_some();
+            if let Some(text) = text.as_ref().filter(tested) {
                 jobs.push((path.clone(), side, text.clone()));
             }
         }
@@ -2339,12 +2337,12 @@ fn extract_punched(path: &Path, text: &str, marker_line: usize) -> Option<String
 }
 
 fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet<usize>> {
-    // § yjrm4q97t.a@0vytp
+    // § yjrm4q97t.a@9mese
     let (start, end) = line_span(path, text, marker_line)?;
     let outer = nest_extent(path, text, marker_line)?;
     let mut keep: BTreeSet<usize> = (start..=end).collect();
     for pin in span::pinned_in_text(path, text, None) {
-        // § rr512n5e2.c@wf7qn
+        // § rr512n5e2.c@gvyrc
         if pin.line == marker_line {
             continue;
         }
@@ -2366,14 +2364,14 @@ fn punched_lines(path: &Path, text: &str, marker_line: usize) -> Option<BTreeSet
 
 /// The extent nesting compares: bytes under a tested grammar, lines under the fallback.
 fn nest_extent(path: &Path, source: &str, marker_line: usize) -> Option<(usize, usize)> {
-    match span_lang::lang_for_path(path) {
+    match span_lang::lang_of(path, source) {
         Some(lang) => span_lang::span_bytes(lang, path, source, marker_line),
         None => line_span(path, source, marker_line),
     }
 }
 
 fn line_span(path: &Path, source: &str, marker_line: usize) -> Option<(usize, usize)> {
-    match span_lang::lang_for_path(path) {
+    match span_lang::lang_of(path, source) {
         Some(lang) => {
             let (start, end) = span_lang::span_bytes(lang, path, source, marker_line)?;
             if end <= start {
@@ -2472,7 +2470,7 @@ fn sort_markers(
     files: &FileMap,
     verbose: bool,
 ) -> Result<Sorted> {
-    // § n4fbh9vd4.d@fr7gr
+    // § n4fbh9vd4.d@mdkjf
     // A pin in a file the comparison did not touch drifts only through a followed callee, which
     // a touched file holds, or through the law or clause text it is pinned to.
     let reworded = changes
@@ -2727,7 +2725,7 @@ impl<'a> SchemeReads<'a> {
 
     /// Whether the scheme reads, on both sides, the digest the compared side writes.
     fn same(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@d29xj
+        // § n4fbh9vd4.d@95zh9
         let (
             Some(old_path),
             Some(new_path),
@@ -2756,7 +2754,7 @@ impl<'a> SchemeReads<'a> {
     /// version of a part a pin reads wrote a digest this binary cannot read, so that pin is taken
     /// as held.
     fn held(&self, change: &Change) -> Result<bool> {
-        // § n4fbh9vd4.d@05b92
+        // § n4fbh9vd4.d@mdvdp
         let (Some(old_path), Some(old_bit), Some(old_line)) = (
             change.old_path.as_deref(),
             change.old_text.as_deref(),
@@ -2770,7 +2768,18 @@ impl<'a> SchemeReads<'a> {
             let _ = self.recorded.set(read);
         }
         let recorded = self.recorded.get().and_then(Option::as_ref);
-        let parts = crate::scheme::parts_of(Path::new(old_path));
+        let path = Path::new(old_path);
+        // The text of a `.lua` file alone says whether it holds Luau.
+        let text = match span_lang::lang_for_path(path).is_some_and(|lang| lang.id == "lua") {
+            true => {
+                let dir = self.ws_root.join(&self.root_rel);
+                crate::published::blobs_at(&dir, &self.ends.old_rev, &[path.to_path_buf()])?
+                    .pop()
+                    .flatten()
+            }
+            false => None,
+        };
+        let parts = crate::scheme::parts_of(path, text.as_deref());
         if recorded.is_some_and(|scheme| {
             !scheme
                 .moved(&crate::scheme::Scheme::binary(), &parts)
@@ -3503,7 +3512,7 @@ fn span_side(
     (at, bit): (Option<usize>, &str),
     side: &Side,
 ) -> Result<SpanSide> {
-    // § n4fbh9vd4.e@2ked9
+    // § n4fbh9vd4.e@gxygq
     let rel = Path::new(path);
     let written = |idx: usize| text.lines().nth(idx).is_some_and(|line| line.trim() == bit);
     let line = match at {
@@ -3513,7 +3522,7 @@ fn span_side(
     .with_context(|| format!("{path}: the pin `{bit}` is not in the file"))?
         + 1;
     let unreadable = || format!("{path}:{line}: the span of `{bit}` cannot be read");
-    if span_lang::lang_for_path(rel).is_none() {
+    if span_lang::lang_of(rel, text).is_none() {
         return Ok(SpanSide {
             span: extract_punched(rel, text, line).with_context(unreadable)?,
             blob: String::new(),

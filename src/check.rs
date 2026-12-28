@@ -146,7 +146,7 @@ impl Others {
 /// Check each project on its own and merge the reports. With `prefix`, every finding names its
 /// project path.
 pub fn validate(ws: &Workspace, projects: &[&ProjectRef], prefix: bool) -> Result<CheckReport> {
-    // § egfcsmhyg.b@09g1x
+    // § egfcsmhyg.b@yda2v
     let mut report = CheckReport::empty();
     // Projects share no code, so each is checked beside the others and merged in order.
     let reports: Vec<Result<CheckReport>> = std::thread::scope(|s| {
@@ -329,7 +329,7 @@ pub fn accepted_pins(
             .iter()
             .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
             .collect();
-        // § j44p1s9z8.a@266p6
+        // § j44p1s9z8.a@kq7hs
         let touched = crate::diff::touched(root, base)?;
         let changed_now: BTreeSet<&PathBuf> = touched.values().collect();
         let mut bound_then = bindings_at(root, base, &touched)?;
@@ -361,7 +361,7 @@ pub fn accepted_pins(
         // address and digest.
         let mut nested = Vec::new();
         for path in walk::code_files(root)? {
-            // § j44p1s9z8.b@fxx3c
+            // § j44p1s9z8.b@qh9wf
             let text = crate::side::read_to_string(&path)?;
             let rel = path.strip_prefix(root).unwrap_or(&path);
             // A pin `diff` folds as a scheme remint carries the digest it held, for this
@@ -1338,7 +1338,7 @@ fn validate_project(ws: &Workspace, project: &ProjectRef, explain: bool) -> Resu
     // The code parse and its follow index and the provisional scan do not depend on the note
     // scan, so they run beside it. Errors still surface in the order of the sequential steps.
     std::thread::scope(|s| {
-        // § r4dndth75.f@37cwr
+        // § r4dndth75.f@7cx3b
         let code = crate::par::spawn(s, || {
             let code = span::CodeFile::read_all(root)?;
             let follow = crate::follow::FollowIndex::from_files(&code, &policy.tests);
@@ -1696,7 +1696,7 @@ fn drift_messages(
     drifts: &[span::Drift],
     explain: bool,
 ) -> Result<Vec<(String, bool, bool)>> {
-    // § z0xqn70bp.a@f6grx
+    // § z0xqn70bp.a@ge1b1
     let fallback = || {
         drifts
             .iter()
@@ -1722,14 +1722,16 @@ fn drift_messages(
     let recorded = scheme::recorded_in(root)?;
     let binary = scheme::Scheme::binary();
     let bump = |recorded: Option<&scheme::Scheme>, path: &Path| {
-        let moved = recorded?.moved(&binary, &scheme::parts_of(path));
+        let text = now.file(path).map(|file| file.text.as_str());
+        let moved = recorded?.moved(&binary, &scheme::parts_of(path, text));
         (!moved.is_empty())
             .then(|| format!("the hashing scheme moved for {}", scheme::describe(&moved)))
     };
+    let tested = |path: &Path| now.file(path).is_some_and(|file| file.lang.is_some());
     // One git read for the old text of every file with no tested grammar, not one per pin.
     let untested: Vec<PathBuf> = drifts
         .iter()
-        .filter(|d| crate::span_lang::lang_for_path(&d.path).is_none())
+        .filter(|d| !tested(&d.path))
         .map(|d| d.path.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -1746,9 +1748,9 @@ fn drift_messages(
             .map_or(&[][..], |law| law.aliases.as_slice())
     };
     let causes = crate::par::map_many(drifts.iter().collect(), |d| {
-        let found = match crate::span_lang::lang_for_path(&d.path) {
-            None => fallback_cause(root, (&then, &now), d, held[&d.path].as_deref())?,
-            Some(_) => drift_cause(&then, &now, d, aliases_of(d), None),
+        let found = match tested(&d.path) {
+            false => fallback_cause(root, (&then, &now), d, held[&d.path].as_deref())?,
+            true => drift_cause(&then, &now, d, aliases_of(d), None),
         };
         anyhow::Ok(found.map(|cause| match bump(recorded.as_ref(), &d.path) {
             Some(bump) => format!("{cause}, and {bump}"),
@@ -1765,7 +1767,7 @@ fn drift_messages(
         .filter(|&i| {
             !punched[i]
                 && matches!(causes[i], Ok(None))
-                && crate::span_lang::lang_for_path(&drifts[i].path).is_some()
+                && tested(&drifts[i].path)
                 && recorded.is_some()
         })
         .collect();
@@ -1781,13 +1783,13 @@ fn drift_messages(
         .collect();
     let mut out = Vec::new();
     for (i, ((d, found), punched)) in drifts.iter().zip(causes).zip(punched).enumerate() {
-        // § t01d8tt8q.l@wq6wr
+        // § t01d8tt8q.l@s0q8r
         if punched {
             out.push((d.punched_message(), false, true));
             continue;
         }
         // § end t01d8tt8q.l
-        let tested = crate::span_lang::lang_for_path(&d.path).is_some();
+        let tested = tested(&d.path);
         let moved = bump(recorded.as_ref(), &d.path);
         let found = found?;
         let writer = match (&found, tested && recorded.is_some()) {
@@ -1798,17 +1800,17 @@ fn drift_messages(
             Some(rev) => scheme::recorded_at(root, rev)?,
             None => None,
         };
-        // § z0xqn70bp.f@81cbz
+        // § z0xqn70bp.f@21w56
         // A merge can bring a digest that a commit wrote under this binary's scheme while the
         // block records another: the scheme then moved nothing under it.
         let current = written.is_some() && bump(written.as_ref(), &d.path).is_none();
         // § end z0xqn70bp.f
         let scheme_only = found.is_none() && moved.is_some() && !current;
-        // § one t01d8tt8q.k@hssc2
+        // § one t01d8tt8q.k@dx160
         let message = match found {
             Some(cause) => d.message(Some(&cause)),
             None if scheme_only => d.message(moved.as_deref()),
-            // § one z0xqn70bp.e@2rpwg
+            // § one z0xqn70bp.e@pxs1m
             None if tested && recorded.is_some() => match writer {
                 Some(rev) => {
                     if !earlier.contains_key(&rev) {
@@ -1865,10 +1867,10 @@ pub fn punch_only_drifts(
     texts: &span::PinTexts,
     drifts: &[span::Drift],
 ) -> Result<Vec<bool>> {
-    // § t01d8tt8q.l@bepzn
+    // § t01d8tt8q.l@gyjt0
     let untested: Vec<PathBuf> = drifts
         .iter()
-        .filter(|d| crate::span_lang::lang_for_path(&d.path).is_none())
+        .filter(|d| now.file(&d.path).is_none_or(|file| file.lang.is_none()))
         .map(|d| d.path.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -2727,7 +2729,7 @@ fn check_code_above(file: &span::CodeFile, warnings: &mut Vec<String>) {
 /// The 1-based lines of a file, Markdown aside, that open like a marker inside a string, a
 /// heredoc or a block scalar, where its grammar or the fallback reads them as a value.
 fn literal_markers(file: &span::CodeFile) -> Vec<usize> {
-    // § xs2e8kj86.q@c452k
+    // § xs2e8kj86.q@zdev9
     if crate::marker::is_markdown(&file.rel) || !file.text.contains('§') {
         return Vec::new();
     }
@@ -2735,10 +2737,7 @@ fn literal_markers(file: &span::CodeFile) -> Vec<usize> {
         let literal = match (file.lang, file.tree()) {
             (Some(lang), Some(tree)) => crate::span_lang::literal_lines(lang, &file.text, tree),
             (Some(_), None) => return Vec::new(),
-            (None, _) => {
-                let ext = file.rel.extension().and_then(|e| e.to_str()).unwrap_or("?");
-                crate::fallback::literal_lines(ext, &file.text)
-            }
+            (None, _) => crate::fallback::literal_lines(span::extension(&file.rel), &file.text),
         };
         file.text
             .lines()
@@ -2757,7 +2756,7 @@ fn trailing_markers(file: &span::CodeFile) -> Vec<usize> {
 }
 
 fn trailing_markers_of(file: &span::CodeFile) -> Vec<usize> {
-    // § xs2e8kj86.b@ft8hz
+    // § xs2e8kj86.b@wtv87
     let tree = match file.tree() {
         Some(tree) if !crate::marker::is_markdown(&file.rel) => tree,
         _ => {
@@ -3951,7 +3950,7 @@ fn older_steps(
     if groups.is_empty() {
         return None;
     }
-    // § a4wspz4b2.f@cbz1k
+    // § a4wspz4b2.f@v4h2y
     let mut moved: Vec<scheme::Move> = Vec::new();
     for (recorded, _) in &groups {
         for part in recorded.moved_all(binary) {
@@ -4425,7 +4424,7 @@ pub fn read_structure(
     untagged: &Path,
     report: &mut CheckReport,
 ) {
-    // § j7vy53sbp.e@87876
+    // § j7vy53sbp.e@5g1fm
     let Ok((base, _)) = fork else {
         return;
     };

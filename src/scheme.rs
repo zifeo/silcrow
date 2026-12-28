@@ -4,7 +4,7 @@ use std::path::Path;
 /// Each part of the hashing scheme and the version this binary hashes it with, in the order the
 /// `scheme` attribute of a Silcrow block names them.
 pub const PARTS: [(&str, u32); 23] = [
-    // § d1bc2zca5.h@7qxg3
+    // § d1bc2zca5.h@tbqh4
     ("core", 26),
     ("md", 25),
     ("rust", 27),
@@ -23,7 +23,7 @@ pub const PARTS: [(&str, u32); 23] = [
     ("toml", 26),
     ("ini", 26),
     ("kcl", 26),
-    ("lua", 26),
+    ("lua", 30),
     ("protobuf", 26),
     ("wit", 26),
     ("sql", 29),
@@ -55,7 +55,7 @@ impl Scheme {
     /// The scheme a `scheme` attribute writes. A part this binary does not know concerns none of
     /// its pins and is passed over.
     pub fn parse(value: &str) -> anyhow::Result<Self> {
-        // § sz5rb62rg.d@zcpy3
+        // § sz5rb62rg.d@5y2pw
         let bad = || {
             anyhow::anyhow!(
                 "`scheme=\"{value}\"` is not a hashing scheme: a version, then `<part>=<version>` for each part at another"
@@ -97,7 +97,7 @@ impl Scheme {
 
 impl std::fmt::Display for Scheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // § sz5rb62rg.d@ha3fg
+        // § sz5rb62rg.d@t8baf
         let share = |v: u32| self.0.iter().filter(|&&w| w == v).count();
         let base = self
             .0
@@ -115,10 +115,17 @@ impl std::fmt::Display for Scheme {
     }
 }
 
-/// The parts of the scheme a pin in the file at `path` reads.
-pub fn parts_of(path: &Path) -> Vec<&'static str> {
-    // § d1bc2zca5.h@7em8r
-    let language: &[&'static str] = match crate::span_lang::lang_for_path(path) {
+/// The parts of the scheme a pin in the file at `path` reads. A `.lua` file that holds Luau reads
+/// the part of Lua, whose rules send it to the fallback, and that of the fallback. Without its
+/// `text`, a `.lua` file reads the part of Lua alone.
+pub fn parts_of(path: &Path, text: Option<&str>) -> Vec<&'static str> {
+    // § d1bc2zca5.h@jb0az
+    let lang = match text {
+        Some(text) => crate::span_lang::lang_of(path, text),
+        None => crate::span_lang::lang_for_path(path),
+    };
+    let language: &[&'static str] = match lang {
+        None if crate::span_lang::lang_for_path(path).is_some() => &["lua", "fallback"],
         None => &["fallback"],
         Some(lang) => match lang.id {
             "markdown" => &[],
@@ -364,7 +371,7 @@ fn rename_attr(tag: &str, old: &str, new: &str) -> String {
 }
 
 fn opening_tag(text: &str) -> Option<&str> {
-    // § yymjgaqr0.n@sswpb
+    // § yymjgaqr0.o@dh26w
     let start = text.find("<silcrow")?;
     text[start..].find("</silcrow>")?;
     let end = text[start..].find('>')? + start;
@@ -439,7 +446,7 @@ mod tests {
 
     #[test]
     fn a_pin_reads_core_md_and_the_parts_of_its_language() {
-        let parts = |path: &str| parts_of(Path::new(path));
+        let parts = |path: &str| parts_of(Path::new(path), None);
         assert_eq!(parts("src/a.rs"), ["core", "md", "rust"]);
         assert_eq!(parts("web/a.tsx"), ["core", "md", "js"]);
         assert_eq!(parts("web/a.mjs"), ["core", "md", "js"]);
@@ -453,6 +460,12 @@ mod tests {
         assert_eq!(parts("Dockerfile"), ["core", "md", "dockerfile"]);
         assert_eq!(parts("tsconfig.json"), ["core", "md", "jsonc"]);
         assert_eq!(parts("main.go"), ["core", "md", "fallback"]);
+        let lua = |text: &str| parts_of(Path::new("a.lua"), Some(text));
+        assert_eq!(lua("local x = 1\n"), ["core", "md", "lua"]);
+        assert_eq!(
+            lua("local x: number = 1\n"),
+            ["core", "md", "lua", "fallback"]
+        );
         // Every language maps to parts of the table, and every part is read by some pin.
         let names = PARTS.map(|(name, _)| name);
         let mut read: Vec<&str> = vec!["core", "md", "fallback", "helm"];
@@ -471,8 +484,8 @@ mod tests {
     fn a_part_that_moved_alone_is_the_only_one_named() {
         let binary = Scheme::parse("25 yaml=26").unwrap();
         let recorded = Scheme::parse("25").unwrap();
-        let rust = parts_of(Path::new("src/a.rs"));
-        let yaml = parts_of(Path::new("ci/a.yml"));
+        let rust = parts_of(Path::new("src/a.rs"), None);
+        let yaml = parts_of(Path::new("ci/a.yml"), None);
         assert!(recorded.moved(&binary, &rust).is_empty());
         assert_eq!(recorded.moved(&binary, &yaml), [("yaml", 25, 26)]);
         assert_eq!(describe(&recorded.moved_all(&binary)), "yaml from 25 to 26");

@@ -1,6 +1,6 @@
 [package]
 name = "silcrow"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 rust-version = "1.100.1"
 description = "Deterministic CLI for a citable, checkable graph of laws in a git tree."
@@ -34,6 +34,7 @@ blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"
 crossterm = "0.29"
+full_moon = { version = "3.2", features = ["luau"] }
 regex = "1"
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
 self_update = { version = "1.3.3", default-features = false, features = [

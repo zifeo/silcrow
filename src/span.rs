@@ -204,7 +204,7 @@ fn parse(lang: Option<&LangSpec>, text: &str) -> Option<Tree> {
 
 impl CodeFile {
     pub fn new(rel: PathBuf, text: String) -> Self {
-        let lang = span_lang::lang_for_path(&rel);
+        let lang = span_lang::lang_of(&rel, &text);
         let tree = OnceLock::new();
         let entry = crate::cache::entry(&rel, &text);
         let derive = || {
@@ -337,7 +337,7 @@ impl CodeFile {
     }
 
     pub fn read_all(root: &Path) -> Result<Vec<Self>> {
-        // § d1bc2zca5.d@kegr5
+        // § d1bc2zca5.d@e9hxt
         let mut read = Vec::new();
         for path in crate::walk::code_files(root)? {
             let text = crate::side::read_to_string(&path)?;
@@ -535,14 +535,14 @@ impl CodeFile {
 /// names, and a line that opens inside a literal, as its tested grammar parses it or as the
 /// fallback reads its strings. `tree` is the file's parse, read again when absent.
 pub fn unmarked_lines(rel: &Path, text: &str, tree: Option<&Tree>) -> Vec<bool> {
-    // § xs2e8kj86.a@9znch
+    // § xs2e8kj86.a@2jqw6
     let dialect = marker::Dialect::of(rel);
     let markdown = dialect.is_markdown();
     let mut out = marker::unmarked_lines(dialect, text);
     if markdown || !text.contains('§') {
         return out;
     }
-    let literal = match span_lang::lang_for_path(rel) {
+    let literal = match span_lang::lang_of(rel, text) {
         Some(lang) => match tree {
             Some(tree) => span_lang::literal_lines(lang, text, tree),
             None => {
@@ -601,7 +601,7 @@ pub fn literal_ranges(rel: &Path, text: &str) -> Vec<(usize, usize)> {
     if marker::is_markdown(rel) {
         return Vec::new();
     }
-    match span_lang::lang_for_path(rel) {
+    match span_lang::lang_of(rel, text) {
         Some(lang) => parse(Some(lang), text)
             .map(|tree| span_lang::literal_ranges(lang, &tree))
             .unwrap_or_default(),
@@ -611,7 +611,7 @@ pub fn literal_ranges(rel: &Path, text: &str) -> Vec<(usize, usize)> {
 
 /// The byte ranges of the comments of `text`, as its grammar or the fallback reads them.
 pub fn comment_ranges(rel: &Path, text: &str) -> Vec<(usize, usize)> {
-    match span_lang::lang_for_path(rel) {
+    match span_lang::lang_of(rel, text) {
         Some(lang) => parse(Some(lang), text)
             .map(|tree| span_lang::comment_ranges(lang, &tree))
             .unwrap_or_default(),
@@ -1035,17 +1035,15 @@ pub fn verify_file_follow(file: &CodeFile, follow: &FollowIndex, texts: &PinText
 
 /// One notice per code file with no tested grammar that carries a marker.
 pub fn fallback_notices(root: &Path) -> anyhow::Result<Vec<String>> {
-    // § k6rfj5k37.e@7n9tf
+    // § k6rfj5k37.e@gbad8
     let mut out = Vec::new();
     for path in crate::walk::code_files(root)? {
         let rel = path.strip_prefix(root).unwrap_or(&path);
-        if span_lang::lang_for_path(rel).is_some() {
-            continue;
-        }
         let text = crate::side::read_to_string(&path)?;
-        if marker_rows(rel, &text, None)
-            .iter()
-            .all(|row| row.markers.is_empty())
+        if span_lang::lang_of(rel, &text).is_some()
+            || marker_rows(rel, &text, None)
+                .iter()
+                .all(|row| row.markers.is_empty())
         {
             continue;
         }
@@ -1054,8 +1052,13 @@ pub fn fallback_notices(root: &Path) -> anyhow::Result<Vec<String>> {
     Ok(out)
 }
 
-fn extension(path: &Path) -> &str {
-    path.extension().and_then(|e| e.to_str()).unwrap_or("?")
+/// The extension whose rules the fallback reads the file at `path` by. It reads a `.lua` file only
+/// when that file holds Luau.
+pub fn extension(path: &Path) -> &str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("?") {
+        ext if ext.eq_ignore_ascii_case("lua") => "luau",
+        ext => ext,
+    }
 }
 
 fn verify_tested(
@@ -1286,7 +1289,7 @@ fn unknown_clause(path: &Path, idx: usize, pin: &MarkerAddr) -> String {
 }
 
 fn verify_fallback(file: &CodeFile, texts: &PinTexts, out: &mut FileCheck) {
-    // § k6rfj5k37.e@q6h94
+    // § k6rfj5k37.e@9amwa
     let (path, text) = (file.rel.as_path(), file.text.as_str());
     if file
         .marker_lines()
@@ -1402,7 +1405,7 @@ impl TreeTokens {
     fn tokens_of_staged(&self, rel: &Path, text: &str, indexed: &str) -> PinTokens {
         let lines: Vec<&str> = text.lines().collect();
         let mut out = PinTokens::new();
-        let Some(lang) = span_lang::lang_for_path(rel) else {
+        let Some(lang) = span_lang::lang_of(rel, text) else {
             let unmarked = unmarked_lines(rel, text, None);
             for (idx, line) in lines.iter().enumerate() {
                 if unmarked[idx] {
@@ -1523,7 +1526,7 @@ pub fn remint_digests(
             let at = format!("{}:{}: § {addr}", rel.display(), idx + 1);
             drifted.push((at, addr, moved));
         }
-        // § d1bc2zca5.i@ckdnv
+        // § d1bc2zca5.i@fs09m
         let file = CodeFile::new(rel.clone(), text.clone());
         for (idx, addr) in rewritten {
             let extent = crate::stats::extent_at(&file, &now.follow, idx + 1);
@@ -1691,7 +1694,7 @@ fn remint_fallback_text(
 
 const PLACEHOLDER: &str = "00000";
 
-// § one d1bc2zca5.e@0jqjc, t01d8tt8q.b@fhq0n
+// § one d1bc2zca5.e@hbs10, t01d8tt8q.b@tk17m
 /// Pin every bare marker a tested grammar can delimit, then mint the new pins. Existing
 /// pins are left alone: if a new pin carves a hole in one, check reports the outer span.
 pub fn pin_bare(
@@ -1703,11 +1706,11 @@ pub fn pin_bare(
     let follow = lazy_follow(root)?;
     for path in crate::walk::code_files(root)? {
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        let lang = span_lang::lang_for_path(&rel);
         if only.is_some_and(|paths| !paths.contains(&rel)) {
             continue;
         }
         let text = crate::side::read_to_string(&path)?;
+        let lang = span_lang::lang_of(&rel, &text);
         if let Some(next) = pin_bare_text(lang, &rel, &text, &follow, texts, &|_| true) {
             writes.push((rel, next));
         }
@@ -2058,13 +2061,13 @@ pub fn repin_where(
     texts: &PinTexts,
     of_addr: &dyn Fn(&MarkerAddr) -> bool,
 ) -> Result<WritePlan> {
-    // § d1bc2zca5.e@httj9
+    // § d1bc2zca5.e@xsr9c
     let mut writes = Vec::new();
     let follow = lazy_follow(root)?;
     for path in crate::walk::code_files(root)? {
         let text = crate::side::read_to_string(&path)?;
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        let lang = span_lang::lang_for_path(&rel);
+        let lang = span_lang::lang_of(&rel, &text);
         let pinned = pin_bare_text(lang, &rel, &text, &follow, texts, of_addr);
         let base = pinned.as_deref().unwrap_or(&text);
         let reminted = match lang {
@@ -2447,12 +2450,12 @@ fn callee_blocked(
 /// Each marker of a parsed file under `root` that no span holds, which pins nothing, as the
 /// error `check` names it.
 pub fn spanless(root: &Path) -> Result<Vec<String>> {
-    // § rr512n5e2.e@n1rwy
+    // § rr512n5e2.e@rvy8m
     let mut out = Vec::new();
     for path in crate::walk::code_files(root)? {
         let text = crate::side::read_to_string(&path)?;
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        if span_lang::lang_for_path(&rel).is_none() || !any_marker(&text, |_: &MarkerAddr| true) {
+        if !any_marker(&text, |_: &MarkerAddr| true) || span_lang::lang_of(&rel, &text).is_none() {
             continue;
         }
         let code = CodeFile::new(rel, text);
@@ -2476,7 +2479,7 @@ pub fn spanless(root: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
-// § one d1bc2zca5.c@0ft1t, t01d8tt8q.i@1ryhn
+// § one d1bc2zca5.c@m0r4x, t01d8tt8q.i@2c86d
 /// Why each pin `of` accepts cannot be hashed: its file, or the file of a body it follows,
 /// does not parse where that can hide a declaration. `accept` fails on these rather than leave
 /// the old digest standing.
@@ -2485,7 +2488,7 @@ pub fn unhashable(root: &Path, of: &dyn Fn(&MarkerAddr) -> bool) -> Result<Vec<S
     for path in crate::walk::code_files(root)? {
         let text = crate::side::read_to_string(&path)?;
         let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        if span_lang::lang_for_path(&rel).is_some() && any_marker(&text, of) {
+        if any_marker(&text, of) && span_lang::lang_of(&rel, &text).is_some() {
             files.push(CodeFile::new(rel, text));
         }
     }
@@ -2553,7 +2556,7 @@ fn mint_fallback_digest(
     addr_text: &str,
     whole: bool,
 ) -> Option<String> {
-    // § k6rfj5k37.a@13fv6
+    // § k6rfj5k37.a@0vg4j
     let unmarked = unmarked_lines(path, source, None);
     if unmarked[marker_idx] {
         return None;

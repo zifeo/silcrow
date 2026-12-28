@@ -70,7 +70,7 @@ static MENTION_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn scan_root(root: &Path) -> Result<Scan> {
-    // § q3ckz9sm8@w8b2c
+    // § q3ckz9sm8@2g0m1
     // § v28tpyq3p.a@cf54h
     let mut notes = Vec::new();
     for path in walk::decision_files(root)? {

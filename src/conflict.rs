@@ -289,7 +289,7 @@ fn resolve_text(text: &str) -> Option<(String, Vec<(usize, String)>)> {
     Some((joined, bare))
 }
 
-// § one fcknw57x1.c@w9dnx, t01d8tt8q.h@562mm
+// § one fcknw57x1.c@4mm9e, t01d8tt8q.h@nkrtn
 /// Resolves, in each file of `projects`, every conflict block whose sides differ only in marker
 /// digests, writing it, or showing its diff in a dry run, and names each address it left bare
 /// for `accept`. The text of each file it resolved, by absolute path.
@@ -302,9 +302,16 @@ pub fn resolve_digests(
     let mut texts = BTreeMap::new();
     for project in projects {
         let mut addrs = BTreeSet::new();
+        // § one fdx2semgz.a@cxzpr
+        let sealed = crate::walk::Project::at(&project.dir)?.sealed;
         let mine = opening
             .iter()
-            .filter(|path| path.parent().and_then(|dir| ws.enclosing(dir)) == Some(*project));
+            .filter(|path| path.parent().and_then(|dir| ws.enclosing(dir)) == Some(*project))
+            .filter(|path| {
+                !path
+                    .strip_prefix(&project.dir)
+                    .is_ok_and(|p| sealed.matches(p))
+            });
         for path in mine {
             let text = crate::side::read_to_string(path)?;
             let Some((next, bare)) = resolve_text(&text) else {
@@ -333,7 +340,7 @@ pub fn resolve_digests(
         if addrs.is_empty() {
             continue;
         }
-        // § z0xqn70bp.i@rdf66
+        // § z0xqn70bp.i@exjab
         // Commands are spelled from the project the run stands in (g4vqb5q5m.v), another
         // project's addresses qualified with its path, which resolve alike from every directory.
         let here = std::env::current_dir()

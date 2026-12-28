@@ -21,6 +21,7 @@ mod list;
 mod list_path;
 mod list_tty;
 mod log;
+mod luau;
 mod marker;
 mod merge;
 mod meta;
@@ -55,12 +56,12 @@ const HELP_AFTER: &str = "\
 `install` writes the `AGENTS.md` block and the hooks in this repo, \
 and `install --dry-run` reports each one that differs from this binary.";
 
-// § a4wspz4b2.d@8esv7
+// § a4wspz4b2.d@c74m7
 /// The version `--version` prints, with the hashing scheme of `scheme::PARTS` written as a block
 /// records it, which a test holds equal, so `upgrade` can read the scheme of the binary it installed.
 const VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    ", hashing scheme 26 md=25 rust=27 js=27 python=27 html=25 css=25 hcl=25 helm=28 cedar=25 dockerfile=25 prisma=25 jsonc=25 sql=29 fallback=25"
+    ", hashing scheme 25 core=26 rust=27 js=27 python=27 bash=26 yaml=26 helm=28 toml=26 ini=26 kcl=26 lua=30 protobuf=26 wit=26 sql=29"
 );
 // § end a4wspz4b2.d
 
@@ -403,6 +404,9 @@ fn main() -> Result<()> {
 fn exit_quietly_on_a_closed_stdout() {
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if luau::parsing() {
+            return;
+        }
         let payload = info.payload();
         let message = payload
             .downcast_ref::<String>()
@@ -732,7 +736,7 @@ fn run_command() -> Result<()> {
                 out::release(spelled_output(&ws, project, written).as_bytes());
             };
             // § end z0xqn70bp.h
-            // § sz5rb62rg.g@wxq0y
+            // § sz5rb62rg.g@g820x
             if args.remint {
                 let binary = scheme::Scheme::binary();
                 for project in &projects {
@@ -1148,7 +1152,7 @@ fn run_check(
     };
     // § end j44p1s9z8.f
     let mut report = check::validate(ws, projects, prefix)?;
-    // § a4wspz4b2.b@ryefz
+    // § a4wspz4b2.b@z1fh9
     // A block whose scheme does not read fails the check of its project, which names it.
     let recorded = check::recorded_schemes(&ws.root, projects);
     let several = ws.local().len() > 1;
@@ -1331,7 +1335,7 @@ fn name_broken_graphs(
     projects: &[&workspace::ProjectRef],
     at: Option<&str>,
 ) -> Result<()> {
-    // § j38jtk0t2@md3wg
+    // § j38jtk0t2@bcg9h
     for errors in check::errors_of(ws, projects)? {
         // § one j38jtk0t2.b@eawcy
         print_graph_errors(&errors, at);
@@ -1377,7 +1381,7 @@ mod tests {
 
     #[test]
     fn the_version_names_the_hashing_scheme_of_this_binary() {
-        // § a4wspz4b2.d@89d7x
+        // § a4wspz4b2.d@8n6g4
         assert!(
             VERSION.ends_with(&format!(", hashing scheme {}", scheme::Scheme::binary())),
             "{VERSION}"

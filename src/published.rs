@@ -18,7 +18,7 @@ pub struct Published {
 /// The branch every project in `projects` names in the `default-branch` attribute of its
 /// `AGENTS.md` block. One workspace publishes to one branch, so they must agree.
 pub fn branch(projects: &[&Path]) -> Result<String> {
-    // § f46qcnawn.f@njr6w
+    // § f46qcnawn.f@1k5bn
     let mut named: Vec<(PathBuf, String)> = Vec::new();
     for dir in projects {
         let path = dir.join("AGENTS.md");
@@ -181,7 +181,7 @@ pub fn on_default_branch(root: &Path, projects: &[&Path]) -> Result<bool> {
     }
 }
 
-// § one f46qcnawn.d@nsftq, qmvyyezgg.e@f057t
+// § one f46qcnawn.d@bd084, qmvyyezgg.e@mdqdf
 /// The default branch as the published side holds it. The tree names a branch in
 /// `default-branch`, and the first-parent history of `HEAD` and the worktree may each have changed
 /// that value. A change is landed when the branch named before it holds it at its tip. The oldest
@@ -223,7 +223,7 @@ fn unlanded(dir: &Path, head: Option<&str>) -> Result<Option<(String, String)>> 
     let now = crate::side::read_to_string(dir.join("AGENTS.md"))
         .ok()
         .and_then(|text| crate::policy::attr_or_default(&text, "default-branch"));
-    // § faq86xmas.j@57cf9
+    // § faq86xmas.j@1c29z
     let kept = head.and_then(|head| {
         crate::cache::memo(dir, head, &"default-branch history", || {
             branch_history(dir).ok()
@@ -316,7 +316,7 @@ type BranchHistory = (
 /// The current branch when it is not shared: neither the default branch the blocks of
 /// `projects` name, nor the name of a remote-tracking ref of any remote.
 pub fn unshared(root: &Path, projects: &[&Path]) -> Result<Option<String>> {
-    // § pga7yfvm9.e@s538f
+    // § pga7yfvm9.e@yycar
     let Ok(current) = git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]) else {
         return Ok(None);
     };
@@ -1390,7 +1390,7 @@ pub fn short(rev: &str) -> &str {
     }
 }
 
-// § one n4fbh9vd4@asmhh, qmvyyezgg.d@2ak2v, mx2v8eyd9.b@39emc
+// § one n4fbh9vd4@1nzhr, qmvyyezgg.d@wjacv, mx2v8eyd9.b@8ctvk
 /// Each attribute of the Silcrow block that `old` and `new`, two texts of one `AGENTS.md`,
 /// write differently, with the value each writes. A side without a block names no change:
 /// the project is new, or gone, and is read as such.

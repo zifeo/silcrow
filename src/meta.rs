@@ -245,7 +245,7 @@ pub fn log_records(out: &str) -> impl Iterator<Item = &str> {
 /// The markers of each id by surface: a file the `docs` list matches, or code the `code` list
 /// matches outside Markdown. A marker on neither surface pays no duty and counts in neither.
 fn current_markers(root: &Path, scan: &Scan) -> BTreeMap<String, MarkerCounts> {
-    // § c5watr20f.a@jxnqb
+    // § c5watr20f.a@e0g7a
     let policy = crate::policy::ProjectPolicy::from_root(root)
         .expect("the block parsed when the scan was read");
     let project = crate::walk::Project::at(root).expect("the block parsed when the scan was read");
