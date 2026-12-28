@@ -1742,7 +1742,7 @@ impl DriftedBare {
 /// a commit of the bare marker hides no drift. Outside git, or before the first commit, no pin
 /// was held.
 pub fn drifted_bare(root: &Path, plan: &WritePlan) -> Result<Vec<DriftedBare>> {
-    // § jed5hb8sa.d@bfrqj
+    // § jed5hb8sa.d@5ze1r
     if plan.writes.is_empty() {
         return Ok(Vec::new());
     }

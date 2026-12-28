@@ -251,7 +251,7 @@ enum Scope {
 impl Scope {
     /// The scope of `changes`, in the tree `rev` or in the index.
     fn of(ws: &Workspace, changes: &[git::Change], rev: Option<&str>) -> Result<Self> {
-        // § gyhzk1qye.g@han9e
+        // § gyhzk1qye.g@gcn1h
         let paths: BTreeSet<&str> = changes
             .iter()
             .flat_map(|change| [change.old.as_str(), change.new.as_str()])

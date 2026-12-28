@@ -329,7 +329,7 @@ pub fn accepted_pins(
             .iter()
             .flat_map(|law| law.aliases.iter().map(|a| (a.as_str(), law.id.as_str())))
             .collect();
-        // § j44p1s9z8.a@0r3qt
+        // § j44p1s9z8.a@266p6
         let touched = crate::diff::touched(root, base)?;
         let changed_now: BTreeSet<&PathBuf> = touched.values().collect();
         let mut bound_then = bindings_at(root, base, &touched)?;
@@ -952,7 +952,7 @@ fn vanished_pins(ws: &Workspace, project: &ProjectRef, base: &str) -> Result<Vec
     let mut out = Vec::new();
     let mut moved = None;
     for nested in crate::published::projects_at(root, base)? {
-        // § j44p1s9z8.c@w0jk7
+        // § j44p1s9z8.c@5akzs
         let held = nested
             .ancestors()
             .filter(|dir| !dir.as_os_str().is_empty())
